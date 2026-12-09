@@ -88,14 +88,14 @@ export function fixtureState(): State {
     out: wave(index, 5, 0, 300_000),
   }))
   state.processes = [
-    { pid: 409, cpu: 45.7, rss: 72_000 * 1024, name: "WindowServer" },
-    { pid: 13613, cpu: 22.1, rss: 128_688 * 1024, name: "Rex" },
-    { pid: 56121, cpu: 15.5, rss: 74_384 * 1024, name: "node" },
-    { pid: 565, cpu: 11.8, rss: 22_464 * 1024, name: "coreaudiod" },
-    { pid: 901, cpu: 6.2, rss: 2_400_000 * 1024, name: "Google Chrome Helper" },
-    { pid: 902, cpu: 3.1, rss: 512_000 * 1024, name: "Code Helper" },
-    { pid: 903, cpu: 1.4, rss: 96_000 * 1024, name: "Finder" },
-    { pid: 904, cpu: 0.6, rss: 48_000 * 1024, name: "Dock" },
+    { pid: 409, cpu: 45.7, rss: 72_000 * 1024, user: "_windowserver", name: "WindowServer", command: "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon" },
+    { pid: 13613, cpu: 22.1, rss: 128_688 * 1024, user: "octo", name: "Rex", command: "/Applications/Rex.app/Contents/MacOS/Rex" },
+    { pid: 56121, cpu: 15.5, rss: 74_384 * 1024, user: "octo", name: "node", command: "node src/main.ts" },
+    { pid: 565, cpu: 11.8, rss: 22_464 * 1024, user: "_coreaudiod", name: "coreaudiod", command: "/usr/sbin/coreaudiod" },
+    { pid: 901, cpu: 6.2, rss: 2_400_000 * 1024, user: "octo", name: "Google Chrome Helper", command: "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Helper --type=renderer" },
+    { pid: 902, cpu: 3.1, rss: 512_000 * 1024, user: "octo", name: "Code Helper", command: "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper --type=utility" },
+    { pid: 903, cpu: 1.4, rss: 96_000 * 1024, user: "octo", name: "Finder", command: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder" },
+    { pid: 904, cpu: 0.6, rss: 48_000 * 1024, user: "octo", name: "Dock", command: "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock" },
   ]
   state.detected = ["claude", "codex", "copilot"]
   state.limits = {

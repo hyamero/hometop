@@ -69,7 +69,8 @@ HOMETOP_NAME=dale npx hometop
 | `c` / `d` | Next wallpaper scene / next mood |
 | click, move the mouse | Ripple the pond |
 | `←` / `→` | Change the process sort (System tab) |
-| `↑` / `↓` | Scroll processes (System tab) |
+| `↑` / `↓` | Select a process (System tab) |
+| `r` | Reverse the process order (System tab) |
 | `q`, `Ctrl-C` | Quit |
 
 Charts and contribution days show details when you hover them.

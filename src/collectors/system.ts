@@ -14,7 +14,7 @@ export type Memory = {
 }
 export type Volume = { mount: string; used: number; size: number }
 export type Battery = { percent: number; charging: boolean } | null
-export type Proc = { pid: number; cpu: number; rss: number; name: string }
+export type Proc = { pid: number; cpu: number; rss: number; user: string; name: string; command: string }
 export type Pressure = "normal" | "warn" | "critical"
 export type SystemSample = {
   at: number
@@ -87,10 +87,18 @@ export function parsePmset(text: string): Battery {
 
 export function parsePs(text: string): Proc[] {
   const processes: Proc[] = []
-  for (const match of text.matchAll(/^\s*(\d+)\s+([\d.]+)\s+(\d+)\s+(.+)$/gm)) {
-    processes.push({ pid: Number(match[1]), cpu: Number(match[2]), rss: Number(match[3]) * 1024, name: match[4] ?? "" })
+  for (const match of text.matchAll(/^\s*(\d+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(.+)$/gm)) {
+    const name = match[5] ?? ""
+    processes.push({ pid: Number(match[1]), cpu: Number(match[2]), rss: Number(match[3]) * 1024, user: match[4] ?? "", name, command: name })
   }
   return processes
+}
+
+/** `ps -o args` prints the whole command line, which can hold spaces anywhere, so it comes from a call of its own. */
+export function withCommands(processes: Proc[], args: string): Proc[] {
+  const commands = new Map<number, string>()
+  for (const match of args.matchAll(/^\s*(\d+)\s+(.+)$/gm)) commands.set(Number(match[1]), match[2] ?? "")
+  return processes.map((proc) => ({ ...proc, command: commands.get(proc.pid) ?? proc.name }))
 }
 
 export function parseGpu(text: string): number | null {
@@ -210,7 +218,8 @@ export function createSystemSampler({ run = outputOrEmpty, now = Date.now, uptim
       }
     },
     async processes() {
-      return parsePs(await run("ps", ["-Aceo", "pid,pcpu,rss,comm", "-r"]))
+      const [list, args] = await Promise.all([run("ps", ["-Aceo", "pid,pcpu,rss,user,comm", "-r"]), run("ps", ["-Aeo", "pid,args"])])
+      return withCommands(parsePs(list), args)
     },
   }
 }

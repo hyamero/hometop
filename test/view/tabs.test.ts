@@ -24,18 +24,16 @@ for (const tab of [1, 2] as const) {
 }
 
 const firstProcessRow = (lines: string[]) => {
-  const header = lines.findIndex((line) => /PID +NAME/.test(line))
+  const header = lines.findIndex((line) => /PID +PROGRAM/.test(line))
   return lines[header + 1] ?? ""
 }
 
-test("left and right change the process sort, up and down scroll", () => {
+test("left and right change the process sort", () => {
   const { app } = openTab(1)
   assert.match(firstProcessRow(app.screen()), /WindowServer/)
   app.press("right")
   assert.match(firstProcessRow(app.screen()), /Google Chrome Helper/)
   assert.match(screenText(app), /← mem →/)
-  app.press("down")
-  assert.match(firstProcessRow(app.screen()), /Code Helper/)
   app.press("left")
   assert.match(firstProcessRow(app.screen()), /WindowServer/)
 })
