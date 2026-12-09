@@ -1,25 +1,12 @@
 import { type Frame, type Rect, text, widthOf } from "tui"
 import { greeting } from "../core/greeting.ts"
 import { monthName, weekdayName } from "../core/time.ts"
+import { tabs } from "../tabs.ts"
+import { onClick } from "./clicks.ts"
 import type { Inks } from "./palette.ts"
 
-export const tabLabels = ["1 Overview", "2 System", "3 AI", "4 GitHub"]
 const brand = " hometop "
 const tabsStart = widthOf(brand) + 1
-
-function tabSpans(): { x: number; width: number }[] {
-  let x = tabsStart
-  return tabLabels.map((label) => {
-    const span = { x, width: widthOf(label) + 2 }
-    x += span.width
-    return span
-  })
-}
-
-export function tabAt(x: number): number | null {
-  const index = tabSpans().findIndex((span) => x >= span.x && x < span.x + span.width)
-  return index === -1 ? null : index
-}
 
 export function clockText(now: number): string {
   const date = new Date(now)
@@ -27,17 +14,22 @@ export function clockText(now: number): string {
   return `${weekdayName(now)} ${date.getDate()} ${monthName(now)} ${time}`
 }
 
-export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number, name: string | null, look: Inks): void {
+export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number, name: string | null, look: Inks, select: (tab: number) => void): void {
   text(frame, rect.x, rect.y, brand, look.title)
-  tabSpans().forEach((span, index) => {
-    text(frame, span.x, rect.y, ` ${tabLabels[index]} `, index === tab ? look.tabActive : look.tab)
+  let x = rect.x + tabsStart
+  tabs.forEach((spec, index) => {
+    const active = index === tab
+    const width = widthOf(spec.label) + 2
+    text(frame, x, rect.y, " ", active ? look.tabActive : look.tab)
+    text(frame, x + 1, rect.y, spec.label.charAt(0), active ? look.tabActiveHotkey : look.tabHotkey)
+    text(frame, x + 2, rect.y, `${spec.label.slice(1)} `, active ? look.tabActive : look.tab)
+    onClick({ x, y: rect.y, columns: width, rows: 1 }, () => select(index))
+    x += width
   })
   const clock = clockText(now)
-  const tabsEnd = tabSpans().at(-1)
-  const tabsRight = tabsEnd ? tabsEnd.x + tabsEnd.width : rect.x
   const rightEdge = rect.x + rect.columns - 1
   const prefixes = name ? [`${greeting(now)}, ${name} · `, `${name} · `, ""] : [""]
-  const prefix = prefixes.find((candidate) => rightEdge - widthOf(candidate) - widthOf(clock) > tabsRight)
+  const prefix = prefixes.find((candidate) => rightEdge - widthOf(candidate) - widthOf(clock) > x)
   if (prefix === undefined) return
   const clockX = text(frame, rightEdge - widthOf(prefix) - widthOf(clock), rect.y, prefix, look.muted)
   text(frame, clockX, rect.y, clock, look.clock)

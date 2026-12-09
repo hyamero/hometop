@@ -1,13 +1,14 @@
 import { type Key, matchesShortcut, runApp } from "tui"
 import { fetchCalendar, loadCalendarCache, saveCalendarCache } from "./collectors/github.ts"
 import { createSystemSampler } from "./collectors/system.ts"
+import { configPath, defaultConfig, loadConfig, saveConfig } from "./core/config.ts"
 import { cacheDir, currentEnv, type Env } from "./core/paths.ts"
 import { createPoller, type Poller } from "./core/poller.ts"
 import type { Limits, ToolId } from "./core/types.ts"
 import { startUsageWorker, type WorkerMessage } from "./logs/client.ts"
 import { detectTools, providers } from "./providers/index.ts"
 import type { Provider } from "./providers/types.ts"
-import { handleKey, historyLength, initialState, sampleEveryMs } from "./state.ts"
+import { handleKey, hiddenBoxes, historyLength, initialState, sampleEveryMs } from "./state.ts"
 import { drawApp } from "./view/root.ts"
 
 const githubEveryMs = 600_000
@@ -16,7 +17,9 @@ const idleProbeMs = 600_000
 const afterResetMs = 5_000
 
 const env = currentEnv()
-const state = initialState(Date.now(), { override: env.vars.HOMETOP_NAME ?? null, account: env.vars.USER ?? "" })
+const settingsPath = configPath(env)
+const owner = { override: env.vars.HOMETOP_NAME ?? null, account: env.vars.USER ?? "" }
+const state = initialState(Date.now(), owner, loadConfig(settingsPath, defaultConfig(false)))
 state.detected = detectTools(env)
 
 const app = runApp({ mouse: true, view: (frame) => drawApp(frame, state), keys: onKey })
@@ -44,7 +47,7 @@ function systemPoller(): Poller {
       if (sample.gpu !== null) pushHistory(state.gpuHistory, sample.gpu)
       pushHistory(state.memHistory, sample.memory.total > 0 ? (sample.memory.used / sample.memory.total) * 100 : 0)
       pushHistory(state.netHistory, { in: sample.netIn, out: sample.netOut })
-      if (state.tab === 1) state.processes = await sampler.processes()
+      if (state.tab === 1 && !hiddenBoxes(state).has("proc")) state.processes = await sampler.processes()
       redraw()
     },
   })
@@ -148,13 +151,24 @@ async function quit() {
   app.exit(0)
 }
 
+function saveSettings() {
+  try {
+    saveConfig(settingsPath, state.config)
+  } catch {
+    // An unwritable config directory only costs the settings their persistence.
+  }
+}
+
 function onKey(key: Key): boolean {
   if (matchesShortcut(key, "q") || matchesShortcut(key, "ctrl+c")) {
     void quit()
     return true
   }
   const previousTab = state.tab
+  const previousConfig = JSON.stringify(state.config)
   const handled = handleKey(state, key)
+  if (state.quitting) void quit()
   if (state.tab !== previousTab) pollers[0]?.now()
+  if (JSON.stringify(state.config) !== previousConfig) saveSettings()
   return handled
 }

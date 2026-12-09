@@ -22,7 +22,7 @@ test("the header greets the user by name when there is room", () => {
   const state = fixtureState()
   const wide = open(state, 120, 40).screen()[0] ?? ""
   assert.match(wide, /good evening, octo · Wed 9 Dec 18:42/)
-  const narrow = open(state, 80, 24).screen()[0] ?? ""
+  const narrow = open(state, 60, 24).screen()[0] ?? ""
   assert.match(narrow, /Wed 9 Dec 18:42/)
   assert.doesNotMatch(narrow, /good evening/)
 })
