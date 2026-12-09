@@ -2,15 +2,22 @@
   "name": "hometop",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "dev": "node app.ts",
-    "build": "scriptc build app.ts -o app",
-    "start": "./app"
+    "dev": "node src/main.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:update": "node --test --test-update-snapshots \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "scriptc build app.ts -o app"
   },
   "dependencies": {
-    "tui": "latest"
+    "tui": "^0.4.1"
   },
   "devDependencies": {
-    "scriptc": "latest"
+    "@types/node": "^24.19.4",
+    "scriptc": "^0.5.2",
+    "typescript": "^7.0.2"
   }
 }
