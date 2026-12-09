@@ -9,7 +9,7 @@ import type { Limits, ToolId } from "./core/types.ts"
 import { startUsageWorker, type WorkerMessage } from "./logs/client.ts"
 import { detectTools, providers } from "./providers/index.ts"
 import type { Provider } from "./providers/types.ts"
-import { handleKey, hiddenBoxes, historyLength, initialState } from "./state.ts"
+import { handleKey, hiddenBoxes, historyLength, initialState, showsTemps } from "./state.ts"
 import { drawApp } from "./view/root.ts"
 
 const githubEveryMs = 600_000
@@ -21,7 +21,8 @@ const env = currentEnv()
 const settingsPath = configPath(env)
 const owner = { override: env.vars.HOMETOP_NAME ?? null, account: env.vars.USER ?? "" }
 const tempsReadable = canReadTemps()
-const state = initialState(Date.now(), owner, loadConfig(settingsPath, defaultConfig(tempsReadable)))
+const state = initialState(Date.now(), owner, loadConfig(settingsPath, defaultConfig()))
+state.tempsReadable = tempsReadable
 state.detected = detectTools(env)
 
 const app = runApp({ mouse: true, view: (frame) => drawApp(frame, state), keys: onKey })
@@ -145,7 +146,7 @@ function syncTemps() {
   temps?.stop()
   temps = null
   state.temps = null
-  if (!state.config.temps || !tempsReadable) return
+  if (!showsTemps(state) || !tempsReadable) return
   temps = startTemps(state.config.intervalMs, (reading) => {
     state.temps = reading
     redraw()

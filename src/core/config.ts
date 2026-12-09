@@ -10,14 +10,15 @@ export type Interval = (typeof intervals)[number]
 export type Config = {
   hidden: Record<TabId, string[]>
   untickedTools: ToolId[]
-  temps: boolean
+  /** null until the user picks, so the default can follow whether this Mac can read them. */
+  temps: boolean | null
   intervalMs: Interval
 }
 
 const toolIds: readonly ToolId[] = ["claude", "codex", "opencode", "gemini", "copilot"]
 
-export function defaultConfig(temps: boolean): Config {
-  return { hidden: { overview: [], system: [], ai: [] }, untickedTools: [], temps, intervalMs: 2000 }
+export function defaultConfig(): Config {
+  return { hidden: { overview: [], system: [], ai: [] }, untickedTools: [], temps: null, intervalMs: 2000 }
 }
 
 const stringsIn = (value: unknown, allowed: readonly string[]): string[] =>
@@ -38,7 +39,7 @@ export function parseConfig(text: string, defaults: Config): Config {
   return {
     hidden,
     untickedTools: stringsIn(raw.untickedTools, toolIds) as ToolId[],
-    temps: typeof raw.temps === "boolean" ? raw.temps : defaults.temps,
+    temps: typeof raw.temps === "boolean" ? raw.temps : null,
     intervalMs: interval ?? defaults.intervalMs,
   }
 }

@@ -101,9 +101,8 @@ function modelRows(state: State, tools: ToolId[]): ModelRow[] {
   })
 }
 
-function drawModels(frame: Frame, rect: Rect, number: number, state: State, tools: ToolId[], look: Inks) {
+function drawModels(frame: Frame, rect: Rect, number: number, state: State, rows: ModelRow[], look: Inks) {
   const inner = drawBoxFrame(frame, rect, { number, name: "models", right: "tokens and API-equivalent cost" }, look)
-  const rows = modelRows(state, tools)
   const toolWidth = 9
   const cellWidth = Math.min(18, Math.floor((inner.columns - toolWidth) / 4))
   const modelWidth = inner.columns - toolWidth - cellWidth * periods.length
@@ -161,6 +160,7 @@ export function drawTokenChart(frame: Frame, rect: Rect, number: number, name: s
 export function aiBoxes(frame: Frame, state: State, look: Inks): Record<string, BoxView> {
   const tools = visibleTools(state)
   const usageTools = tools.filter(hasUsage)
+  const models = modelRows(state, tools)
   return {
     limits: {
       size: (columns) => ({ minRows: 4, minColumns: limitColumnWidth, rows: Math.max(4, limitsRows(tools, state, columns)), weight: 3 }),
@@ -171,8 +171,8 @@ export function aiBoxes(frame: Frame, state: State, look: Inks): Record<string, 
       draw: (rect, number) => drawTokenChart(frame, rect, number, "chart", state, usageTools, look),
     },
     models: {
-      size: () => ({ minRows: 4, minColumns: 50, rows: 3 + Math.max(1, modelRows(state, tools).length) }),
-      draw: (rect, number) => drawModels(frame, rect, number, state, tools, look),
+      size: () => ({ minRows: 4, minColumns: 50, rows: 3 + Math.max(1, models.length) }),
+      draw: (rect, number) => drawModels(frame, rect, number, state, models, look),
     },
   }
 }

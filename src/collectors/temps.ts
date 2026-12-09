@@ -43,7 +43,7 @@ const retryAfterMs = 5 * 60_000
 
 const spawnHelper = (interval: number): Helper => spawnProcess("swift", [helperPath, String(interval)], { stdio: ["ignore", "pipe", "ignore"] })
 
-export function startTemps(intervalMs: number, onTemps: (temps: Temps) => void, options: Options = {}): { stop(): void } {
+export function startTemps(intervalMs: number, onTemps: (temps: Temps | null) => void, options: Options = {}): { stop(): void } {
   const spawn = options.spawn ?? spawnHelper
   const now = options.now ?? Date.now
   const schedule = options.schedule ?? ((run, ms) => setTimeout(run, ms).unref())
@@ -65,6 +65,7 @@ export function startTemps(intervalMs: number, onTemps: (temps: Temps) => void, 
     helper.on("exit", () => {
       if (child !== helper || stopped) return
       child = null
+      onTemps(null)
       schedule(start, Math.max(0, startedAt + retryAfterMs - now()))
     })
   }

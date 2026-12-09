@@ -38,12 +38,13 @@ export type State = {
   menu: { page: MenuPage; index: number } | null
   quitting: boolean
   temps: Temps | null
+  tempsReadable: boolean
 }
 
 export const historyLength = 120
 const recentMs = 30 * 24 * 60 * 60 * 1000
 
-export function initialState(now: number, owner: Owner = { override: null, account: "" }, config = defaultConfig(false)): State {
+export function initialState(now: number, owner: Owner = { override: null, account: "" }, config = defaultConfig()): State {
   return {
     now,
     tab: 0,
@@ -66,6 +67,7 @@ export function initialState(now: number, owner: Owner = { override: null, accou
     menu: null,
     quitting: false,
     temps: null,
+    tempsReadable: false,
   }
 }
 
@@ -155,3 +157,5 @@ export function handleKey(state: State, key: Key): boolean {
   }
   return false
 }
+
+export const showsTemps = (state: State): boolean => state.config.temps ?? state.tempsReadable

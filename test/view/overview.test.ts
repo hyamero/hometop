@@ -123,3 +123,10 @@ test("a reset ten or more hours away fits inside the card", () => {
   const row = open(state, 120, 40).screen().find((line) => line.includes("↻ 14h55m")) ?? ""
   assert.match(row, /↻ 14h55m\s*│/)
 })
+
+test("the tokens chart never grows past its cap on a big terminal", () => {
+  const lines = open(fixtureState(), 200, 50).screen()
+  const top = lines.findIndex((line) => line.includes("³tokens"))
+  const bottom = lines.findIndex((line, index) => index > top && line.includes("╰"))
+  assert.ok(bottom - top + 1 <= 14, `tokens box is ${bottom - top + 1} rows`)
+})

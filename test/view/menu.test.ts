@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { fixtureState } from "./fixture-state.ts"
-import { open, screenText } from "./helpers.ts"
+import { hover, open, screenText } from "./helpers.ts"
 
 test("m opens the menu and o opens its options", () => {
   const state = fixtureState()
@@ -95,4 +95,35 @@ test("space ticks a tool again", () => {
   app.press("o")
   app.press("space")
   assert.deepEqual(state.config.untickedTools, [])
+})
+
+test("hovering a chart under the open menu draws no tip over it", () => {
+  const state = fixtureState()
+  state.tab = 2
+  const app = open(state, 120, 40)
+  app.press("m")
+  hover(app, 80, 20)
+  assert.doesNotMatch(screenText(app), /total/)
+})
+
+test("m closes the menu from any page", () => {
+  const state = fixtureState()
+  const app = open(state)
+  app.press("m")
+  app.press("h")
+  app.press("m")
+  assert.equal(state.menu, null)
+})
+
+test("the temperature tick follows the machine until the user picks", () => {
+  const state = fixtureState()
+  state.tempsReadable = true
+  const app = open(state)
+  app.press("m")
+  app.press("o")
+  assert.match(screenText(app), /✓ Show temperatures/)
+  for (let step = 0; step < state.detected.length; step++) app.press("down")
+  app.press("enter")
+  assert.equal(state.config.temps, false)
+  assert.match(screenText(app), /☐ Show temperatures/)
 })

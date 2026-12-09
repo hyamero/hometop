@@ -2,7 +2,7 @@ import { type Key, matchesShortcut } from "tui"
 import { intervals } from "./core/config.ts"
 import type { ToolId } from "./core/types.ts"
 import { providerFor } from "./providers/index.ts"
-import type { MenuPage, State } from "./state.ts"
+import { type MenuPage, type State, showsTemps } from "./state.ts"
 
 export const mainItems: { page: MenuPage | "quit"; label: string; hotkey: string }[] = [
   { page: "options", label: "Options", hotkey: "o" },
@@ -44,14 +44,14 @@ export function optionRows(state: State): OptionRow[] {
   return [
     ...tools,
     {
-      label: `${tickMark(state.config.temps)} Show temperatures`,
+      label: `${tickMark(showsTemps(state))} Show temperatures`,
       value: "",
       description: [
         "Read CPU, SSD and battery temperatures.",
         "Needs the Xcode command-line tools, never sudo. Hidden when they are unavailable.",
       ],
       press: () => {
-        state.config.temps = !state.config.temps
+        state.config.temps = !showsTemps(state)
       },
     },
     {
@@ -81,10 +81,13 @@ export function menuKey(state: State, key: Key): boolean {
     state.menu = menu.page === "main" ? null : { page: "main", index: 0 }
     return true
   }
+  if (matchesShortcut(key, "m")) {
+    state.menu = null
+    return true
+  }
   if (menu.page === "main") {
     const hotkey = mainItems.find((item) => key.name === "char" && item.hotkey === key.text)
     if (hotkey) chooseMain(state, hotkey.page)
-    if (matchesShortcut(key, "m")) state.menu = null
     if (matchesShortcut(key, "up")) moveIndex(state, mainItems.length, -1)
     if (matchesShortcut(key, "down")) moveIndex(state, mainItems.length, 1)
     const selected = mainItems[menu.index]
