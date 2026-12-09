@@ -21,6 +21,8 @@ type Row = {
 
 const pressureColors: Record<Pressure, number> = { normal: GREEN, warn: AMBER, critical: RED }
 const percent = (value: number) => `${Math.round(value)}%`
+export const degrees = (value: number) => `${Math.round(value)}°C`
+const withDegrees = (note: string, value: number | null | undefined) => (value == null ? note : `${note}  ${degrees(value)}`)
 const peak = (values: readonly number[]) => Math.max(0, ...values)
 const percentCeiling = 100
 
@@ -29,7 +31,7 @@ function cpuRow(state: State, sample: SystemSample): Row {
     label: "CPU",
     share: sample.cpuTotal / 100,
     value: percent(sample.cpuTotal),
-    note: { text: `${sample.cpuCores.length} cores`, color: MUTED },
+    note: { text: withDegrees(`${sample.cpuCores.length} cores`, state.temps?.cpu?.mean), color: MUTED },
     inline: "",
     history: state.cpuHistory,
     ceiling: 100,
@@ -83,14 +85,14 @@ function networkRow(state: State, sample: SystemSample): Row {
   }
 }
 
-function diskRow(sample: SystemSample): Row {
+function diskRow(state: State, sample: SystemSample): Row {
   const disk = sample.disk
   const used = disk.size > 0 ? (disk.used / disk.size) * 100 : 0
   return {
     label: "DISK",
     share: used / 100,
     value: percent(used),
-    note: { text: `${compactBytes(disk.size - disk.used)} free`, color: MUTED },
+    note: { text: withDegrees(`${compactBytes(disk.size - disk.used)} free`, state.temps?.ssd), color: MUTED },
     inline: "",
     history: [],
     ceiling: 100,
@@ -101,7 +103,7 @@ function diskRow(sample: SystemSample): Row {
 
 function allRows(state: State, sample: SystemSample): Row[] {
   const gpu = sample.gpu === null ? [] : [gpuRow(state, sample.gpu)]
-  return [cpuRow(state, sample), ...gpu, memoryRow(state, sample), networkRow(state, sample), diskRow(sample)]
+  return [cpuRow(state, sample), ...gpu, memoryRow(state, sample), networkRow(state, sample), diskRow(state, sample)]
 }
 
 const keptFirst = ["CPU", "MEM", "NET", "GPU", "DISK"]
@@ -120,14 +122,19 @@ export function machineRowCount(state: State): number {
 
 const labelWidth = 5
 const valueWidth = 9
-const noteWidth = 11
+const noteWidths = { least: 11, most: 17 }
+
+function noteWidthFor(rows: Row[]): number {
+  const widest = Math.max(0, ...rows.map((row) => (row.note ? widthOf(row.note.text) + 1 : 0)))
+  return Math.min(noteWidths.most, Math.max(noteWidths.least, widest))
+}
 
 function sparkWidth(columns: number): number {
   if (columns >= 70) return Math.min(32, Math.floor(columns * 0.3))
   return columns >= 48 ? 12 : 0
 }
 
-function drawRow(frame: Frame, line: Rect, row: Row, look: Inks): void {
+function drawRow(frame: Frame, line: Rect, row: Row, noteWidth: number, look: Inks): void {
   const spark = sparkWidth(line.columns)
   const sparkGap = spark > 0 ? 2 : 0
   const barWidth = Math.max(4, line.columns - labelWidth - valueWidth - noteWidth - spark - sparkGap - 1)
@@ -165,7 +172,8 @@ export function drawMachineRows(frame: Frame, rect: Rect, state: State, look: In
   }
   const rows = rowsThatFit(allRows(state, sample), rect.rows)
   const height = Math.max(1, Math.min(maxRowHeight, Math.floor(rect.rows / Math.max(1, rows.length))))
+  const noteWidth = noteWidthFor(rows)
   rows.forEach((row, index) => {
-    drawRow(frame, { ...rect, y: rect.y + index * height, rows: height }, row, look)
+    drawRow(frame, { ...rect, y: rect.y + index * height, rows: height }, row, noteWidth, look)
   })
 }
