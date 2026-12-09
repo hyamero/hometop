@@ -14,6 +14,9 @@ export const tabs: readonly TabSpec[] = [
   { id: "ai", label: "AI", rows: [["limits", "chart"], ["models"]], drop: ["chart", "models"], wallpaperBefore: null },
 ]
 
+/** Numbered after a tab's own boxes, so its number hides and shows it like any other box. */
+export const wallpaperBox = "wallpaper"
+
 export function boxIds(tab: number): string[] {
-  return tabs[tab]?.rows.flat() ?? []
+  return [...(tabs[tab]?.rows.flat() ?? []), wallpaperBox]
 }

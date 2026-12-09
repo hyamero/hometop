@@ -39,7 +39,7 @@ test("the hint bar strikes through hidden boxes and marks dropped ones", () => {
   })
   const line = app.screen()[0] ?? ""
   assert.match(line, /¹mac {2}²ai {2}³tokens {2}⁴github⋯/)
-  assert.match(line, /m menu {2}\? help {2}tab next {2}w wallpaper {2}q quit/)
+  assert.match(line, /m menu {2}\? help {2}tab next {2}q quit/)
   const tokens = line.indexOf("tokens")
   assert.equal(app.cell(tokens, 0).strikethrough, true)
   assert.equal(app.cell(line.indexOf("mac"), 0).strikethrough, false)

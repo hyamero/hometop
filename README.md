@@ -63,11 +63,10 @@ HOMETOP_NAME=dale npx hometop
 | --- | --- |
 | `Tab`, `Shift-Tab`, click | Switch tabs |
 | `o` / `s` / `a` | Open Overview, System or AI |
-| `1`–`5` | Hide or show a box |
+| `1`–`6` | Hide or show a box, the wallpaper included |
 | `m`, `Esc` | Open the menu |
 | `?`, `h` | Help |
-| `w` | Turn the wallpaper off or on |
-| `W` / `n` | Next wallpaper scene / next mood |
+| `c` / `d` | Next wallpaper scene / next mood |
 | click, move the mouse | Ripple the pond |
 | `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Scroll processes (System tab) |

@@ -1,6 +1,6 @@
 import { drawShader, type Frame, type Rect, text } from "tui"
 import { stepMood } from "../menu.ts"
-import { nextScene, type State, toggleWallpaper } from "../state.ts"
+import { nextScene, type State } from "../state.ts"
 import { type Canvas, createCanvas, grade, rain } from "../wallpaper/canvas.ts"
 import { easeMood, type Mood, moodName, targetMood } from "../wallpaper/mood.ts"
 import { createRipples, type Ripples } from "../wallpaper/ripples.ts"
@@ -36,14 +36,14 @@ export const wantsWallpaper = (state: State) => findScene(state.config.wallpaper
  * Returns whether the wallpaper should keep moving. A frozen pass repaints the last picture without asking the scene;
  * a still pass keeps the border already restored from the last full frame, buttons and their click targets included.
  */
-export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks, pass: "live" | "frozen" | "still"): boolean {
+export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks, pass: "live" | "frozen" | "still", number?: number): boolean {
   const scene = findScene(state.config.wallpaper.scene)
   if (!scene) return false
   const date = new Date(state.now)
   const target = targetMood(state.config.wallpaper.mood, date)
   mood = mood ? easeMood(mood, target, state.now - moodAt) : target
   moodAt = state.now
-  const inner = pass === "still" ? boxInner(rect) : drawPondFrame(frame, rect, state, scene.name, look)
+  const inner = pass === "still" ? boxInner(rect) : drawPondFrame(frame, rect, state, scene.name, look, number)
   if (inner.columns <= 0 || inner.rows <= 0) return false
   const fits = canvas !== null && canvas.width === inner.columns && canvas.height === inner.rows * 2
   if (pass === "frozen" && fits && canvas) {
@@ -92,12 +92,11 @@ function stirWithPointer(frame: Frame, inner: Rect): void {
   pointerAt = over ? { x, y } : null
 }
 
-function drawPondFrame(frame: Frame, rect: Rect, state: State, name: string, look: Inks): Rect {
+function drawPondFrame(frame: Frame, rect: Rect, state: State, name: string, look: Inks, number: number | undefined): Rect {
   const right = mood ? moodName(state.config.wallpaper.mood, mood, new Date(state.now).getHours()) : ""
   const buttons = [
-    { label: "W scene", hotkey: "W", onPress: () => nextScene(state) },
-    { label: "n mood", hotkey: "n", onPress: () => stepMood(state, 1) },
-    { label: "w hide", hotkey: "w", onPress: () => toggleWallpaper(state) },
+    { label: "scene", hotkey: "c", onPress: () => nextScene(state) },
+    { label: "mood", hotkey: "d", onPress: () => stepMood(state, 1) },
   ]
-  return drawBoxFrame(frame, rect, { name: name.toLowerCase(), buttons, right }, look)
+  return drawBoxFrame(frame, rect, { ...(number === undefined ? {} : { number }), name: name.toLowerCase(), buttons, right }, look)
 }

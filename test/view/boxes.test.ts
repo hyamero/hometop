@@ -18,7 +18,7 @@ const overviewSizes: Record<string, BoxSize> = {
 const rectOf = (result: ReturnType<typeof layoutBoxes>, id: string) => result.placed.find((entry) => entry.id === id)?.rect
 
 test("boxIds lists a tab's boxes in number order", () => {
-  assert.deepEqual(boxIds(1), ["cpu", "mem", "net", "disks", "proc"])
+  assert.deepEqual(boxIds(1), ["cpu", "mem", "net", "disks", "proc", "wallpaper"])
 })
 
 test("a hidden box gives its width to the box beside it", () => {
