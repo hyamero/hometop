@@ -51,8 +51,6 @@ function heightsFor(plans: RowPlan[], available: number): number[] {
     }
     open = open.filter((index) => (heights[index] ?? 0) < (plans[index]?.maxRows ?? 0))
   }
-  const receiver = growing.at(-1) ?? plans.length - 1
-  heights[receiver] = (heights[receiver] ?? 0) + spare
   return heights
 }
 

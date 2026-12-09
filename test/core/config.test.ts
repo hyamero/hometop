@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { configPath, defaultConfig, loadConfig, parseConfig, saveConfig } from "../../src/core/config.ts"
 import type { Env } from "../../src/core/paths.ts"
 
-const defaults = defaultConfig(true)
+const defaults = defaultConfig()
 
 test("a saved config loads back the same", () => {
   const path = join(mkdtempSync(join(tmpdir(), "hometop-config-")), "nested", "config.json")
@@ -28,7 +28,13 @@ test("bad fields fall back one by one and unknown ids are dropped", () => {
   assert.deepEqual(config.untickedTools, ["codex"])
   assert.deepEqual(config.hidden.system, ["proc"])
   assert.deepEqual(config.hidden.overview, [])
-  assert.equal(config.temps, true)
+  assert.equal(config.temps, null)
+})
+
+test("temperatures stay unset until the user picks, so a later xcode install turns them on", () => {
+  assert.equal(defaultConfig().temps, null)
+  assert.equal(parseConfig(JSON.stringify({ temps: null }), defaults).temps, null)
+  assert.equal(parseConfig(JSON.stringify({ temps: false }), defaults).temps, false)
 })
 
 test("the config lives under XDG_CONFIG_HOME, else ~/.config", () => {

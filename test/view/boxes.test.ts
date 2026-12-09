@@ -76,7 +76,7 @@ test("a box too narrow for its row steps aside", () => {
   assert.equal(rectOf(result, "ai")?.columns, 45)
 })
 
-test("a growing box stops at its max rows and the rest goes to the last growing row", () => {
+test("growing boxes stop at their max rows and the rows left over stay empty", () => {
   const sizes: Record<string, BoxSize> = {
     mac: { minRows: 5, minColumns: 30, rows: "grow", maxRows: 9 },
     ai: { minRows: 4, minColumns: 30, rows: 6, weight: 3 },
@@ -85,6 +85,7 @@ test("a growing box stops at its max rows and the rest goes to the last growing 
   }
   const result = layoutBoxes({ ...area, rows: 40 }, overview.rows, overview.drop, new Set(), (id) => sizes[id] as BoxSize)
   assert.equal(rectOf(result, "mac")?.rows, 9)
-  assert.equal(rectOf(result, "tokens")?.rows, 22)
+  assert.equal(rectOf(result, "tokens")?.rows, 14)
   assert.equal(rectOf(result, "github")?.rows, 9)
+  assert.equal(rectOf(result, "github")?.y, area.y + 9 + 14)
 })

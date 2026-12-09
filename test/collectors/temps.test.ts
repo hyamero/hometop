@@ -35,7 +35,7 @@ function fakeHelper() {
 test("the helper's lines arrive as readings and a dead helper waits five minutes to restart", async () => {
   const children: ReturnType<typeof fakeHelper>[] = []
   const timers: number[] = []
-  const readings: Temps[] = []
+  const readings: (Temps | null)[] = []
   let clock = 1_000_000
   const handle = startTemps(2000, (temps) => readings.push(temps), {
     spawn: () => {
@@ -56,6 +56,7 @@ test("the helper's lines arrive as readings and a dead helper waits five minutes
   assert.equal(readings.length, 2)
   clock += 10_000
   first.emit("exit", 1)
+  assert.equal(readings.at(-1), null, "a dead helper's last reading is cleared")
   assert.equal(children.length, 1)
   assert.deepEqual(timers, [290_000])
   handle.stop()

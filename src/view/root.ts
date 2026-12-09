@@ -41,14 +41,14 @@ export function drawApp(frame: Frame, state: State): void {
   const look = inksFor(frame)
   paint(frame, frame.rect, look.screen)
   const { columns, rows } = frame.rect
+  beginHover()
+  beginClicks()
   if (columns < minColumns || rows < minRows) {
     const box = center(frame.rect, Math.min(columns, tooSmall.length), 1)
     text(frame, box.x, box.y, tooSmall, look.screen)
     return
   }
   beginPixels(frame)
-  beginHover()
-  beginClicks()
   const name = displayName(state.owner, state.github.calendar?.login ?? null)
   const select = (tab: number) => {
     state.tab = tab as Tab
@@ -56,6 +56,6 @@ export function drawApp(frame: Frame, state: State): void {
   drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, state.now, name, look, select)
   const dropped = drawBoxes(frame, { x: 1, y: 1, columns: columns - 2, rows: rows - 2 }, state, look)
   drawHintBar(frame, { x: 0, y: rows - 1, columns, rows: 1 }, state, dropped, look)
-  drawMenu(frame, state, look)
-  drawTip(frame, look)
+  if (state.menu) drawMenu(frame, state, look)
+  else drawTip(frame, look)
 }

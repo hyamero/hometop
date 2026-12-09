@@ -63,3 +63,13 @@ test("clicking a hint bar entry toggles its box", () => {
   app.click(column + 1, row)
   assert.deepEqual(state.config.hidden.overview, ["ai"])
 })
+
+test("a screen too small to draw keeps no clickable boxes from the last frame", () => {
+  const state = fixtureState()
+  const app = open(state, 80, 24)
+  const hintRow = app.screen().length - 1
+  const at = (app.screen()[hintRow] ?? "").indexOf("²ai")
+  app.resize(50, 24)
+  app.click(at, hintRow)
+  assert.deepEqual(state.config.hidden.overview, [])
+})
