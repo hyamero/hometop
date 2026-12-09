@@ -27,3 +27,11 @@ export function formatReset(now: number, resetsAt: number | null): string {
   return `${date.getDate()} ${months[date.getMonth()]}`
 }
 
+
+export function weekdayName(ms: number): string {
+  return weekdays[new Date(ms).getDay()] ?? ""
+}
+
+export function monthName(ms: number): string {
+  return months[new Date(ms).getMonth()] ?? ""
+}
