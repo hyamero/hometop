@@ -1,14 +1,19 @@
 import { type Key, matchesShortcut } from "tui"
 import type { Calendar } from "./collectors/github.ts"
 import type { Proc, SystemSample } from "./collectors/system.ts"
+import type { Temps } from "./collectors/temps.ts"
+import { type Config, defaultConfig } from "./core/config.ts"
 import type { Owner } from "./core/greeting.ts"
 import type { Limits, ToolId } from "./core/types.ts"
 import type { UsageSnapshot } from "./logs/messages.ts"
 import { providers } from "./providers/index.ts"
-import { tabAt } from "./view/header.ts"
+import { boxIds, tabs } from "./tabs.ts"
+import { clickAt } from "./view/clicks.ts"
 import { isPointerMove } from "./view/hover.ts"
 
-export type Tab = 0 | 1 | 2 | 3
+export type Tab = 0 | 1 | 2
+export type MenuPage = "main" | "options" | "help"
+export type ProcSort = "cpu" | "mem"
 export type LimitsState = { value: Limits | null; error: string | null; at: number }
 export type State = {
   now: number
@@ -19,7 +24,7 @@ export type State = {
   memHistory: number[]
   netHistory: { in: number; out: number }[]
   processes: Proc[]
-  procSort: "cpu" | "mem"
+  procSort: ProcSort
   procOffset: number
   detected: ToolId[]
   limits: Partial<Record<ToolId, LimitsState>>
@@ -28,13 +33,17 @@ export type State = {
   indexing: { done: number; total: number } | null
   github: { calendar: Calendar | null; at: number; error: string | null }
   owner: Owner
+  config: Config
+  menu: { page: MenuPage; index: number } | null
+  quitting: boolean
+  temps: Temps | null
 }
 
 export const historyLength = 120
 export const sampleEveryMs = 2_000
 const recentMs = 30 * 24 * 60 * 60 * 1000
 
-export function initialState(now: number, owner: Owner = { override: null, account: "" }): State {
+export function initialState(now: number, owner: Owner = { override: null, account: "" }, config = defaultConfig(false)): State {
   return {
     now,
     tab: 0,
@@ -53,6 +62,10 @@ export function initialState(now: number, owner: Owner = { override: null, accou
     indexing: null,
     github: { calendar: null, at: 0, error: null },
     owner,
+    config,
+    menu: null,
+    quitting: false,
+    temps: null,
   }
 }
 
@@ -63,7 +76,9 @@ function hasRecentUsage(state: State, tool: ToolId): boolean {
 
 export function visibleTools(state: State): ToolId[] {
   const registryOrder = providers.map((provider) => provider.id)
+  const unticked = new Set(state.config.untickedTools)
   const visible = state.detected.filter((tool) => {
+    if (unticked.has(tool)) return false
     const hasLimits = Boolean(state.limits[tool]?.value)
     if (tool === "copilot") return hasLimits
     return hasLimits || hasRecentUsage(state, tool) || state.indexing !== null
@@ -73,31 +88,68 @@ export function visibleTools(state: State): ToolId[] {
 }
 
 function setTab(state: State, tab: number): true {
-  state.tab = (((tab % 4) + 4) % 4) as Tab
+  state.tab = (((tab % tabs.length) + tabs.length) % tabs.length) as Tab
+  return true
+}
+
+export function tabSpec(state: State) {
+  const spec = tabs[state.tab] ?? tabs[0]
+  if (!spec) throw new Error("no tabs")
+  return spec
+}
+
+export function hiddenBoxes(state: State): ReadonlySet<string> {
+  return new Set(state.config.hidden[tabSpec(state).id])
+}
+
+export function toggleBox(state: State, id: string): void {
+  const tab = tabSpec(state).id
+  const hidden = state.config.hidden[tab]
+  state.config.hidden[tab] = hidden.includes(id) ? hidden.filter((entry) => entry !== id) : [...hidden, id]
+}
+
+export function openMenu(state: State, page: MenuPage = "main"): true {
+  state.menu = { page, index: 0 }
+  return true
+}
+
+const procSorts: ProcSort[] = ["cpu", "mem"]
+
+export function cycleSort(state: State, step: number): true {
+  const index = procSorts.indexOf(state.procSort)
+  state.procSort = procSorts[(index + step + procSorts.length) % procSorts.length] ?? "cpu"
+  state.procOffset = 0
+  return true
+}
+
+const tabLetters = tabs.map((tab) => tab.label.charAt(0).toLowerCase())
+
+function handleMenuKey(state: State, key: Key): boolean {
+  if (matchesShortcut(key, "escape")) state.menu = null
   return true
 }
 
 export function handleKey(state: State, key: Key): boolean {
   if (key.name === "mouse") {
     if (isPointerMove(key)) return true
-    if (key.mouse?.action !== "press" || key.mouse.y !== 0) return false
-    const tab = tabAt(key.mouse.x)
-    return tab === null ? false : setTab(state, tab)
+    if (key.mouse?.action !== "press") return false
+    return clickAt(key.mouse.x, key.mouse.y)
   }
+  if (state.menu) return handleMenuKey(state, key)
   if (matchesShortcut(key, "shift+tab")) return setTab(state, state.tab - 1)
   if (matchesShortcut(key, "tab")) return setTab(state, state.tab + 1)
-  if (key.name === "char" && /^[1-4]$/.test(key.text)) return setTab(state, Number(key.text) - 1)
+  if (matchesShortcut(key, "escape") || matchesShortcut(key, "m")) return openMenu(state)
+  if (key.name === "char" && (key.text === "?" || key.text === "h")) return openMenu(state, "help")
+  if (key.name === "char" && /^[1-9]$/.test(key.text)) {
+    const id = boxIds(state.tab)[Number(key.text) - 1]
+    if (id) toggleBox(state, id)
+    return id !== undefined
+  }
+  const letter = key.name === "char" ? tabLetters.indexOf(key.text) : -1
+  if (letter >= 0) return setTab(state, letter)
   if (state.tab !== 1) return false
-  if (matchesShortcut(key, "c")) {
-    state.procSort = "cpu"
-    state.procOffset = 0
-    return true
-  }
-  if (matchesShortcut(key, "m")) {
-    state.procSort = "mem"
-    state.procOffset = 0
-    return true
-  }
+  if (matchesShortcut(key, "left")) return cycleSort(state, -1)
+  if (matchesShortcut(key, "right")) return cycleSort(state, 1)
   if (matchesShortcut(key, "down")) {
     state.procOffset = Math.min(state.procOffset + 1, Math.max(0, state.processes.length - 1))
     return true

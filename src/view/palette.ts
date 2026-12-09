@@ -17,6 +17,7 @@ export const AMBER = 0xffb224
 export const RED = 0xff6166
 export const PURPLE = 0xbf7af0
 export const PINK = 0xf75f8f
+export const HOTKEY = 0x39d353
 
 export const contributionGreens = [0x161b22, 0x0e4429, 0x006d32, 0x26a641, 0x39d353] as const
 
@@ -53,6 +54,9 @@ export function makeInks(frame: Frame) {
     track: ink(frame, 0x2e2e2e, PANEL),
     tab: ink(frame, MUTED, BACKGROUND),
     tabActive: ink(frame, WHITE, RAISED, true),
+    tabHotkey: ink(frame, HOTKEY, BACKGROUND, true),
+    tabActiveHotkey: ink(frame, HOTKEY, RAISED, true),
+    hotkey: ink(frame, HOTKEY, PANEL, true),
     title: ink(frame, WHITE, BACKGROUND, true),
     clock: ink(frame, MUTED, BACKGROUND),
     screen: ink(frame, TEXT, BACKGROUND),

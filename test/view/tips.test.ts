@@ -28,11 +28,11 @@ test("hovering today's usage splits the tokens and the cost", () => {
 
 test("hovering a contribution square shows its day and count", () => {
   const state = fixtureState()
-  state.tab = 3
   const app = open(state, 120, 40)
   const lines = app.screen()
-  const row = lines.findIndex((line) => /│\s+Wed [■█]/.test(line))
-  assert.ok(row > 0)
+  const gridTop = lines.findIndex((line) => /(?:[■█]+ ){3}/.test(line))
+  assert.ok(gridTop > 0)
+  const row = gridTop + 3
   const column = (lines[row] ?? "").search(/[■█](?=[^■█]*│\s*$)/)
   hover(app, column, row)
   assert.match(screenText(app), /Wed 9 Dec 2026[\s\S]*contributions?\s+\d+/)

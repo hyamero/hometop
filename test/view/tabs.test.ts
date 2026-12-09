@@ -10,9 +10,9 @@ function openTab(tab: Tab, columns = 80, rows = 24) {
   return { state, app: open(state, columns, rows) }
 }
 
-const tabNames = ["overview", "system", "ai", "github"]
+const tabNames = ["overview", "system", "ai"]
 
-for (const tab of [1, 2, 3] as const) {
+for (const tab of [1, 2] as const) {
   for (const [columns, rows] of [
     [80, 24],
     [200, 50],
@@ -28,15 +28,15 @@ const firstProcessRow = (lines: string[]) => {
   return lines[header + 1] ?? ""
 }
 
-test("m sorts processes by memory and arrows scroll them", () => {
+test("left and right change the process sort, up and down scroll", () => {
   const { app } = openTab(1)
   assert.match(firstProcessRow(app.screen()), /WindowServer/)
-  app.press("m")
+  app.press("right")
   assert.match(firstProcessRow(app.screen()), /Google Chrome Helper/)
   assert.match(screenText(app), /sort: mem/)
   app.press("down")
   assert.match(firstProcessRow(app.screen()), /Code Helper/)
-  app.press("c")
+  app.press("left")
   assert.match(firstProcessRow(app.screen()), /WindowServer/)
 })
 
@@ -46,13 +46,6 @@ test("the ai tab lists every limit window and per-model usage", () => {
   assert.match(screen, /2 banked resets/)
   assert.match(screen, /claude-opus-5-5/)
   assert.match(screen, /gpt-6\.2-sol/)
-})
-
-test("the github tab shows the streaks", () => {
-  const screen = screenText(openTab(3).app)
-  assert.match(screen, /Longest streak +2 days/)
-  assert.match(screen, /Current streak +2 days/)
-  assert.match(screen, /Mon/)
 })
 
 test("token table cells stay separate at the minimum width", () => {
