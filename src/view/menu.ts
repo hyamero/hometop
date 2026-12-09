@@ -79,14 +79,26 @@ function drawOptions(frame: Frame, state: State, look: Inks): void {
   const inner = overlay(frame, 76, rows.length + sections * 2 + 1, "options", footers.options, look)
   const listWidth = Math.min(34, Math.floor(inner.columns / 2))
   const selected = state.menu?.index ?? 0
-  let y = inner.y - 1
+  const headings: { line: number; section: string }[] = []
+  const lines: number[] = []
+  let line = -1
   rows.forEach((row, index) => {
     if (row.section !== rows[index - 1]?.section) {
-      y += index === 0 ? 1 : 2
-      if (y < inner.y + inner.rows) text(frame, inner.x, y, row.section, look.muted, inner)
+      line += index === 0 ? 1 : 2
+      headings.push({ line, section: row.section })
     }
-    y++
-    if (y >= inner.y + inner.rows) return
+    line++
+    lines.push(line)
+  })
+  const scroll = Math.max(0, (lines[selected] ?? 0) - (inner.rows - 1))
+  const rowAt = (at: number) => (at >= scroll && at - scroll < inner.rows ? inner.y + at - scroll : null)
+  for (const heading of headings) {
+    const y = rowAt(heading.line)
+    if (y !== null) text(frame, inner.x, y, heading.section, look.muted, inner)
+  }
+  rows.forEach((row, index) => {
+    const y = rowAt(lines[index] ?? 0)
+    if (y === null) return
     const active = index === selected
     const value = row.value ? row.value.padStart(listWidth - widthOf(row.label) - 3) : ""
     const line = ` ${row.label} ${value}`
@@ -98,10 +110,10 @@ function drawOptions(frame: Frame, state: State, look: Inks): void {
   })
   const description = rows[selected]?.description ?? []
   const pane = { x: inner.x + listWidth + 3, y: inner.y, columns: inner.columns - listWidth - 3, rows: inner.rows }
-  let line = pane.y
+  let paragraphY = pane.y
   description.forEach((paragraph, index) => {
-    for (const wrapped of wrap(paragraph, pane.columns)) text(frame, pane.x, line++, wrapped, index === 0 ? look.bold : look.muted, pane)
-    line++
+    for (const wrapped of wrap(paragraph, pane.columns)) text(frame, pane.x, paragraphY++, wrapped, index === 0 ? look.bold : look.muted, pane)
+    paragraphY++
   })
 }
 
