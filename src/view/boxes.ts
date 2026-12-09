@@ -54,13 +54,16 @@ function heightsFor(plans: RowPlan[], available: number): number[] {
   return heights
 }
 
+export type Filler = { before: string | null; minRows: number }
+
 export function layoutBoxes(
   area: Rect,
   rows: readonly (readonly string[])[],
   drop: readonly string[],
   hidden: ReadonlySet<string>,
   sizer: Sizer,
-): { placed: Placed[]; dropped: string[] } {
+  filler?: Filler,
+): { placed: Placed[]; dropped: string[]; filler: Rect | null } {
   const dropped: string[] = []
   const visibleRows = () => rows.map((row) => row.filter((id) => !hidden.has(id) && !dropped.includes(id))).filter((row) => row.length > 0)
   const nextDrop = (among: readonly string[]) => drop.find((id) => among.includes(id) && !dropped.includes(id))
@@ -72,18 +75,31 @@ export function layoutBoxes(
     if (!candidate) break
     dropped.push(candidate)
   }
-  const plans = visibleRows().map((row) => planRow(area, row, sizer))
+  const shown = visibleRows()
+  const plans = shown.map((row) => planRow(area, row, sizer))
   const heights = heightsFor(plans, area.rows)
+  const spare = area.rows - heights.reduce((sum, rows) => sum + rows, 0)
+  const fillerRows = filler && spare >= filler.minRows ? spare : 0
+  const beforeRow = filler?.before ? shown.findIndex((row) => row.includes(filler.before ?? "")) : -1
+  const fillerAt = beforeRow >= 0 ? beforeRow : plans.length
   const placed: Placed[] = []
+  let fillerRect: Rect | null = null
   let y = area.y
+  const placeFiller = () => {
+    if (fillerRows === 0) return
+    fillerRect = { x: area.x, y, columns: area.columns, rows: fillerRows }
+    y += fillerRows
+  }
   plans.forEach((plan, index) => {
+    if (index === fillerAt) placeFiller()
     const rowsLeft = area.y + area.rows - y
     const height = Math.min(heights[index] ?? 0, rowsLeft)
     if (height <= 0) return
     for (const box of plan.boxes) placed.push({ id: box.id, rect: { x: box.x, y, columns: box.columns, rows: height } })
     y += height
   })
-  return { placed, dropped }
+  if (fillerAt === plans.length) placeFiller()
+  return { placed, dropped, filler: fillerRect }
 }
 
 export type BoxView = { size: (columns: number) => BoxSize; draw: (rect: Rect, number: number) => void }
