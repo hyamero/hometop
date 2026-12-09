@@ -89,3 +89,25 @@ test("growing boxes stop at their max rows and the rows left over stay empty", (
   assert.equal(rectOf(result, "github")?.rows, 9)
   assert.equal(rectOf(result, "github")?.y, area.y + 9 + 14)
 })
+
+const fixed = (rows: number): BoxSize => ({ minRows: rows, minColumns: 10, rows })
+const pair = { a: fixed(5), b: fixed(3) } as Record<string, BoxSize>
+const tall = { x: 0, y: 0, columns: 40, rows: 20 }
+
+test("leftover rows become a filler above the named box", () => {
+  const result = layoutBoxes(tall, [["a"], ["b"]], [], new Set(), (id) => pair[id] as BoxSize, { before: "b", minRows: 5 })
+  assert.deepEqual(result.filler, { x: 0, y: 5, columns: 40, rows: 12 })
+  assert.equal(rectOf(result, "b")?.y, 17)
+})
+
+test("too few leftover rows leave no filler", () => {
+  const short = { ...tall, rows: 12 }
+  const result = layoutBoxes(short, [["a"], ["b"]], [], new Set(), (id) => pair[id] as BoxSize, { before: "b", minRows: 5 })
+  assert.equal(result.filler, null)
+  assert.equal(rectOf(result, "b")?.y, 5)
+})
+
+test("a filler before a hidden box goes to the end", () => {
+  const result = layoutBoxes(tall, [["a"], ["b"]], [], new Set(["b"]), (id) => pair[id] as BoxSize, { before: "b", minRows: 5 })
+  assert.deepEqual(result.filler, { x: 0, y: 5, columns: 40, rows: 15 })
+})
