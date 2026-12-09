@@ -11,7 +11,7 @@ import type { BoxSize, BoxView } from "./boxes.ts"
 import { drawBoxFrame, menuButton } from "./frame.ts"
 import { drawMachineRows, machineRowCount, machineRowsShown, machineTitle, maxRowHeight } from "./machine.ts"
 import { type Inks, PANEL } from "./palette.ts"
-import { cardRows, contributionGrid, contributionPixels, gridLayout, hasUsage, pixelGridRows, toolLine, toolSection } from "./widgets.ts"
+import { cardRows, contributionGrid, gridLayout, hasUsage, toolLine, toolSection } from "./widgets.ts"
 
 const bannerBesideColumns = 96
 const machineColumns = { least: 56, most: 72 }
@@ -21,8 +21,6 @@ const staleGithubMs = 15 * 60_000
 const statsColumnWidth = 30
 const frameRows = 2
 const tokenChartRows = 11
-const pixelGridColumns = 120
-const usesPixelGrid = (innerColumns: number) => innerColumns >= pixelGridColumns
 
 function bannerBeside(state: State, innerColumns: number): boolean {
   return displayName(state.owner, state.github.calendar?.login ?? null) !== null && innerColumns >= bannerBesideColumns
@@ -103,7 +101,6 @@ function statsBeside(calendar: Calendar, innerColumns: number): boolean {
 function githubRows(state: State, columns: number): number {
   const { calendar } = state.github
   if (!calendar) return 3
-  if (usesPixelGrid(columns - 4)) return frameRows + pixelGridRows
   return statsBeside(calendar, columns - 4) ? 9 : 10
 }
 
@@ -118,12 +115,6 @@ function drawGithub(frame: Frame, rect: Rect, number: number, state: State, look
   const age = state.now - at
   const right = `${calendar.total.toLocaleString("en-US")} this year · ${stats.current} day streak${age > staleGithubMs ? ` · ${ageText(age)} old` : ""}`
   const inner = drawBoxFrame(frame, rect, { number, name: "github", right }, look)
-  if (usesPixelGrid(inner.columns)) {
-    statLines(stats, calendar.total, true).forEach((line, index) => text(frame, inner.x, inner.y + index, line, look.faint, inner))
-    const gridX = inner.x + statsColumnWidth + 3
-    contributionPixels(frame, { x: gridX, y: inner.y, columns: inner.x + inner.columns - gridX, rows: Math.min(pixelGridRows, inner.rows) }, calendar)
-    return
-  }
   const gridRows = Math.min(7, inner.rows)
   const beside = statsBeside(calendar, inner.columns)
   const lines = statLines(stats, calendar.total, beside)
