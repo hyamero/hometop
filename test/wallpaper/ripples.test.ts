@@ -95,3 +95,36 @@ test("a click lands on the pixel under it, right up against the shore", () => {
   bankOnTheRight.drop(29.5, 21, 4)
   assert.equal(bankOnTheRight.moving, true, "the last water pixel")
 })
+
+function channelChange(a: number, b: number): number {
+  return Math.max(...[16, 8, 0].map((shift) => Math.abs(((a >> shift) & 255) - ((b >> shift) & 255))))
+}
+
+test("a drop dies away within three seconds", () => {
+  const ripples = createRipples(60, 40)
+  ripples.drop(30, 20, 3)
+  frames(ripples, 30 * 3)
+  assert.equal(ripples.moving, false)
+})
+
+test("the waves catch the light softly and stay near the drop", () => {
+  const ripples = createRipples(60, 40)
+  ripples.drop(30, 20, 3)
+  let brightest = 0
+  let widest = 0
+  for (let frame = 0; frame < 30 * 3; frame++) {
+    ripples.advance(stepMs)
+    const before = striped(60, 40)
+    const after = striped(60, 40)
+    ripples.refract(after)
+    let bent = 0
+    for (let at = 0; at < before.pixels.length; at++) {
+      const change = channelChange(before.pixels[at] ?? 0, after.pixels[at] ?? 0)
+      if (change > 0) bent++
+      brightest = Math.max(brightest, change)
+    }
+    widest = Math.max(widest, bent)
+  }
+  assert.ok(brightest <= 70, `the brightest glint changes a channel by ${brightest}`)
+  assert.ok(widest <= 60 * 40 * 0.4, `at most ${widest} of ${60 * 40} pixels bend at once`)
+})
