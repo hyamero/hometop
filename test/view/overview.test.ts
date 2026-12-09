@@ -77,3 +77,11 @@ test("a wide overview fits the whole year and its stats", () => {
   assert.match(screen, /longest streak/)
   assert.match(screen, /██ ██/)
 })
+
+test("a card says it is checking limits before the first probe returns", () => {
+  const state = fixtureState()
+  delete state.limits.claude
+  const screen = screenText(open(state))
+  assert.match(screen, /checking limits…/)
+  assert.doesNotMatch(screen, /limits unavailable/)
+})

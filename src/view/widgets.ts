@@ -103,7 +103,7 @@ export function cardRows(tool: ToolId, state: State): CardRow[] {
   if (resolved.limits) {
     for (const window of overviewWindows(resolved.limits)) rows.push({ kind: "window", window })
   } else if (providerFor(tool).limits) {
-    rows.push({ kind: "note", text: "limits unavailable" })
+    rows.push({ kind: "note", text: state.limits[tool] ? "limits unavailable" : "checking limits…" })
   }
   if (!hasUsage(tool)) return rows
   const hasEntries = state.usage?.entries.some((entry) => entry.tool === tool) ?? false

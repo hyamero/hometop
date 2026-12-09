@@ -26,7 +26,8 @@ function drawLimits(frame: Frame, rect: Rect, tool: ToolId, state: State, look: 
   const inner = panel(frame, rect, cardTitle(tool, resolved), look)
   const limits = resolved.limits
   if (!limits) {
-    text(frame, inner.x, inner.y, providerFor(tool).limits ? "limits unavailable" : "no plan limits", look.faint, inner)
+    const note = !providerFor(tool).limits ? "no plan limits" : state.limits[tool] ? "limits unavailable" : "checking limits…"
+    text(frame, inner.x, inner.y, note, look.faint, inner)
     return
   }
   const labelWidth = Math.max(6, ...limits.windows.map((window) => window.label.length + 1))
