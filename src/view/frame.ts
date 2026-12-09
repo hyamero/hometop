@@ -36,7 +36,7 @@ export type BoxInner = Rect & { titleEnd: number }
 export function drawBoxFrame(frame: Frame, rect: Rect, title: BoxTitle, look: Inks): BoxInner {
   paint(frame, rect, look.plain)
   const border = title.border ?? look.border
-  const inner = drawBox(frame.cells, rect, { border: "rounded", style: border })
+  drawBox(frame.cells, rect, { border: "rounded", style: border })
   const y = rect.y
   const limit = rect.x + rect.columns - 2
   const number = title.number === undefined ? "" : superscript(title.number)
@@ -59,7 +59,12 @@ export function drawBoxFrame(frame: Frame, rect: Rect, title: BoxTitle, look: In
     text(frame, rightX + 1, y, title.right, look.muted)
     text(frame, rightX + 1 + widthOf(title.right), y, "├", border)
   }
-  return { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows, titleEnd: x }
+  return { ...boxInner(rect), titleEnd: x }
+}
+
+/** The rect drawBoxFrame draws into: inside the border, with a column of padding on each side. */
+export function boxInner(rect: Rect): Rect {
+  return { x: rect.x + 2, y: rect.y + 1, columns: Math.max(0, rect.columns - 4), rows: Math.max(0, rect.rows - 2) }
 }
 
 export function menuButton(state: State): Button {

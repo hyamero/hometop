@@ -128,7 +128,7 @@ export function cycleSort(state: State, step: number): true {
   return true
 }
 
-function toggleWallpaper(state: State): true {
+export function toggleWallpaper(state: State): true {
   const { wallpaper } = state.config
   if (wallpaper.scene === noScene.id) {
     wallpaper.scene = state.sceneBeforeOff ?? defaultConfig().wallpaper.scene
@@ -140,7 +140,7 @@ function toggleWallpaper(state: State): true {
   return true
 }
 
-function nextScene(state: State): true {
+export function nextScene(state: State): true {
   const ids = sceneChoices().map((scene) => scene.id).filter((id) => id !== noScene.id)
   state.config.wallpaper.scene = stepped(ids, state.config.wallpaper.scene, 1)
   return true
