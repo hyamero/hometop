@@ -136,20 +136,31 @@ async function outputOrEmpty(command: string, args: string[]): Promise<string> {
   }
 }
 
-export function createSystemSampler(): { sample(): Promise<SystemSample>; processes(): Promise<Proc[]> } {
+type Run = (command: string, args: string[]) => Promise<string>
+type SamplerOptions = { run?: Run; now?: () => number }
+type SlowSources = { at: number; swap: string; pmset: string; df: string }
+
+const slowSourcesEveryMs = 30_000
+
+export function createSystemSampler({ run = outputOrEmpty, now = Date.now }: SamplerOptions = {}): {
+  sample(): Promise<SystemSample>
+  processes(): Promise<Proc[]>
+} {
   let previousCpus = cpus()
   let previousNet: { at: number; inBytes: number; outBytes: number } | null = null
+  let slow: SlowSources | null = null
+
+  async function slowSources(): Promise<SlowSources> {
+    if (slow && now() - slow.at < slowSourcesEveryMs) return slow
+    const [swap, pmset, df] = await Promise.all([run("sysctl", ["vm.swapusage"]), run("pmset", ["-g", "batt"]), run("df", ["-kl"])])
+    slow = { at: now(), swap, pmset, df }
+    return slow
+  }
 
   return {
     async sample() {
-      const [vmStat, swap, netstat, pmset, df] = await Promise.all([
-        outputOrEmpty("vm_stat", []),
-        outputOrEmpty("sysctl", ["vm.swapusage"]),
-        outputOrEmpty("netstat", ["-ibn"]),
-        outputOrEmpty("pmset", ["-g", "batt"]),
-        outputOrEmpty("df", ["-kl"]),
-      ])
-      const at = Date.now()
+      const [vmStat, netstat, { swap, pmset, df }] = await Promise.all([run("vm_stat", []), run("netstat", ["-ibn"]), slowSources()])
+      const at = now()
       const currentCpus = cpus()
       const usage = cpuUsage(previousCpus, currentCpus)
       previousCpus = currentCpus
@@ -175,7 +186,7 @@ export function createSystemSampler(): { sample(): Promise<SystemSample>; proces
       }
     },
     async processes() {
-      return parsePs(await outputOrEmpty("ps", ["-Aceo", "pid,pcpu,rss,comm", "-r"]))
+      return parsePs(await run("ps", ["-Aceo", "pid,pcpu,rss,comm", "-r"]))
     },
   }
 }
