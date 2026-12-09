@@ -1,0 +1,1 @@
+{"sessionId":"s0","messages":[{"id":"u-1","timestamp":"2026-12-08T09:59:50.000Z","type":"user","content":"hello"},{"id":"7b1c2d3e-0000-4000-8000-000000000001","timestamp":"2026-12-08T10:00:00.000Z","type":"gemini","content":"done","model":"gemini-3-pro","tokens":{"input":12000,"output":300,"cached":8000,"thoughts":120,"tool":50,"total":12470}}]}
