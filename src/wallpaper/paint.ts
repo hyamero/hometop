@@ -39,15 +39,32 @@ export function stepper(): (seconds: number) => number {
 export type Joint = { x: number; y: number; normalX: number; normalY: number }
 type Path = (phase: number) => readonly [number, number]
 
-/** Points one pixel apart along where a swimmer has just been, so its body bends through turns. */
+const traceStep = 0.01
+const traceLimit = 20_000
+
+/** Points one pixel apart along where a swimmer has just been, so its body bends through turns and never comes apart. */
 export function spine(at: Path, phase: number, joints: number): Joint[] {
-  const [headX, headY] = at(phase)
-  const [backX, backY] = at(phase - 0.02)
-  const pace = Math.max(0.01, Math.hypot(headX - backX, headY - backY) / 0.02)
-  const gap = Math.min(3, 1.1 / pace)
-  return Array.from({ length: joints }, (_, joint) => {
-    const [x, y] = at(phase - joint * gap)
-    const [nextX, nextY] = at(phase - (joint + 1) * gap)
+  const points: (readonly [number, number])[] = [at(phase)]
+  let [lastX, lastY] = at(phase)
+  let travelled = 0
+  for (let step = 1; step <= traceLimit && points.length < joints + 1; step++) {
+    const [x, y] = at(phase - step * traceStep)
+    const length = Math.hypot(x - lastX, y - lastY)
+    while (length > 0 && travelled + length >= points.length && points.length < joints + 1) {
+      const share = (points.length - travelled) / length
+      points.push([lastX + (x - lastX) * share, lastY + (y - lastY) * share])
+    }
+    travelled += length
+    lastX = x
+    lastY = y
+  }
+  while (points.length < joints + 1) {
+    const [x, y] = points.at(-1) ?? [0, 0]
+    const [beforeX, beforeY] = points.at(-2) ?? [x + 1, y]
+    points.push([x + (x - beforeX || -1), y + (y - beforeY)])
+  }
+  return points.slice(0, joints).map(([x, y], index) => {
+    const [nextX, nextY] = points[index + 1] ?? [x - 1, y]
     const length = Math.hypot(x - nextX, y - nextY) || 1
     return { x, y, normalX: -(y - nextY) / length, normalY: (x - nextX) / length }
   })
