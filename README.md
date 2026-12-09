@@ -66,6 +66,8 @@ HOMETOP_NAME=dale npx hometop
 | `1`–`5` | Hide or show a box |
 | `m`, `Esc` | Open the menu |
 | `?`, `h` | Help |
+| `w` | Turn the wallpaper off or on |
+| `W` / `n` | Next wallpaper scene / next mood |
 | `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Scroll processes (System tab) |
 | `q`, `Ctrl-C` | Quit |
