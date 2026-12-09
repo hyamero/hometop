@@ -26,8 +26,8 @@ export const wallpaperShown = () => animating
 export const wallpaperRippling = () => ripples?.moving ?? false
 
 const everywhere = () => true
-const clickStrength = 4
-const trailStrength = 1.4
+const clickStrength = 3
+const trailStrength = 0.6
 
 export function setWallpaperAnimating(on: boolean): void {
   animating = on

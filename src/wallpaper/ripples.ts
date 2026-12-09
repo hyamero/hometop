@@ -14,14 +14,14 @@ export type Ripples = {
 const stepsPerSecond = 30
 const stepMs = 1000 / stepsPerSecond
 const maxStepsPerAdvance = 4
-const damping = 0.96
-const restingHeight = 0.01
+const damping = 0.9
+const restingHeight = 0.02
 const dropRadius = 1.8
-const bend = 1.6
-const maxBend = 3
+const bend = 1.1
+const maxBend = 2
 const highlight = 0xe8f6ff
 const LIT = 0x1000000
-const shine = 0.22
+const shine = 0.12
 
 /** Waves on a height field: each pixel is pulled toward its neighbours' average and overshoots, so a drop rings outward. */
 export function createRipples(width: number, height: number): Ripples {
@@ -103,7 +103,7 @@ export function createRipples(width: number, height: number): Ripples {
             continue
           }
           const light = -(across + down) * shine
-          canvas.pixels[at] = light > 0 ? mix(seen, highlight, Math.min(0.6, light)) : mix(seen, 0x000000, Math.min(0.35, -light))
+          canvas.pixels[at] = light > 0 ? mix(seen, highlight, Math.min(0.2, light)) : mix(seen, 0x000000, Math.min(0.2, -light))
         }
       }
     },
