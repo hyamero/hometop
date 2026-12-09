@@ -28,6 +28,10 @@ export type State = {
   processes: Proc[]
   procSort: ProcSort
   procOffset: number
+  procSelected: number
+  procReverse: boolean
+  /** Recent CPU percentages by pid, oldest first. */
+  procHistory: Map<number, number[]>
   detected: ToolId[]
   limits: Partial<Record<ToolId, LimitsState>>
   usage: UsageSnapshot | null
@@ -43,6 +47,15 @@ export type State = {
 }
 
 export const historyLength = 120
+const procHistoryLength = 20
+
+export function recordProcesses(state: State, processes: Proc[]): void {
+  const history = new Map<number, number[]>()
+  for (const proc of processes) history.set(proc.pid, [...(state.procHistory.get(proc.pid) ?? []), proc.cpu].slice(-procHistoryLength))
+  state.procHistory = history
+  state.processes = processes
+  state.procSelected = Math.min(state.procSelected, Math.max(0, processes.length - 1))
+}
 const recentMs = 30 * 24 * 60 * 60 * 1000
 
 export function initialState(now: number, owner: Owner = { override: null, account: "" }, config = defaultConfig()): State {
@@ -57,6 +70,9 @@ export function initialState(now: number, owner: Owner = { override: null, accou
     processes: [],
     procSort: "cpu",
     procOffset: 0,
+    procSelected: 0,
+    procReverse: false,
+    procHistory: new Map(),
     detected: [],
     limits: {},
     usage: null,
@@ -122,6 +138,7 @@ export function cycleSort(state: State, step: number): true {
   const index = procSorts.indexOf(state.procSort)
   state.procSort = procSorts[(index + step + procSorts.length) % procSorts.length] ?? "cpu"
   state.procOffset = 0
+  state.procSelected = 0
   return true
 }
 
@@ -160,11 +177,15 @@ export function handleKey(state: State, key: Key): boolean {
   if (matchesShortcut(key, "left")) return cycleSort(state, -1)
   if (matchesShortcut(key, "right")) return cycleSort(state, 1)
   if (matchesShortcut(key, "down")) {
-    state.procOffset = Math.min(state.procOffset + 1, Math.max(0, state.processes.length - 1))
+    state.procSelected = Math.min(state.procSelected + 1, Math.max(0, state.processes.length - 1))
     return true
   }
   if (matchesShortcut(key, "up")) {
-    state.procOffset = Math.max(0, state.procOffset - 1)
+    state.procSelected = Math.max(0, state.procSelected - 1)
+    return true
+  }
+  if (key.name === "char" && key.text === "r") {
+    state.procReverse = !state.procReverse
     return true
   }
   return false

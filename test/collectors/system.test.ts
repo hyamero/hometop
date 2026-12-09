@@ -11,6 +11,7 @@ import {
   parsePmset,
   parsePressure,
   parsePs,
+  withCommands,
   parseSwap,
   parseVmStat,
 } from "../../src/collectors/system.ts"
@@ -48,12 +49,21 @@ test("parsePmset reads the internal battery", () => {
   assert.equal(parsePmset("Now drawing from 'AC Power'\n"), null)
 })
 
-test("parsePs reads processes with spaces in their names", () => {
+test("parsePs reads processes with their user and spaces in their names", () => {
   const processes = parsePs(fixture("ps"))
-  assert.deepEqual(processes[0], { pid: 409, cpu: 45.7, rss: 72000 * 1024, name: "WindowServer" })
-  assert.deepEqual(parsePs("  PID  %CPU    RSS COMM\n  12   1.5   2048 Google Chrome Helper\n"), [
-    { pid: 12, cpu: 1.5, rss: 2048 * 1024, name: "Google Chrome Helper" },
+  assert.deepEqual(processes[0], { pid: 409, cpu: 45.7, rss: 72000 * 1024, user: "_windowserver", name: "WindowServer", command: "WindowServer" })
+  assert.deepEqual(parsePs("  PID  %CPU    RSS USER COMM\n  12   1.5   2048 octo Google Chrome Helper\n"), [
+    { pid: 12, cpu: 1.5, rss: 2048 * 1024, user: "octo", name: "Google Chrome Helper", command: "Google Chrome Helper" },
   ])
+})
+
+test("withCommands gives each process its full command line from a second ps", () => {
+  const processes = parsePs("  PID  %CPU    RSS USER COMM\n  12   1.5   2048 octo node\n  13   0.0   10 root launchd\n")
+  const args = "  PID ARGS\n   12 node src/main.ts --flag\n"
+  assert.deepEqual(
+    withCommands(processes, args).map((proc) => proc.command),
+    ["node src/main.ts --flag", "launchd"],
+  )
 })
 
 test("parseDf keeps the data volume and user volumes", () => {

@@ -9,7 +9,7 @@ import type { Limits, ToolId } from "./core/types.ts"
 import { startUsageWorker, type WorkerMessage } from "./logs/client.ts"
 import { detectTools, providers } from "./providers/index.ts"
 import type { Provider } from "./providers/types.ts"
-import { handleKey, hiddenBoxes, historyLength, initialState, showsTemps } from "./state.ts"
+import { handleKey, hiddenBoxes, historyLength, initialState, recordProcesses, showsTemps } from "./state.ts"
 import { drawApp } from "./view/root.ts"
 import { invalidateStill, requestWallpaperFrame } from "./view/still.ts"
 import { wallpaperRippling, wallpaperShown } from "./view/wallpaper.ts"
@@ -57,7 +57,7 @@ function systemPoller(): Poller {
       if (sample.gpu !== null) pushHistory(state.gpuHistory, sample.gpu)
       pushHistory(state.memHistory, sample.memory.total > 0 ? (sample.memory.used / sample.memory.total) * 100 : 0)
       pushHistory(state.netHistory, { in: sample.netIn, out: sample.netOut })
-      if (state.tab === 1 && !hiddenBoxes(state).has("proc")) state.processes = await sampler.processes()
+      if (state.tab === 1 && !hiddenBoxes(state).has("proc")) recordProcesses(state, await sampler.processes())
       redraw()
     },
   })

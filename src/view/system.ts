@@ -1,8 +1,9 @@
 import { type Frame, type Rect, split, text, truncate } from "tui"
-import { dataVolume, type Proc, type SystemSample } from "../collectors/system.ts"
+import { dataVolume, type SystemSample } from "../collectors/system.ts"
 import { compactBytes } from "../core/format.ts"
-import { cycleSort, type State } from "../state.ts"
+import type { State } from "../state.ts"
 import type { BoxSize, BoxView } from "./boxes.ts"
+import { drawProcesses } from "./proc.ts"
 import { drawBraille } from "./braille.ts"
 import { drawChart, drawLegend, plotChart } from "./chart.ts"
 import { degrees } from "./machine.ts"
@@ -149,28 +150,6 @@ function drawDisks(frame: Frame, rect: Rect, number: number, state: State, sampl
     const heat = state.temps?.battery == null ? "" : ` · ${degrees(state.temps.battery)}`
     text(frame, inner.x, row, `battery ${battery.percent}% ${battery.charging ? "charging" : "on battery"}${heat}`, look.muted, inner)
   }
-}
-
-export function sortedProcesses(processes: Proc[], sort: "cpu" | "mem"): Proc[] {
-  return [...processes].sort((a, b) => (sort === "cpu" ? b.cpu - a.cpu : b.rss - a.rss))
-}
-
-function drawProcesses(frame: Frame, rect: Rect, number: number, state: State, look: Inks) {
-  const buttons = [
-    { label: "↑↓", hotkey: "↑↓" },
-    { label: `← ${state.procSort} →`, hotkey: "←→", onPress: () => cycleSort(state, 1) },
-  ]
-  const inner = drawBoxFrame(frame, rect, { number, name: "proc", buttons, right: `${state.processes.length} running` }, look)
-  const nameWidth = Math.max(8, inner.columns - 7 - 7 - 8)
-  const row = (pid: string, name: string, cpu: string, mem: string) =>
-    `${pid.padStart(6)} ${truncate(name, nameWidth).padEnd(nameWidth)}${cpu.padStart(7)}${mem.padStart(8)}`
-  text(frame, inner.x, inner.y, row("PID", "NAME", "CPU%", "MEM"), look.faint, inner)
-  const rows = sortedProcesses(state.processes, state.procSort).slice(state.procOffset, state.procOffset + inner.rows - 1)
-  if (state.processes.length === 0) text(frame, inner.x, inner.y + 1, "loading…", look.faint, inner)
-  rows.forEach((proc, index) => {
-    const line = { ...inner, y: inner.y + 1 + index, rows: 1 }
-    text(frame, line.x, line.y, row(String(proc.pid), proc.name, proc.cpu.toFixed(1), compactBytes(proc.rss)), look.plain, inner)
-  })
 }
 
 function waiting(frame: Frame, rect: Rect, number: number, name: string, look: Inks) {
