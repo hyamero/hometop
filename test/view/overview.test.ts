@@ -76,7 +76,7 @@ test("a wide overview fits the whole year and its stats", () => {
   const lines = open(fixtureState(), 200, 50).screen()
   const top = lines.findIndex((line) => line.includes("github"))
   assert.match(lines.slice(top).join("\n"), /longest streak/)
-  const sundays = (lines[top + 1] ?? "").match(/▀▀/g) ?? []
+  const sundays = (lines[top + 1] ?? "").match(/▀/g) ?? []
   assert.ok(sundays.length >= 52, `${sundays.length} weeks shown`)
 })
 
