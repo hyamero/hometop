@@ -33,6 +33,9 @@ function sample(): SystemSample {
     netIn: 1.2 * 1024 * 1024,
     netOut: 80 * 1024,
     battery: { percent: 84, charging: false },
+    gpu: 62,
+    pressure: "normal",
+    uptime: 7 * 86_400 + 4 * 3_600 + 12 * 60,
   }
 }
 
@@ -78,6 +81,8 @@ export function fixtureState(): State {
   const state = initialState(fixtureNow)
   state.system = sample()
   state.cpuHistory = Array.from({ length: 120 }, (_, index) => wave(index, 6, 8, 60))
+  state.gpuHistory = Array.from({ length: 120 }, (_, index) => wave(index, 11, 20, 75))
+  state.memHistory = Array.from({ length: 120 }, (_, index) => wave(index, 20, 40, 48))
   state.netHistory = Array.from({ length: 120 }, (_, index) => ({
     in: wave(index, 9, 0, 2_000_000),
     out: wave(index, 5, 0, 300_000),

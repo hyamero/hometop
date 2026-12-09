@@ -1,4 +1,4 @@
-import { type CpuInfo, cpus, totalmem } from "node:os"
+import { type CpuInfo, cpus, totalmem, uptime as osUptime } from "node:os"
 import { runCommand } from "../core/exec.ts"
 
 export type Memory = {
@@ -15,6 +15,7 @@ export type Memory = {
 export type Volume = { mount: string; used: number; size: number }
 export type Battery = { percent: number; charging: boolean } | null
 export type Proc = { pid: number; cpu: number; rss: number; name: string }
+export type Pressure = "normal" | "warn" | "critical"
 export type SystemSample = {
   at: number
   cpuTotal: number
@@ -25,6 +26,9 @@ export type SystemSample = {
   netIn: number
   netOut: number
   battery: Battery
+  gpu: number | null
+  pressure: Pressure | null
+  uptime: number
 }
 
 export const dataVolume = "/System/Volumes/Data"
@@ -89,6 +93,17 @@ export function parsePs(text: string): Proc[] {
   return processes
 }
 
+export function parseGpu(text: string): number | null {
+  const match = text.match(/"Device Utilization %"=(\d+)/)
+  return match ? Number(match[1]) : null
+}
+
+const pressureLevels: Record<string, Pressure> = { "1": "normal", "2": "warn", "4": "critical" }
+
+export function parsePressure(text: string): Pressure | null {
+  return pressureLevels[text.trim()] ?? null
+}
+
 function isUserVolume(mount: string): boolean {
   return mount.startsWith("/Volumes/") && mount !== "/Volumes/Recovery"
 }
@@ -137,12 +152,12 @@ async function outputOrEmpty(command: string, args: string[]): Promise<string> {
 }
 
 type Run = (command: string, args: string[]) => Promise<string>
-type SamplerOptions = { run?: Run; now?: () => number }
+type SamplerOptions = { run?: Run; now?: () => number; uptime?: () => number }
 type SlowSources = { at: number; swap: string; pmset: string; df: string }
 
 const slowSourcesEveryMs = 30_000
 
-export function createSystemSampler({ run = outputOrEmpty, now = Date.now }: SamplerOptions = {}): {
+export function createSystemSampler({ run = outputOrEmpty, now = Date.now, uptime = osUptime }: SamplerOptions = {}): {
   sample(): Promise<SystemSample>
   processes(): Promise<Proc[]>
 } {
@@ -159,7 +174,13 @@ export function createSystemSampler({ run = outputOrEmpty, now = Date.now }: Sam
 
   return {
     async sample() {
-      const [vmStat, netstat, { swap, pmset, df }] = await Promise.all([run("vm_stat", []), run("netstat", ["-ibn"]), slowSources()])
+      const [vmStat, netstat, ioreg, pressure, { swap, pmset, df }] = await Promise.all([
+        run("vm_stat", []),
+        run("netstat", ["-ibn"]),
+        run("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]),
+        run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]),
+        slowSources(),
+      ])
       const at = now()
       const currentCpus = cpus()
       const usage = cpuUsage(previousCpus, currentCpus)
@@ -183,6 +204,9 @@ export function createSystemSampler({ run = outputOrEmpty, now = Date.now }: Sam
         netIn,
         netOut,
         battery: parsePmset(pmset),
+        gpu: parseGpu(ioreg),
+        pressure: parsePressure(pressure),
+        uptime: uptime(),
       }
     },
     async processes() {

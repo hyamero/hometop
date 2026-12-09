@@ -2,7 +2,18 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import type { CpuInfo } from "node:os"
 import { test } from "node:test"
-import { cpuUsage, createSystemSampler, parseDf, parseNetstat, parsePmset, parsePs, parseSwap, parseVmStat } from "../../src/collectors/system.ts"
+import {
+  cpuUsage,
+  createSystemSampler,
+  parseDf,
+  parseGpu,
+  parseNetstat,
+  parsePmset,
+  parsePressure,
+  parsePs,
+  parseSwap,
+  parseVmStat,
+} from "../../src/collectors/system.ts"
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/system/${name}.txt`, import.meta.url), "utf8")
 const gib16 = 17179869184
@@ -71,8 +82,8 @@ test("the sampler reads slow-changing sources every 30 seconds", async () => {
   const calls: string[] = []
   let clock = 0
   const sampler = createSystemSampler({
-    run: async (command) => {
-      calls.push(command)
+    run: async (command, args) => {
+      calls.push([command, ...args].join(" "))
       return ""
     },
     now: () => clock,
@@ -81,10 +92,40 @@ test("the sampler reads slow-changing sources every 30 seconds", async () => {
     clock = at
     await sampler.sample()
   }
-  const count = (command: string) => calls.filter((call) => call === command).length
+  const count = (command: string) => calls.filter((call) => call.startsWith(command)).length
   assert.equal(count("vm_stat"), 4)
   assert.equal(count("netstat"), 4)
+  assert.equal(count("ioreg"), 4)
+  assert.equal(count("sysctl -n kern.memorystatus_vm_pressure_level"), 4)
   assert.equal(count("pmset"), 2)
   assert.equal(count("df"), 2)
-  assert.equal(count("sysctl"), 2)
+  assert.equal(count("sysctl vm.swapusage"), 2)
+})
+
+test("parseGpu reads the accelerator's device utilization", () => {
+  const ioreg = '+-o AGXAcceleratorG14X  <class AGXAcceleratorG14X>\n    "PerformanceStatistics" = {"Tiler Utilization %"=57,"Device Utilization %"=62,"Renderer Utilization %"=56}'
+  assert.equal(parseGpu(ioreg), 62)
+  assert.equal(parseGpu(""), null)
+})
+
+test("parsePressure maps the kernel's level to a name", () => {
+  assert.equal(parsePressure("1\n"), "normal")
+  assert.equal(parsePressure("2\n"), "warn")
+  assert.equal(parsePressure("4\n"), "critical")
+  assert.equal(parsePressure(""), null)
+})
+
+test("a sample carries gpu, memory pressure and uptime", async () => {
+  const sampler = createSystemSampler({
+    run: async (command, args) => {
+      if (command === "ioreg") return '"Device Utilization %"=40'
+      if (args.includes("kern.memorystatus_vm_pressure_level")) return "2"
+      return ""
+    },
+    uptime: () => 3_600,
+  })
+  const sample = await sampler.sample()
+  assert.equal(sample.gpu, 40)
+  assert.equal(sample.pressure, "warn")
+  assert.equal(sample.uptime, 3_600)
 })

@@ -14,6 +14,8 @@ export type State = {
   tab: Tab
   system: SystemSample | null
   cpuHistory: number[]
+  gpuHistory: number[]
+  memHistory: number[]
   netHistory: { in: number; out: number }[]
   processes: Proc[]
   procSort: "cpu" | "mem"
@@ -36,6 +38,8 @@ export function initialState(now: number, owner: Owner = { override: null, accou
     tab: 0,
     system: null,
     cpuHistory: [],
+    gpuHistory: [],
+    memHistory: [],
     netHistory: [],
     processes: [],
     procSort: "cpu",

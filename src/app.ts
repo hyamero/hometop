@@ -42,6 +42,8 @@ function systemPoller(): Poller {
       const sample = await sampler.sample()
       state.system = sample
       pushHistory(state.cpuHistory, sample.cpuTotal)
+      if (sample.gpu !== null) pushHistory(state.gpuHistory, sample.gpu)
+      pushHistory(state.memHistory, sample.memory.total > 0 ? (sample.memory.used / sample.memory.total) * 100 : 0)
       pushHistory(state.netHistory, { in: sample.netIn, out: sample.netOut })
       if (state.tab === 1) state.processes = await sampler.processes()
       redraw()
