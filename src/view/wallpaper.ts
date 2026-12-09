@@ -25,6 +25,7 @@ let pointerAt: { x: number; y: number } | null = null
 export const wallpaperShown = () => animating
 export const wallpaperRippling = () => ripples?.moving ?? false
 
+const everywhere = () => true
 const clickStrength = 4
 const trailStrength = 1.4
 
@@ -82,7 +83,7 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
   grade(canvas, mood)
   scene.lights?.(canvas, seconds, mood)
   if (scene.weather === "snow") snow(canvas, seconds, mood)
-  else rain(canvas, seconds, mood, water)
+  else rain(canvas, seconds, mood, water ? (scene.wet?.bind(scene) ?? everywhere) : null)
   const { pixels, width } = canvas
   drawShader(frame, inner, (x, y) => pixels[y * width + x] ?? 0)
   return pass !== "frozen"

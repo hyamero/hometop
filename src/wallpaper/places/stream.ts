@@ -31,7 +31,7 @@ const current = 4
 
 function plan(width: number, height: number): StreamLayout {
   const center = (x: number) => height * 0.5 + Math.sin(x * 0.035 + 1) * height * 0.08
-  const half = (x: number) => height * 0.3 + Math.sin(x * 0.05) * 2
+  const half = (x: number) => height * 0.3 + Math.sin(x * 0.05) * Math.min(2, height * 0.1)
   const depthAt = (x: number, y: number) => 1 - Math.abs(y - center(x)) / half(x)
   const floor = createCanvas(width, height)
   const base = floor.pixels
