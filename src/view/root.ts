@@ -1,7 +1,7 @@
 import { center, type Frame, paint, type Rect, text } from "tui"
 import { displayName } from "../core/greeting.ts"
 import { hiddenBoxes, type State, type Tab, tabSpec } from "../state.ts"
-import { boxIds } from "../tabs.ts"
+import { boxIds, wallpaperBox } from "../tabs.ts"
 import { aiBoxes } from "./ai.ts"
 import { type BoxView, layoutBoxes } from "./boxes.ts"
 import { beginClicks } from "./clicks.ts"
@@ -30,12 +30,13 @@ const allHidden = "every box is hidden · press its number to show it"
 function drawBoxes(frame: Frame, area: Rect, state: State, look: Inks): { dropped: string[]; wallpaper: Rect | null; animating: boolean } {
   const views = tabBoxes[state.tab]?.(frame, state, look) ?? {}
   const spec = tabSpec(state)
-  const filler = wantsWallpaper(state) ? { before: spec.wallpaperBefore, minRows: wallpaperMinRows } : undefined
+  const hidden = hiddenBoxes(state)
+  const filler = wantsWallpaper(state) && !hidden.has(wallpaperBox) ? { before: spec.wallpaperBefore, minRows: wallpaperMinRows } : undefined
   const sizer = (id: string, columns: number) => views[id]?.size(columns) ?? emptyBox
-  const { placed, dropped, filler: wallpaper } = layoutBoxes(area, spec.rows, spec.drop, hiddenBoxes(state), sizer, filler)
+  const { placed, dropped, filler: wallpaper } = layoutBoxes(area, spec.rows, spec.drop, hidden, sizer, filler)
   const ids = boxIds(state.tab)
   for (const { id, rect } of placed) views[id]?.draw(rect, ids.indexOf(id) + 1)
-  const animating = wallpaper ? drawWallpaper(frame, wallpaper, state, look, state.menu ? "frozen" : "live") : false
+  const animating = wallpaper ? drawWallpaper(frame, wallpaper, state, look, state.menu ? "frozen" : "live", ids.indexOf(wallpaperBox) + 1) : false
   if (placed.length === 0) {
     const line = center(area, Math.min(area.columns, allHidden.length), 1)
     text(frame, line.x, line.y, allHidden, look.hintText)

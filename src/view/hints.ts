@@ -1,15 +1,15 @@
 import { type Frame, type Rect, text, widthOf } from "tui"
 import { hiddenBoxes, type State, toggleBox } from "../state.ts"
-import { boxIds } from "../tabs.ts"
+import { boxIds, wallpaperBox } from "../tabs.ts"
 import { onClick } from "./clicks.ts"
 import { superscript } from "./frame.ts"
 import type { Inks } from "./palette.ts"
+import { wantsWallpaper } from "./wallpaper.ts"
 
 const keyHints = [
   { key: "m", label: "menu" },
   { key: "?", label: "help" },
   { key: "tab", label: "next" },
-  { key: "w", label: "wallpaper" },
   { key: "q", label: "quit" },
 ]
 const gap = 2
@@ -21,6 +21,7 @@ export function drawHintBar(frame: Frame, rect: Rect, state: State, dropped: rea
   const hidden = hiddenBoxes(state)
   let x = rect.x + 1
   boxIds(state.tab).forEach((id, index) => {
+    if (id === wallpaperBox && !wantsWallpaper(state)) return
     const start = x
     const isHidden = hidden.has(id)
     x = text(frame, x, rect.y, superscript(index + 1), look.hintKey, rect)

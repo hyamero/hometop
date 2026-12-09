@@ -40,8 +40,6 @@ export type State = {
   quitting: boolean
   temps: Temps | null
   tempsReadable: boolean
-  /** The scene w brings back, so turning the wallpaper off and on keeps the scene you picked. */
-  sceneBeforeOff: string | null
 }
 
 export const historyLength = 120
@@ -57,7 +55,6 @@ export function initialState(now: number, owner: Owner = { override: null, accou
     memHistory: [],
     netHistory: [],
     processes: [],
-    sceneBeforeOff: null,
     procSort: "cpu",
     procOffset: 0,
     detected: [],
@@ -128,18 +125,6 @@ export function cycleSort(state: State, step: number): true {
   return true
 }
 
-export function toggleWallpaper(state: State): true {
-  const { wallpaper } = state.config
-  if (wallpaper.scene === noScene.id) {
-    wallpaper.scene = state.sceneBeforeOff ?? defaultConfig().wallpaper.scene
-    state.sceneBeforeOff = null
-  } else {
-    state.sceneBeforeOff = wallpaper.scene
-    wallpaper.scene = noScene.id
-  }
-  return true
-}
-
 export function nextScene(state: State): true {
   const ids = sceneChoices().map((scene) => scene.id).filter((id) => id !== noScene.id)
   state.config.wallpaper.scene = stepped(ids, state.config.wallpaper.scene, 1)
@@ -164,9 +149,8 @@ export function handleKey(state: State, key: Key): boolean {
     if (id) toggleBox(state, id)
     return id !== undefined
   }
-  if (key.name === "char" && key.text === "w") return toggleWallpaper(state)
-  if (key.name === "char" && key.text === "W") return nextScene(state)
-  if (key.name === "char" && key.text === "n") {
+  if (key.name === "char" && key.text === "c") return nextScene(state)
+  if (key.name === "char" && key.text === "d") {
     stepMood(state, 1)
     return true
   }
