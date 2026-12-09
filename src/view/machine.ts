@@ -2,8 +2,7 @@ import { type Frame, type Rect, text, truncate, widthOf } from "tui"
 import type { Pressure, SystemSample } from "../collectors/system.ts"
 import { compactBytes, uptimeText } from "../core/format.ts"
 import type { State } from "../state.ts"
-import { drawBraille } from "./braille.ts"
-import { AMBER, BLUE, colorInk, type Inks, PURPLE, RED, TEAL } from "./palette.ts"
+import { AMBER, colorInk, type Inks, RED } from "./palette.ts"
 import { dotMeter, tempColor } from "./widgets.ts"
 
 type Row = {
@@ -12,10 +11,6 @@ type Row = {
   value: string
   valueColor: number | null
   inline: string
-  history: readonly number[]
-  ceiling: number
-  color: number
-  /** Shown where the history would be, for a row that has none. */
   aside: string
   degrees: number | null
 }
@@ -23,19 +18,17 @@ type Row = {
 const pressureColors: Record<Pressure, number | null> = { normal: null, warn: AMBER, critical: RED }
 const percent = (value: number) => `${Math.round(value)}%`
 export const degrees = (value: number) => `${Math.round(value)}°C`
-const peak = (values: readonly number[]) => Math.max(0, ...values)
-const percentCeiling = 100
-const blankRow = { valueColor: null, inline: "", history: [], ceiling: percentCeiling, color: BLUE, aside: "", degrees: null }
+const blankRow = { valueColor: null, inline: "", aside: "", degrees: null }
 
 function cpuRow(state: State, sample: SystemSample): Row {
-  return { ...blankRow, label: "CPU", share: sample.cpuTotal / 100, value: percent(sample.cpuTotal), history: state.cpuHistory, degrees: state.temps?.cpu?.mean ?? null }
+  return { ...blankRow, label: "CPU", share: sample.cpuTotal / 100, value: percent(sample.cpuTotal), degrees: state.temps?.cpu?.mean ?? null }
 }
 
-function gpuRow(state: State, gpu: number): Row {
-  return { ...blankRow, label: "GPU", share: gpu / 100, value: percent(gpu), history: state.gpuHistory, color: PURPLE }
+function gpuRow(gpu: number): Row {
+  return { ...blankRow, label: "GPU", share: gpu / 100, value: percent(gpu) }
 }
 
-function memoryRow(state: State, sample: SystemSample): Row {
+function memoryRow(sample: SystemSample): Row {
   const { memory, pressure } = sample
   return {
     ...blankRow,
@@ -43,21 +36,16 @@ function memoryRow(state: State, sample: SystemSample): Row {
     share: memory.total > 0 ? memory.used / memory.total : 0,
     value: `${(memory.used / 1024 ** 3).toFixed(1)}/${Math.round(memory.total / 1024 ** 3)}G`,
     valueColor: pressure ? pressureColors[pressure] : null,
-    history: state.memHistory,
-    color: TEAL,
   }
 }
 
-function networkRow(state: State, sample: SystemSample): Row {
-  const incoming = state.netHistory.map((point) => point.in)
+function networkRow(sample: SystemSample): Row {
   return {
     ...blankRow,
     label: "NET",
     share: null,
     value: "",
     inline: `↓ ${compactBytes(sample.netIn)}/s   ↑ ${compactBytes(sample.netOut)}/s`,
-    history: incoming,
-    ceiling: Math.max(1, peak(incoming)),
   }
 }
 
@@ -68,8 +56,8 @@ function diskRow(state: State, sample: SystemSample): Row {
 }
 
 function allRows(state: State, sample: SystemSample): Row[] {
-  const gpu = sample.gpu === null ? [] : [gpuRow(state, sample.gpu)]
-  return [cpuRow(state, sample), ...gpu, memoryRow(state, sample), networkRow(state, sample), diskRow(state, sample)]
+  const gpu = sample.gpu === null ? [] : [gpuRow(sample.gpu)]
+  return [cpuRow(state, sample), ...gpu, memoryRow(sample), networkRow(sample), diskRow(state, sample)]
 }
 
 const keptFirst = ["CPU", "MEM", "NET", "GPU", "DISK"]
@@ -91,28 +79,13 @@ const valueWidth = 9
 const degreesWidth = 5
 const gap = 2
 
-function historyWidth(columns: number): number {
-  if (columns >= 70) return Math.min(24, Math.floor(columns * 0.25))
-  return columns >= 48 ? 10 : 0
-}
-
-type Columns = { meter: number; history: number; degrees: number }
+type Columns = { meter: number; aside: number; degrees: number }
 
 function columnsFor(rows: Row[], columns: number): Columns {
-  const history = historyWidth(columns)
+  const aside = Math.max(0, ...rows.map((row) => widthOf(row.aside)))
   const degrees = rows.some((row) => row.degrees !== null) ? degreesWidth : 0
-  const meter = Math.max(4, columns - labelWidth - 1 - valueWidth - (history > 0 ? gap + history : 0) - (degrees > 0 ? gap + degrees : 0))
-  return { meter, history, degrees }
-}
-
-function drawHistory(frame: Frame, rect: Rect, row: Row, look: Inks): void {
-  if (row.history.length === 0) {
-    text(frame, rect.x, rect.y, truncate(row.aside, rect.columns), look.faint)
-    return
-  }
-  text(frame, rect.x, rect.y, "⣀".repeat(rect.columns), look.track)
-  const color = row.ceiling === percentCeiling ? undefined : row.color
-  drawBraille(frame, rect, row.history, { ceiling: row.ceiling, ...(color === undefined ? {} : { color }) })
+  const meter = Math.max(4, columns - labelWidth - 1 - valueWidth - (aside > 0 ? gap + aside : 0) - (degrees > 0 ? gap + degrees : 0))
+  return { meter, aside, degrees }
 }
 
 function drawRow(frame: Frame, line: Rect, row: Row, layout: Columns, look: Inks): void {
@@ -122,8 +95,7 @@ function drawRow(frame: Frame, line: Rect, row: Row, layout: Columns, look: Inks
   else text(frame, meterX, line.y, truncate(row.inline, layout.meter + 1 + valueWidth), look.plain)
   const valueEnd = meterX + layout.meter + 1 + valueWidth
   text(frame, valueEnd - widthOf(row.value), line.y, row.value, row.valueColor === null ? look.plain : colorInk(frame, row.valueColor))
-  const historyX = valueEnd + gap
-  if (layout.history > 0) drawHistory(frame, { x: historyX, y: line.y, columns: layout.history, rows: 1 }, row, look)
+  if (layout.aside > 0) text(frame, valueEnd + gap, line.y, row.aside, look.faint)
   if (layout.degrees > 0 && row.degrees !== null) {
     const reading = degrees(row.degrees)
     text(frame, line.x + line.columns - widthOf(reading), line.y, reading, colorInk(frame, tempColor(row.degrees)))

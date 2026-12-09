@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { fixtureState } from "./fixture-state.ts"
 import { hover, open, screenText } from "./helpers.ts"
 
-const rowOf = (lines: string[], label: string) => lines.find((line) => new RegExp(`(│ |  )${label} +[⣿↓]`).test(line)) ?? ""
+const rowOf = (lines: string[], label: string) => lines.find((line) => new RegExp(`(│ |  )${label} +[⠶↓]`).test(line)) ?? ""
 
 test("the overview shows cpu, gpu, memory, network and disk in one compact panel", () => {
   const lines = open(fixtureState(), 120, 40).screen()
@@ -52,7 +52,7 @@ test("a dotted meter fills its share with a green to red gradient", async () => 
   const { inksFor } = await import("../../src/view/palette.ts")
   const { styleColors } = await import("../../src/view/dim.ts")
   const app = createTestApp({ columns: 10, rows: 1, view: (frame) => dotMeter(frame, { x: 0, y: 0, columns: 10, rows: 1 }, 0.5, inksFor(frame)) })
-  assert.equal(app.screen()[0], "⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿", "braille dots stay dotted in every font")
+  assert.equal(app.screen()[0], "⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶", "half-height braille dots stay dotted in every font")
   const fg = (x: number) => styleColors(app.frame.styles, app.frame.cells.styles[x] ?? 0).fg
   const red = (color: number) => (color >> 16) & 255
   const green = (color: number) => (color >> 8) & 255
@@ -69,4 +69,12 @@ test("temperatures run from blue when cool to red when hot", async () => {
   assert.equal(tempColor(95), RED)
   const warm = tempColor(70)
   assert.ok(((warm >> 16) & 255) > ((BLUE >> 16) & 255))
+})
+
+test("mac rows end with the value and temperature, with no history beside them", () => {
+  const lines = open(fixtureState(), 120, 40).screen()
+  for (const label of ["CPU", "GPU", "MEM", "NET"]) {
+    const afterLabel = rowOf(lines, label).replace(/^.*?(CPU|GPU|MEM|NET) +/, "")
+    assert.doesNotMatch(afterLabel.replace(/^[⠶]+/, ""), /[⠁-⣿]/, `${label} has no history dots`)
+  }
 })
