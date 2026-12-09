@@ -3,7 +3,9 @@ import { type Calendar, type CalendarStats, calendarStats } from "../collectors/
 import { ageText, compactBytes } from "../core/format.ts"
 import { formatDay, localDay } from "../core/time.ts"
 import type { ToolId } from "../core/types.ts"
+import { displayName } from "../core/greeting.ts"
 import { type State, visibleTools } from "../state.ts"
+import { bannerRows, drawBanner } from "./banner.ts"
 import { BACKGROUND, BLUE, ink, type Inks, MUTED, TEAL, TEXT } from "./palette.ts"
 import { curve, fillCells, flush } from "./pixels.ts"
 import { cardRows, contributionGrid, gridLayout, drawPanel, toneInk, toolCard, toolLine } from "./widgets.ts"
@@ -122,6 +124,14 @@ function drawGithub(frame: Frame, rect: Rect, state: State, look: Inks): void {
   contributionGrid(frame, { ...inner, rows: gridRows }, calendar, look)
 }
 
+const roomyBandRows = 10
+
+function bannerHeight(spare: number): number {
+  if (spare >= bannerRows.large + roomyBandRows) return bannerRows.large
+  if (spare >= bannerRows.small + minBandRows) return bannerRows.small
+  return 0
+}
+
 export function drawOverview(frame: Frame, rect: Rect, state: State, look: Inks): void {
   const body = { x: rect.x + 1, y: rect.y, columns: rect.columns - 2, rows: rect.rows }
   const tools = visibleTools(state)
@@ -132,9 +142,12 @@ export function drawOverview(frame: Frame, rect: Rect, state: State, look: Inks)
   const fixed = 1 + cardHeight + lined.length
   const github = githubHeight(state, body.columns - 4)
   const spare = body.rows - fixed - github
-  const band = spare >= minBandRows ? spare : 0
-  const [strip, cards, lines, graphs, githubRect] = split(body, "rows", [1, cardHeight, lined.length, band, -1])
+  const name = displayName(state.owner, state.github.calendar?.login ?? null)
+  const banner = name ? bannerHeight(spare) : 0
+  const band = spare - banner >= minBandRows ? spare - banner : 0
+  const [strip, bannerRect, cards, lines, graphs, githubRect] = split(body, "rows", [1, banner, cardHeight, lined.length, band, -1])
   if (strip) drawSystemStrip(frame, strip, state)
+  if (bannerRect && name && banner > 0) drawBanner(frame, bannerRect, state, name, look)
   if (cards && carded.length > 0) {
     const slots = split(cards, "columns", carded.map(() => -1), 1)
     carded.forEach((tool, index) => {

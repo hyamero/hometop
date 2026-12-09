@@ -17,7 +17,7 @@ const idleProbeMs = 600_000
 const afterResetMs = 5_000
 
 const env = currentEnv()
-const state = initialState(Date.now())
+const state = initialState(Date.now(), { override: env.vars.HOMETOP_NAME ?? null, account: env.vars.USER ?? "" })
 state.detected = detectTools(env)
 
 const app = runApp({ mouse: true, view: (frame) => drawApp(frame, state), keys: onKey })

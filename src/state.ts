@@ -1,6 +1,7 @@
 import { type Key, matchesShortcut } from "tui"
 import type { Calendar } from "./collectors/github.ts"
 import type { Proc, SystemSample } from "./collectors/system.ts"
+import type { Owner } from "./core/greeting.ts"
 import type { Limits, ToolId } from "./core/types.ts"
 import type { UsageSnapshot } from "./logs/messages.ts"
 import { providers } from "./providers/index.ts"
@@ -23,12 +24,13 @@ export type State = {
   usageError: string | null
   indexing: { done: number; total: number } | null
   github: { calendar: Calendar | null; at: number; error: string | null }
+  owner: Owner
 }
 
 export const historyLength = 120
 const recentMs = 30 * 24 * 60 * 60 * 1000
 
-export function initialState(now: number): State {
+export function initialState(now: number, owner: Owner = { override: null, account: "" }): State {
   return {
     now,
     tab: 0,
@@ -44,6 +46,7 @@ export function initialState(now: number): State {
     usageError: null,
     indexing: null,
     github: { calendar: null, at: 0, error: null },
+    owner,
   }
 }
 
