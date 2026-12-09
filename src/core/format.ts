@@ -6,7 +6,9 @@ const tokenUnits = [
 
 export function compactTokens(n: number): string {
   const unit = tokenUnits.find((candidate) => n >= candidate.size)
-  return unit ? `${(n / unit.size).toFixed(1)}${unit.suffix}` : String(Math.round(n))
+  if (!unit) return String(Math.round(n))
+  const value = n / unit.size
+  return `${value.toFixed(value >= 100 ? 0 : 1)}${unit.suffix}`
 }
 
 function dollars(usd: number): string {
@@ -26,4 +28,26 @@ export function meterTone(usedPercent: number): Tone {
   if (usedPercent > 90) return "danger"
   if (usedPercent >= 70) return "warn"
   return "ok"
+}
+
+const byteUnits = ["B", "K", "M", "G", "T"]
+
+export function compactBytes(bytes: number): string {
+  let value = Math.max(0, bytes)
+  let unit = 0
+  while (value >= 1024 && unit < byteUnits.length - 1) {
+    value /= 1024
+    unit++
+  }
+  const digits = unit > 0 && value < 10 ? 1 : 0
+  return `${value.toFixed(digits)}${byteUnits[unit]}`
+}
+
+export function ageText(ms: number): string {
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 1) return "just now"
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours}h ago`
+  return `${Math.floor(hours / 24)}d ago`
 }

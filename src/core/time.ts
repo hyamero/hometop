@@ -35,3 +35,8 @@ export function weekdayName(ms: number): string {
 export function monthName(ms: number): string {
   return months[new Date(ms).getMonth()] ?? ""
 }
+
+export function formatDay(dayKey: string): string {
+  const [year, month, date] = dayKey.split("-").map(Number)
+  return `${date} ${months[(month ?? 1) - 1]} ${year}`
+}
