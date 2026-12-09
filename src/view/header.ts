@@ -14,7 +14,7 @@ export function clockText(now: number): string {
   return `${weekdayName(now)} ${date.getDate()} ${monthName(now)} ${time}`
 }
 
-export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number, name: string | null, look: Inks, select: (tab: number) => void): void {
+export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number | null, name: string | null, look: Inks, select: (tab: number) => void): void {
   text(frame, rect.x, rect.y, brand, look.title)
   let x = rect.x + tabsStart
   tabs.forEach((spec, index) => {
@@ -26,6 +26,7 @@ export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number, n
     onClick({ x, y: rect.y, columns: width, rows: 1 }, () => select(index))
     x += width
   })
+  if (now === null) return
   const clock = clockText(now)
   const rightEdge = rect.x + rect.columns - 1
   const prefixes = name ? [`${greeting(now)}, ${name} · `, `${name} · `, ""] : [""]

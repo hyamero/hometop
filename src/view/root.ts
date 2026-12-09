@@ -5,6 +5,7 @@ import { boxIds } from "../tabs.ts"
 import { aiBoxes } from "./ai.ts"
 import { type BoxView, layoutBoxes } from "./boxes.ts"
 import { beginClicks } from "./clicks.ts"
+import { bannerGreeted, beginBanner } from "./banner.ts"
 import { drawHeader } from "./header.ts"
 import { drawHintBar } from "./hints.ts"
 import { drawMenu } from "./menu.ts"
@@ -64,8 +65,9 @@ function drawFrame(frame: Frame, state: State): boolean {
   const select = (tab: number) => {
     state.tab = tab as Tab
   }
-  drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, state.now, name, look, select)
+  beginBanner()
   const { dropped, wallpaper, animating } = drawBoxes(frame, { x: 1, y: 1, columns: columns - 2, rows: rows - 2 }, state, look)
+  drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, bannerGreeted() ? null : state.now, name, look, select)
   drawHintBar(frame, { x: 0, y: rows - 1, columns, rows: 1 }, state, dropped, look)
   if (state.menu) drawMenu(frame, state, look)
   else drawTip(frame, look)

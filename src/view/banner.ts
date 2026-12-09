@@ -5,7 +5,8 @@ import { summaryAcross } from "./summaries.ts"
 import { localDay } from "../core/time.ts"
 import { calendarStats } from "../collectors/github.ts"
 import { type State, visibleTools } from "../state.ts"
-import { BACKGROUND, FAINT, ink, WHITE } from "./palette.ts"
+import { clockText } from "./header.ts"
+import { BACKGROUND, FAINT, ink, MUTED, WHITE } from "./palette.ts"
 import { mix } from "../core/color.ts"
 import { block, fillCells, flush } from "./pixels.ts"
 
@@ -143,6 +144,15 @@ function todayParts(state: State): string[] {
   return parts
 }
 
+let greeted = false
+
+/** The header leaves out the greeting and clock on a frame whose name box already shows them. */
+export const bannerGreeted = () => greeted
+
+export function beginBanner(): void {
+  greeted = false
+}
+
 const sparkleGap = 6
 const twinkleMs = 60_000
 
@@ -168,12 +178,14 @@ export function drawBanner(frame: Frame, rect: Rect, state: State, name: string,
   const todayLines = widthOf(joined) <= room || area.rows < 3 ? [joined] : today
   const lines = [
     { text: `${greeting(state.now)},`, style: ink(frame, WHITE, background, true) },
+    { text: clockText(state.now), style: ink(frame, MUTED, background) },
     ...todayLines.map((line) => ({ text: line, style: faint })),
   ].filter((line) => line.text !== "")
   const firstY = area.y + Math.max(0, Math.floor((area.rows - lines.length) / 2))
-  lines.forEach((line, index) => {
-    if (textX + widthOf(line.text) <= area.x + area.columns) text(frame, textX, firstY + index, line.text, line.style)
-  })
+  const fits = lines.every((line) => textX + widthOf(line.text) <= area.x + area.columns)
+  if (!fits || firstY + lines.length > area.y + area.rows) return
+  lines.forEach((line, index) => text(frame, textX, firstY + index, line.text, line.style))
+  greeted = true
 }
 
 export function logoSize(word: string, columns: number): { scale: number; columns: number; rows: number } {
