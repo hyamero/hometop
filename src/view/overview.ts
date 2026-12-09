@@ -20,7 +20,7 @@ const sectionGap = 3
 const staleGithubMs = 15 * 60_000
 const statsColumnWidth = 30
 const frameRows = 2
-const tokenChartRows = 14
+const tokenChartRows = 11
 
 function bannerBeside(state: State, innerColumns: number): boolean {
   return displayName(state.owner, state.github.calendar?.login ?? null) !== null && innerColumns >= bannerBesideColumns

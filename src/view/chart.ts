@@ -1,8 +1,8 @@
 import { type Frame, type Rect, text, widthOf } from "tui"
 import { pointerIn, showTip, type TipLine } from "./hover.ts"
-import { drawBraille } from "./braille.ts"
 import { colorInk, type Inks, WHITE } from "./palette.ts"
 import { mix } from "../core/color.ts"
+import { area, flushPainted } from "./pixels.ts"
 
 const GRID_DOTS = 0x333333
 import { type BoxTitle, drawBoxFrame } from "./frame.ts"
@@ -100,8 +100,9 @@ function drawSeries(frame: Frame, plot: Rect, spec: ChartSpec, points: number, c
   const tallestFirst = [...spec.series].sort((a, b) => peakOf(b) - peakOf(a))
   for (const series of tallestFirst) {
     const columns = Math.max(1, Math.round((plot.columns * series.values.length) / points))
-    drawBraille(frame, plot, resample(series.values, columns * 2), { ceiling, color: series.color })
+    area(plot, resample(series.values, columns), ceiling, series.color)
   }
+  flushPainted(frame, plot)
 }
 
 export function plotChart(frame: Frame, area: Rect, spec: ChartSpec, look: Inks): void {
