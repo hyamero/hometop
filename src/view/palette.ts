@@ -35,8 +35,8 @@ function hex(color: number) {
   return `#${color.toString(16).padStart(6, "0")}` as `#${string}`
 }
 
-export function ink(frame: Frame, fg: number, bg: number, bold = false): number {
-  return frame.styles.style({ fg: hex(fg), bg: hex(bg), bold })
+export function ink(frame: Frame, fg: number, bg: number, bold = false, strikethrough = false): number {
+  return frame.styles.style({ fg: hex(fg), bg: hex(bg), bold, strikethrough })
 }
 
 export function makeInks(frame: Frame) {
@@ -57,6 +57,10 @@ export function makeInks(frame: Frame) {
     tabHotkey: ink(frame, HOTKEY, BACKGROUND, true),
     tabActiveHotkey: ink(frame, HOTKEY, RAISED, true),
     hotkey: ink(frame, HOTKEY, PANEL, true),
+    hintKey: ink(frame, HOTKEY, BACKGROUND, true),
+    hintText: ink(frame, MUTED, BACKGROUND),
+    hintDim: ink(frame, FAINT, BACKGROUND),
+    hintStruck: ink(frame, FAINT, BACKGROUND, false, true),
     title: ink(frame, WHITE, BACKGROUND, true),
     clock: ink(frame, MUTED, BACKGROUND),
     screen: ink(frame, TEXT, BACKGROUND),
