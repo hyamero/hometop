@@ -1,112 +1,138 @@
 import { mix } from "../core/color.ts"
 import type { Canvas } from "./canvas.ts"
-import { ellipse, hash, stepper } from "./paint.ts"
+import { disc, ellipse, hash, spine, stepper } from "./paint.ts"
 import type { Scene } from "./scenes.ts"
 
-const surfaceWater = 0x2f5e52
-const floorWater = 0x17352d
-const ray = 0x8fd0b0
-const sand = 0x7a6748
-const deepSand = 0x54452f
-const grain = 0x938060
-const pebbles = [0x6f736f, 0x8a8174, 0x5b5f63]
-const weeds = [0x3f7d3a, 0x56974a]
-const skin = 0xf3a6b5
-const belly = 0xf9c8d0
-const gill = 0xd94f73
-const gillTip = 0xf27c99
-const eye = 0x1b1b1f
-const bubble = 0xcdeee5
+const shallow = 0x3a5e46
+const deep = 0x223b30
+const silt = 0x4d5a3c
+const pebbles = [0x6c7466, 0x837a66, 0x5a6360, 0x8c8673]
+const leaf = 0x4f8f45
+const leafDark = 0x356b33
+const duckweed = 0x9acb5c
 
-const floorAt = (canvas: Canvas, x: number) => canvas.height * 0.82 + Math.sin(x * 0.09) * 1.5 + Math.sin(x * 0.23 + 1) * 0.8
+type Morph = { skin: number; edge: number; gill: number; gillTip: number; eye: number }
 
-function drawWater(canvas: Canvas, seconds: number): void {
+const morphs: Morph[] = [
+  { skin: 0xf4b3c2, edge: 0xe597aa, gill: 0xd9527a, gillTip: 0xf27c99, eye: 0x1b1b1f },
+  { skin: 0xf0d48a, edge: 0xdcbb6c, gill: 0xe0866a, gillTip: 0xf2a585, eye: 0xc0475a },
+]
+
+const radii = [2.4, 2.6, 2.1, 1.8, 1.9, 1.9, 1.7, 1.4, 1.1, 0.9, 0.7, 0.5, 0.4]
+const frontLegs = 3
+const backLegs = 6
+
+function drawFloor(canvas: Canvas, seconds: number): void {
   const { width, height } = canvas
-  const drift = Math.sin(seconds * 0.2) * 0.5
   for (let y = 0; y < height; y++) {
-    const depth = height > 1 ? y / (height - 1) : 0
-    const base = mix(surfaceWater, floorWater, depth)
     for (let x = 0; x < width; x++) {
-      const beam = Math.max(0, Math.sin((x + y * 0.6) * 0.08 + drift)) ** 8 * (1 - depth) * 0.14
-      canvas.set(x, y, mix(base, ray, beam))
+      const murk = Math.sin(x * 0.07 + Math.sin(y * 0.11) * 2) + Math.sin(y * 0.09 - x * 0.03)
+      const base = mix(shallow, deep, 0.5 + murk * 0.25)
+      const caustic = Math.sin(x * 0.42 + seconds * 0.5 + Math.sin(y * 0.3 + seconds * 0.25) * 2) + Math.sin(y * 0.5 - seconds * 0.35)
+      canvas.set(x, y, hash(x * 31 + y * 17) > 0.96 ? mix(base, silt, 0.6) : caustic > 1.5 ? mix(base, 0x9fd0a4, 0.1) : base)
     }
   }
-}
-
-function drawFloor(canvas: Canvas): void {
-  const { width, height } = canvas
-  for (let x = 0; x < width; x++) {
-    const top = Math.floor(floorAt(canvas, x))
-    for (let y = Math.max(0, top); y < height; y++) {
-      const speck = hash(x * 31 + y * 17) > 0.93
-      canvas.set(x, y, speck ? grain : mix(sand, deepSand, (y - top) / Math.max(1, height - top)))
-    }
-  }
-  const count = Math.max(1, Math.floor(width / 14))
-  for (let index = 0; index < count; index++) {
+  const stones = Math.max(2, Math.round((width * height) / 260))
+  for (let index = 0; index < stones; index++) {
     const x = hash(index * 5 + 2) * width
-    const y = floorAt(canvas, x) + 1 + hash(index * 5 + 3) * 2
-    const color = pebbles[index % pebbles.length] ?? sand
-    ellipse(canvas, x, y, 1.6 + hash(index) * 1.4, 1 + hash(index + 1) * 0.6, () => color)
-    canvas.set(x - 1, y - 1, mix(color, 0xffffff, 0.25))
+    const y = hash(index * 5 + 3) * height
+    const color = mix(pebbles[index % pebbles.length] ?? silt, deep, 0.25)
+    ellipse(canvas, x, y, 1.2 + hash(index) * 1.6, 0.9 + hash(index + 1) * 1.1, () => color)
+    canvas.set(x - 0.5, y - 0.5, mix(color, 0xffffff, 0.18))
   }
 }
 
 function drawWeeds(canvas: Canvas, seconds: number): void {
-  const count = Math.max(2, Math.floor(canvas.width / 18))
-  for (let index = 0; index < count; index++) {
-    const baseX = hash(index * 7 + 1) * canvas.width
-    const tall = canvas.height * (0.35 + hash(index * 7 + 2) * 0.4)
-    const ground = floorAt(canvas, baseX)
-    for (let step = 0; step < tall; step++) {
-      const lean = (step / tall) ** 1.3
-      const x = baseX + Math.sin(seconds * 0.9 + index + step * 0.18) * lean * 2.5
-      const color = weeds[Math.floor(step / 2) % 2] ?? weeds[0] ?? 0
-      canvas.set(x, ground - step, color)
-      if (step % 4 === 2) canvas.set(x + (index % 2 === 0 ? 1 : -1), ground - step, color)
+  const clumps = Math.max(2, Math.round((canvas.width * canvas.height) / 900))
+  for (let index = 0; index < clumps; index++) {
+    const cx = hash(index * 7 + 11) * canvas.width
+    const cy = hash(index * 7 + 12) * canvas.height
+    const fronds = 6 + Math.floor(hash(index * 7 + 13) * 4)
+    for (let frond = 0; frond < fronds; frond++) {
+      const angle = (frond / fronds) * Math.PI * 2 + hash(index + frond) * 0.5 + Math.sin(seconds * 0.6 + index + frond) * 0.12
+      const reach = 3 + hash(index * 13 + frond) * 3.5
+      for (let step = 0; step <= reach; step += 0.7) {
+        const x = cx + Math.cos(angle) * step
+        const y = cy + Math.sin(angle) * step
+        canvas.set(x, y, step > reach - 1.2 ? leaf : leafDark)
+        if (step > 1 && Math.round(step * 2) % 3 === 0) canvas.set(x - Math.sin(angle), y + Math.cos(angle), leaf)
+      }
     }
   }
 }
 
-function drawAxolotl(canvas: Canvas, x: number, y: number, facing: number, seconds: number, index: number): void {
-  const at = (dx: number, dy: number, color: number) => canvas.set(x + dx * facing, y + dy, color)
-  for (let step = 0; step <= 9; step++) {
-    const wave = Math.sin(seconds * 3 - step * 0.6 + index) * 0.7 * (step / 9)
-    const thick = 1.3 * (1 - step / 9) + 0.3
-    const fin = 0.8 + Math.sin((step / 9) * Math.PI) * 1.2
-    for (let dy = -thick - fin; dy <= thick + fin; dy += 0.5) {
-      const inFin = Math.abs(dy) > thick
-      const behind = canvas.get(x + (-5 - step) * facing, y + dy + wave)
-      at(-5 - step, dy + wave, inFin ? mix(behind, skin, 0.45) : skin)
-    }
+function drawDuckweed(canvas: Canvas, seconds: number): void {
+  const count = Math.max(3, Math.round((canvas.width * canvas.height) / 220))
+  for (let index = 0; index < count; index++) {
+    const x = (hash(index + 70) * canvas.width + seconds * (0.4 + hash(index + 71) * 0.4)) % Math.max(1, canvas.width)
+    const y = hash(index + 72) * canvas.height + Math.sin(seconds * 0.3 + index) * 0.6
+    canvas.set(x, y, duckweed)
+    if (index % 3 === 0) canvas.set(x + 1, y, mix(duckweed, leaf, 0.4))
   }
-  const stride = Math.sin(seconds * 2 + index) > 0 ? 1 : 0
-  for (const legX of [-2, -6]) {
-    at(legX + stride, 2, mix(skin, gill, 0.3))
-    at(legX + stride, 3, mix(skin, gill, 0.3))
-  }
-  ellipse(canvas, x - 4.5 * facing, y + 0.3, 4.8, 1.9, (_px, py) => (py + 0.5 > y + 0.8 ? belly : skin))
-  ellipse(canvas, x, y - 0.2, 3.3, 2.7, (_px, py) => (py + 0.5 > y + 1.4 ? belly : skin))
-  for (let stalk = 0; stalk < 3; stalk++) {
-    const sway = Math.sin(seconds * 1.4 + stalk + index) * 0.4
+}
+
+type Swimmer = { morph: Morph; at: (phase: number) => readonly [number, number] }
+
+function swimmers(canvas: Canvas): Swimmer[] {
+  const count = canvas.width * canvas.height > 2500 ? 2 : 1
+  const { width, height } = canvas
+  return Array.from({ length: count }, (_, index) => ({
+    morph: morphs[index % morphs.length] ?? morphs[0] ?? { skin: 0xffffff, edge: 0xffffff, gill: 0xffffff, gillTip: 0xffffff, eye: 0 },
+    at: (phase: number) =>
+      [
+        width / 2 + Math.max(0, width / 2 - 14) * Math.sin(phase * (0.05 + index * 0.017) + index * 2.2),
+        height / 2 + Math.max(0, height / 2 - 6) * Math.sin(phase * (0.073 + index * 0.011) + index * 0.9),
+      ] as const,
+  }))
+}
+
+function drawSwimmer(canvas: Canvas, swimmer: Swimmer, phase: number, seconds: number, index: number): void {
+  const { morph } = swimmer
+  const body = spine(swimmer.at, phase, radii.length).map((joint, segment) => {
+    const sway = Math.sin(seconds * 2.2 + index - segment * 0.55) * (segment / radii.length) * 1.1
+    return { ...joint, x: joint.x + joint.normalX * sway, y: joint.y + joint.normalY * sway, radius: radii[segment] ?? 0.4 }
+  })
+  for (const part of body) disc(canvas, part.x + 1.5, part.y + 2, part.radius, (_x, _y, color) => mix(color, deep, 0.35))
+  const stride = Math.sin(seconds * 3 + index * 2)
+  for (const [segment, swing] of [
+    [frontLegs, stride],
+    [backLegs, -stride],
+  ] as const) {
+    const part = body[segment]
+    const next = body[segment + 1]
+    if (!part || !next) continue
+    const alongX = next.x - part.x
+    const alongY = next.y - part.y
     for (const side of [-1, 1]) {
-      at(-1.5 - stalk * 1.2, side * 2.6, gill)
-      at(-2.2 - stalk * 1.2 + sway, side * 3.5, gill)
-      at(-2.9 - stalk * 1.2 + sway, side * 4.3, gillTip)
+      for (let step = 1; step <= 3; step++) {
+        const out = part.radius + step * 0.8
+        canvas.set(part.x + part.normalX * out * side + alongX * swing * side * step * 0.35, part.y + part.normalY * out * side + alongY * swing * side * step * 0.35, morph.edge)
+      }
     }
   }
-  at(1.5, -0.9, eye)
-  at(2, 1.1, mix(skin, gill, 0.5))
-  at(1, 1.3, mix(skin, gill, 0.5))
-}
-
-function drawBubbles(canvas: Canvas, seconds: number): void {
-  const count = Math.max(1, Math.floor(canvas.width / 10))
-  for (let index = 0; index < count; index++) {
-    const rise = 2 + hash(index + 40) * 3
-    const y = canvas.height - ((seconds * rise + hash(index + 5) * canvas.height) % (canvas.height + 2))
-    const x = hash(index + 60) * canvas.width + Math.sin(seconds * 1.3 + index) * 0.7
-    canvas.set(x, y, mix(canvas.get(x, y), bubble, 0.6))
+  for (let segment = body.length - 1; segment >= 0; segment--) {
+    const part = body[segment]
+    if (!part) continue
+    const finned = segment >= 6
+    if (finned) disc(canvas, part.x, part.y, part.radius + 0.9, (_x, _y, color) => mix(color, morph.skin, 0.4))
+    disc(canvas, part.x, part.y, part.radius, () => (segment === 0 ? morph.skin : mix(morph.skin, morph.edge, segment / radii.length)))
+  }
+  const head = body[0]
+  const neck = body[1]
+  if (!head || !neck) return
+  const backX = neck.x - head.x
+  const backY = neck.y - head.y
+  for (const side of [-1, 1]) {
+    for (let stalk = 0; stalk < 3; stalk++) {
+      const flutter = Math.sin(seconds * 2.5 + stalk + side) * 0.3
+      const spread = 1.2 + stalk * 0.9
+      for (let step = 1; step <= 3; step++) {
+        const x = neck.x + head.normalX * side * (neck.radius + step * 0.9) + backX * (spread * step * 0.25 + flutter)
+        const y = neck.y + head.normalY * side * (neck.radius + step * 0.9) + backY * (spread * step * 0.25 + flutter)
+        canvas.set(x, y, step === 3 ? morph.gillTip : morph.gill)
+      }
+    }
+    canvas.set(head.x - backX * 0.6 + head.normalX * side * 1.4, head.y - backY * 0.6 + head.normalY * side * 1.4, morph.eye)
   }
 }
 
@@ -118,18 +144,12 @@ export function createAxolotl(): Scene {
     name: "Axolotl pond",
     surface: "water",
     draw: (canvas, seconds, mood) => {
-      phase += tick(seconds) * (0.6 + 0.4 * mood.daylight)
-      drawWater(canvas, seconds)
+      const amble = 0.35 + 0.65 * Math.max(0, Math.sin(seconds * 0.21))
+      phase += tick(seconds) * amble * (0.6 + 0.4 * mood.daylight) * 0.5
+      drawFloor(canvas, seconds)
       drawWeeds(canvas, seconds)
-      drawFloor(canvas)
-      const count = canvas.width * canvas.height > 2500 ? 2 : 1
-      for (let index = 0; index < count; index++) {
-        const turn = phase * 0.05 + index * 2.4
-        const x = canvas.width * (0.5 + 0.38 * Math.sin(turn))
-        const y = canvas.height * (0.5 + 0.16 * Math.sin(phase * 0.083 + index * 1.3))
-        drawAxolotl(canvas, x, y, Math.cos(turn) >= 0 ? 1 : -1, seconds, index)
-      }
-      drawBubbles(canvas, seconds)
+      swimmers(canvas).forEach((swimmer, index) => drawSwimmer(canvas, swimmer, phase, seconds, index))
+      drawDuckweed(canvas, seconds)
     },
   }
 }
