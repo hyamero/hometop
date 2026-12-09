@@ -18,7 +18,8 @@ export function toneInk(frame: Frame, usedPercent: number, background = PANEL): 
 
 
 
-const meterCell = "⣿"
+/** Only the middle two of braille's four dot rows, so a meter reads as a thin dotted line rather than a block. */
+const meterCell = "⠶"
 const temperatureStops = [
   { at: 40, color: BLUE },
   { at: 70, color: AMBER },
