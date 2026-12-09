@@ -1,4 +1,4 @@
-import { drawBox, drawMeter, type Frame, paint, type Rect, text, truncate, widthOf } from "tui"
+import { drawBox, type Frame, paint, type Rect, text, truncate, widthOf } from "tui"
 import type { Calendar } from "../collectors/github.ts"
 import { type Summary, summarize } from "../core/cost.ts"
 import { compactTokens, meterTone, money } from "../core/format.ts"
@@ -30,6 +30,14 @@ export function drawPanel(frame: Frame, rect: Rect, title: string, look: Inks, r
   return padColumns(inner, 1)
 }
 
+export function thinBar(frame: Frame, rect: Rect, share: number, fill: number, track: number): void {
+  const halves = Math.round(Math.max(0, Math.min(1, share)) * rect.columns * 2)
+  const full = Math.floor(halves / 2)
+  const half = halves % 2 === 1 ? "╸" : ""
+  const x = text(frame, rect.x, rect.y, "━".repeat(full) + half, fill)
+  text(frame, x, rect.y, "─".repeat(Math.max(0, rect.columns - full - half.length)), track)
+}
+
 const percentWidth = 4
 const resetWidth = 8
 
@@ -54,10 +62,7 @@ export function meterRow(
   const meterWidth = Math.max(0, end - meterX - percentWidth - resetWidth - 3)
   const reset = hasReset(window, now)
   const tone = reset ? look.faint : toneInk(frame, window.usedPercent)
-  drawMeter(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, reset ? 0 : Math.min(1, window.usedPercent / 100), {
-    style: tone,
-    track: look.track,
-  })
+  thinBar(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, reset ? 0 : window.usedPercent / 100, tone, look.track)
   text(frame, meterX + meterWidth + 1, rect.y, percentText(window, now), tone)
   const resetText = formatReset(now, window.resetsAt)
   if (resetText) text(frame, end - resetWidth, rect.y, `↻ ${resetText}`, look.faint)

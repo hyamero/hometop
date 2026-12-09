@@ -81,7 +81,7 @@ function drawNetwork(frame: Frame, rect: Rect, state: State, sample: SystemSampl
   flush(frame, inner)
 }
 
-const volumeName = (mount: string) => (mount === dataVolume ? "/" : mount.replace(/^\/Volumes\//, ""))
+export const volumeName = (mount: string) => (mount === dataVolume ? "/" : mount.replace(/^\/Volumes\//, ""))
 
 function drawDisks(frame: Frame, rect: Rect, sample: SystemSample, look: Inks) {
   const inner = drawPanel(frame, rect, "Disks", look)

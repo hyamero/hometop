@@ -6,6 +6,7 @@ import type { Limits, ToolId } from "./core/types.ts"
 import type { UsageSnapshot } from "./logs/messages.ts"
 import { providers } from "./providers/index.ts"
 import { tabAt } from "./view/header.ts"
+import { isPointerMove } from "./view/hover.ts"
 
 export type Tab = 0 | 1 | 2 | 3
 export type LimitsState = { value: Limits | null; error: string | null; at: number }
@@ -77,6 +78,7 @@ function setTab(state: State, tab: number): true {
 
 export function handleKey(state: State, key: Key): boolean {
   if (key.name === "mouse") {
+    if (isPointerMove(key)) return true
     if (key.mouse?.action !== "press" || key.mouse.y !== 0) return false
     const tab = tabAt(key.mouse.x)
     return tab === null ? false : setTab(state, tab)

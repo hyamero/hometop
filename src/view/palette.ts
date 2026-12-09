@@ -50,12 +50,16 @@ export function makeInks(frame: Frame) {
     red: ink(frame, RED, PANEL),
     blue: ink(frame, BLUE, PANEL),
     teal: ink(frame, TEAL, PANEL),
-    track: ink(frame, RAISED, PANEL),
+    track: ink(frame, 0x2e2e2e, PANEL),
     tab: ink(frame, MUTED, BACKGROUND),
     tabActive: ink(frame, WHITE, RAISED, true),
     title: ink(frame, WHITE, BACKGROUND, true),
     clock: ink(frame, MUTED, BACKGROUND),
     screen: ink(frame, TEXT, BACKGROUND),
+    tipText: ink(frame, TEXT, RAISED),
+    tipBold: ink(frame, WHITE, RAISED, true),
+    tipMuted: ink(frame, MUTED, RAISED),
+    tipBorder: ink(frame, 0x3d3d3d, RAISED),
   }
 }
 

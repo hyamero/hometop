@@ -13,3 +13,9 @@ export function open(state: State, columns = 80, rows = 24) {
 }
 
 export const screenText = (app: ReturnType<typeof open>) => app.screen().join("\n")
+
+type Pointable = { input: (data: string) => void }
+
+export function hover(app: Pointable, x: number, y: number): void {
+  app.input(`\x1b[<35;${x + 1};${y + 1}M`)
+}
