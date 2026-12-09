@@ -1,4 +1,5 @@
 import { type Frame, type Rect, text, widthOf } from "tui"
+import { greeting } from "../core/greeting.ts"
 import { monthName, weekdayName } from "../core/time.ts"
 import type { Inks } from "./palette.ts"
 
@@ -26,13 +27,22 @@ export function clockText(now: number): string {
   return `${weekdayName(now)} ${date.getDate()} ${monthName(now)} ${time}`
 }
 
-export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number, look: Inks): void {
+export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number, name: string | null, look: Inks): void {
   text(frame, rect.x, rect.y, brand, look.title)
   tabSpans().forEach((span, index) => {
     text(frame, span.x, rect.y, ` ${tabLabels[index]} `, index === tab ? look.tabActive : look.tab)
   })
   const clock = clockText(now)
-  const clockX = rect.x + rect.columns - widthOf(clock) - 1
+  const hello = name ? `${greeting(now)}, ${name} · ` : ""
   const tabsEnd = tabSpans().at(-1)
-  if (tabsEnd && clockX > tabsEnd.x + tabsEnd.width) text(frame, clockX, rect.y, clock, look.clock)
+  const tabsRight = tabsEnd ? tabsEnd.x + tabsEnd.width : rect.x
+  const rightEdge = rect.x + rect.columns - 1
+  const helloX = rightEdge - widthOf(hello) - widthOf(clock)
+  if (hello && helloX > tabsRight) {
+    const clockX = text(frame, helloX, rect.y, hello, look.muted)
+    text(frame, clockX, rect.y, clock, look.clock)
+    return
+  }
+  const clockX = rightEdge - widthOf(clock)
+  if (clockX > tabsRight) text(frame, clockX, rect.y, clock, look.clock)
 }

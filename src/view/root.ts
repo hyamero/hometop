@@ -1,4 +1,5 @@
 import { center, type Frame, paint, type Rect, text } from "tui"
+import { displayName } from "../core/greeting.ts"
 import type { State } from "../state.ts"
 import { drawAi } from "./ai.ts"
 import { drawGithub } from "./github.ts"
@@ -26,7 +27,8 @@ export function drawApp(frame: Frame, state: State): void {
     return
   }
   beginPixels(frame)
-  drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, state.now, look)
+  const name = displayName(state.owner, state.github.calendar?.login ?? null)
+  drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, state.now, name, look)
   const body = { x: 0, y: 1, columns, rows: rows - 1 }
   tabViews[state.tab]?.(frame, body, state, look)
 }

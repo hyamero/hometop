@@ -42,6 +42,17 @@ is what the tokens would cost on the API, not what your subscription costs.
   the panels that use them. Each panel works on its own; a missing tool only
   hides or quiets its own panel.
 
+## Make it yours
+
+hometop greets you in the header and, when the terminal is tall enough, writes
+your name in big pixel letters at the top of the Overview. The name is your
+GitHub login (from `gh`), or your macOS username when `gh` isn't signed in. To
+use another name:
+
+```sh
+HOMETOP_NAME=dale npx hometop
+```
+
 ## Keys
 
 | Key | Action |
