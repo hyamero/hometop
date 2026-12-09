@@ -32,7 +32,7 @@ function drawLimits(frame: Frame, rect: Rect, tool: ToolId, state: State, look: 
   }
   const labelWidth = Math.max(6, ...limits.windows.map((window) => window.label.length + 1))
   limits.windows.forEach((window, index) => {
-    if (index < inner.rows) meterRow(frame, { ...inner, y: inner.y + index, rows: 1 }, window.label, window, state.now, look, labelWidth)
+    if (index < inner.rows) meterRow(frame, { ...inner, y: inner.y + index, rows: 1 }, providerFor(tool).name, window, state.now, look, labelWidth)
   })
   limits.notes.forEach((note, index) => {
     const y = inner.y + limits.windows.length + index
