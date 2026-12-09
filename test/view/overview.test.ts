@@ -112,3 +112,14 @@ test("a kept limit whose window has reset shows no percentage and is marked stal
   assert.doesNotMatch(row, /95%/)
   assert.match(row, /—/)
 })
+
+test("a reset ten or more hours away fits inside the card", () => {
+  const state = fixtureState()
+  const kept = state.limits.codex?.value
+  assert.ok(kept)
+  const week = kept.windows.find((window) => window.id === "week")
+  assert.ok(week)
+  week.resetsAt = state.now + (14 * 60 + 55) * 60_000
+  const row = open(state).screen().find((line) => line.includes("↻ 14h55m")) ?? ""
+  assert.match(row, /↻ 14h55m │/)
+})

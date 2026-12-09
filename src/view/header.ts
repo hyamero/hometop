@@ -33,16 +33,12 @@ export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number, n
     text(frame, span.x, rect.y, ` ${tabLabels[index]} `, index === tab ? look.tabActive : look.tab)
   })
   const clock = clockText(now)
-  const hello = name ? `${greeting(now)}, ${name} · ` : ""
   const tabsEnd = tabSpans().at(-1)
   const tabsRight = tabsEnd ? tabsEnd.x + tabsEnd.width : rect.x
   const rightEdge = rect.x + rect.columns - 1
-  const helloX = rightEdge - widthOf(hello) - widthOf(clock)
-  if (hello && helloX > tabsRight) {
-    const clockX = text(frame, helloX, rect.y, hello, look.muted)
-    text(frame, clockX, rect.y, clock, look.clock)
-    return
-  }
-  const clockX = rightEdge - widthOf(clock)
-  if (clockX > tabsRight) text(frame, clockX, rect.y, clock, look.clock)
+  const prefixes = name ? [`${greeting(now)}, ${name} · `, `${name} · `, ""] : [""]
+  const prefix = prefixes.find((candidate) => rightEdge - widthOf(candidate) - widthOf(clock) > tabsRight)
+  if (prefix === undefined) return
+  const clockX = text(frame, rightEdge - widthOf(prefix) - widthOf(clock), rect.y, prefix, look.muted)
+  text(frame, clockX, rect.y, clock, look.clock)
 }
