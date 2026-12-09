@@ -1,9 +1,12 @@
 import { center, type Frame, paint, type Rect, text } from "tui"
 import type { State } from "../state.ts"
+import { drawAi } from "./ai.ts"
+import { drawGithub } from "./github.ts"
 import { drawHeader } from "./header.ts"
 import { drawOverview } from "./overview.ts"
 import { type Inks, inksFor } from "./palette.ts"
 import { beginPixels } from "./pixels.ts"
+import { drawSystem } from "./system.ts"
 
 export const minColumns = 60
 export const minRows = 16
@@ -11,12 +14,7 @@ const tooSmall = `hometop needs at least ${minColumns}×${minRows}`
 
 type TabView = (frame: Frame, rect: Rect, state: State, look: Inks) => void
 
-const placeholder =
-  (name: string): TabView =>
-  (frame, rect, _state, look) =>
-    text(frame, rect.x + 1, rect.y, name, look.muted)
-
-export const tabViews: TabView[] = [drawOverview, placeholder("System"), placeholder("AI"), placeholder("GitHub")]
+export const tabViews: TabView[] = [drawOverview, drawSystem, drawAi, drawGithub]
 
 export function drawApp(frame: Frame, state: State): void {
   const look = inksFor(frame)
