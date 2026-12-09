@@ -1,0 +1,15 @@
+  PID  %CPU    RSS COMM
+  409  45.7  72000 WindowServer
+13613  22.1 128688 Rex
+56121  15.5  74384 node
+  565  11.8  22464 coreaudiod
+46017   7.2 1314448 com.apple.Virtualization.VirtualMachine
+  405   5.8   6192 corebrightnessd
+49319   5.4  58800 rex
+ 3449   5.2 235760 claude
+  650   3.5  33936 ControlCenter
+41477   2.9 320368 claude
+67923   2.9 134480 Helium Helper (Renderer)
+  413   2.8  25360 loginwindow
+  828   2.4  25728 moshi-hook
+73096   2.0   2480 com.apple.AmbientDisplayAgent
