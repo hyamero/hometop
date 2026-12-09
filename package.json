@@ -10,7 +10,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "test:update": "node --test --test-update-snapshots \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "build": "scriptc build app.ts -o app",
+    "build": "scriptc build src/main.ts -o hometop",
     "update-prices": "node scripts/update-prices.ts"
   },
   "dependencies": {

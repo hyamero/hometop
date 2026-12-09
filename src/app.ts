@@ -1,0 +1,155 @@
+import { type Key, matchesShortcut, runApp } from "tui"
+import { fetchCalendar, loadCalendarCache, saveCalendarCache } from "./collectors/github.ts"
+import { createSystemSampler } from "./collectors/system.ts"
+import { cacheDir, currentEnv, type Env } from "./core/paths.ts"
+import { createPoller, type Poller } from "./core/poller.ts"
+import type { Limits, ToolId } from "./core/types.ts"
+import { startUsageWorker, type WorkerMessage } from "./logs/client.ts"
+import { detectTools, providers } from "./providers/index.ts"
+import type { Provider } from "./providers/types.ts"
+import { handleKey, historyLength, initialState, type State } from "./state.ts"
+import { drawApp } from "./view/root.ts"
+
+const systemEveryMs = 2_000
+const githubEveryMs = 600_000
+const activeProbeMs = 60_000
+const idleProbeMs = 600_000
+const afterResetMs = 5_000
+
+const env = currentEnv()
+const state = initialState(Date.now())
+state.detected = detectTools(env)
+
+const app = runApp({ mouse: true, view: (frame) => drawApp(frame, state), keys: onKey })
+
+function redraw() {
+  state.now = Date.now()
+  app.redraw()
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+function pushHistory<T>(history: T[], value: T) {
+  history.push(value)
+  if (history.length > historyLength) history.splice(0, history.length - historyLength)
+}
+
+function systemPoller(): Poller {
+  const sampler = createSystemSampler()
+  return createPoller({
+    delay: () => systemEveryMs,
+    run: async () => {
+      const sample = await sampler.sample()
+      state.system = sample
+      pushHistory(state.cpuHistory, sample.cpuTotal)
+      pushHistory(state.netHistory, { in: sample.netIn, out: sample.netOut })
+      if (state.tab === 1) state.processes = await sampler.processes()
+      redraw()
+    },
+  })
+}
+
+function earliestReset(limits: Limits | null | undefined, now: number): number | null {
+  const upcoming = (limits?.windows ?? []).map((window) => window.resetsAt).filter((at): at is number => at !== null && at > now)
+  return upcoming.length > 0 ? Math.min(...upcoming) : null
+}
+
+type LimitProbe = { tool: ToolId; poller: Poller; lastProbeAt: () => number }
+
+function limitPoller(provider: Provider & { limits: NonNullable<Provider["limits"]> }, env: Env): LimitProbe {
+  const { probe, pace } = provider.limits
+  let lastProbeAt = 0
+  const delay = () => {
+    const now = Date.now()
+    const base =
+      pace === "activity" ? ((state.usage?.lastActivity[provider.id] ?? 0) > lastProbeAt ? activeProbeMs : idleProbeMs) : pace
+    const reset = earliestReset(state.limits[provider.id]?.value, now)
+    return reset === null ? base : Math.max(afterResetMs, Math.min(base, reset - now + afterResetMs))
+  }
+  const poller = createPoller({
+    delay,
+    run: async () => {
+      lastProbeAt = Date.now()
+      try {
+        state.limits[provider.id] = { value: await probe(env), error: null, at: Date.now() }
+      } catch (error) {
+        const previous = state.limits[provider.id]?.value ?? null
+        state.limits[provider.id] = { value: previous, error: errorText(error), at: Date.now() }
+        throw error
+      } finally {
+        redraw()
+      }
+    },
+  })
+  return { tool: provider.id, poller, lastProbeAt: () => lastProbeAt }
+}
+
+function githubPoller(): Poller {
+  const dir = cacheDir(env)
+  const cached = loadCalendarCache(dir)
+  if (cached) state.github = { calendar: cached.calendar, at: cached.at, error: null }
+  return createPoller({
+    delay: () => githubEveryMs,
+    run: async () => {
+      try {
+        const calendar = await fetchCalendar()
+        state.github = { calendar, at: Date.now(), error: null }
+        saveCalendarCache(dir, { at: state.github.at, calendar })
+      } catch (error) {
+        state.github = { ...state.github, error: errorText(error) }
+        throw error
+      } finally {
+        redraw()
+      }
+    },
+  })
+}
+
+const limitProbes = providers
+  .filter((provider): provider is Provider & { limits: NonNullable<Provider["limits"]> } => Boolean(provider.limits))
+  .filter((provider) => state.detected.includes(provider.id))
+  .map((provider) => limitPoller(provider, env))
+
+function onUsage(message: WorkerMessage) {
+  if (message.type === "progress") state.indexing = { done: message.done, total: message.total }
+  if (message.type === "error") state.usageError = message.message
+  if (message.type === "usage") {
+    const { entries, lastActivity, codexLimits } = message
+    state.usage = { entries, lastActivity, codexLimits }
+    state.indexing = null
+    for (const probe of limitProbes) {
+      const active = (lastActivity[probe.tool] ?? 0) > probe.lastProbeAt()
+      if (active && Date.now() - probe.lastProbeAt() >= activeProbeMs) probe.poller.now()
+    }
+  }
+  redraw()
+}
+
+const pollers = [systemPoller(), githubPoller(), ...limitProbes.map((probe) => probe.poller)]
+const worker = startUsageWorker(env, onUsage)
+for (const poller of pollers) poller.start()
+
+let clockTimer: ReturnType<typeof setTimeout> | undefined
+function tickClock() {
+  redraw()
+  clockTimer = setTimeout(tickClock, 60_000 - (Date.now() % 60_000) + 50)
+}
+tickClock()
+
+async function quit() {
+  for (const poller of pollers) poller.stop()
+  clearTimeout(clockTimer)
+  await worker.stop()
+  app.exit(0)
+}
+
+function onKey(key: Key): boolean {
+  if (matchesShortcut(key, "q") || matchesShortcut(key, "ctrl+c")) {
+    void quit()
+    return true
+  }
+  const previousTab = state.tab
+  const handled = handleKey(state, key)
+  if (state.tab !== previousTab) pollers[0]?.now()
+  return handled
+}

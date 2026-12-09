@@ -1,0 +1,77 @@
+import type { Frame } from "tui"
+import type { Tone } from "../core/format.ts"
+import type { ToolId } from "../core/types.ts"
+
+export const BACKGROUND = 0x000000
+export const PANEL = 0x0a0a0a
+export const RAISED = 0x1f1f1f
+export const GRID = 0x1a1a1a
+export const WHITE = 0xffffff
+export const TEXT = 0xededed
+export const MUTED = 0xa1a1a1
+export const FAINT = 0x6e6e6e
+export const BLUE = 0x52a8ff
+export const TEAL = 0x0ac7b4
+export const GREEN = 0x62c073
+export const AMBER = 0xffb224
+export const RED = 0xff6166
+export const PURPLE = 0xbf7af0
+export const PINK = 0xf75f8f
+
+export const contributionGreens = [0x161b22, 0x0e4429, 0x006d32, 0x26a641, 0x39d353] as const
+
+export const toolColors: Record<ToolId, number> = {
+  claude: AMBER,
+  codex: BLUE,
+  opencode: TEAL,
+  gemini: PURPLE,
+  copilot: PINK,
+}
+
+export const toneColors: Record<Tone, number> = { ok: GREEN, warn: AMBER, danger: RED }
+
+function hex(color: number) {
+  return `#${color.toString(16).padStart(6, "0")}` as `#${string}`
+}
+
+export function ink(frame: Frame, fg: number, bg: number, bold = false): number {
+  return frame.styles.style({ fg: hex(fg), bg: hex(bg), bold })
+}
+
+export function makeInks(frame: Frame) {
+  return {
+    plain: ink(frame, TEXT, PANEL),
+    bold: ink(frame, WHITE, PANEL, true),
+    muted: ink(frame, MUTED, PANEL),
+    faint: ink(frame, FAINT, PANEL),
+    border: ink(frame, GRID + 0x202020, PANEL),
+    green: ink(frame, GREEN, PANEL),
+    amber: ink(frame, AMBER, PANEL),
+    red: ink(frame, RED, PANEL),
+    blue: ink(frame, BLUE, PANEL),
+    teal: ink(frame, TEAL, PANEL),
+    track: ink(frame, RAISED, PANEL),
+    tab: ink(frame, MUTED, BACKGROUND),
+    tabActive: ink(frame, WHITE, RAISED, true),
+    title: ink(frame, WHITE, BACKGROUND, true),
+    clock: ink(frame, MUTED, BACKGROUND),
+    screen: ink(frame, TEXT, BACKGROUND),
+  }
+}
+
+export type Inks = ReturnType<typeof makeInks>
+
+const inksByStyles = new WeakMap<object, Inks>()
+
+export function inksFor(frame: Frame): Inks {
+  let inks = inksByStyles.get(frame.styles)
+  if (!inks) {
+    inks = makeInks(frame)
+    inksByStyles.set(frame.styles, inks)
+  }
+  return inks
+}
+
+export function colorInk(frame: Frame, color: number): number {
+  return ink(frame, color, PANEL)
+}
