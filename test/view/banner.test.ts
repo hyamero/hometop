@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { bannerBitmap } from "../../src/view/banner.ts"
+import { bannerBitmap, bannerColors } from "../../src/view/banner.ts"
 import { fixtureState } from "./fixture-state.ts"
 import { open } from "./helpers.ts"
 
@@ -42,4 +42,31 @@ test("the 80×24 overview has no banner", () => {
 test("a narrow header still shows the name beside the clock", () => {
   const header = open(fixtureState(), 80, 24).screen()[0] ?? ""
   assert.match(header, /octo · Wed 9 Dec 18:42/)
+})
+
+function near(cellColor: string, color: number): boolean {
+  const value = Number.parseInt(cellColor.slice(1), 16)
+  return [16, 8, 0].every((shift) => Math.abs(((value >> shift) & 255) - ((color >> shift) & 255)) <= 12)
+}
+
+function bannerCells(columns: number, rows: number, top: number, bottom: number) {
+  const app = open(fixtureState(), columns, rows)
+  const colors = new Set<string>()
+  for (let y = top; y < bottom; y++) {
+    for (let x = 0; x < columns; x++) {
+      const cell = app.cell(x, y)
+      if (cell.text === "▀") {
+        colors.add(String(cell.fg))
+        colors.add(String(cell.bg))
+      }
+    }
+  }
+  return { app, colors }
+}
+
+test("the wide banner is a borderless 8-bit title with a drop shadow and a highlight", () => {
+  const { app, colors } = bannerCells(200, 50, 1, 8)
+  assert.notEqual(app.screen()[1]?.[1], "╭")
+  assert.ok([...colors].some((color) => near(color, bannerColors.shadow)), "shadow")
+  assert.ok([...colors].some((color) => near(color, bannerColors.highlight)), "highlight")
 })
