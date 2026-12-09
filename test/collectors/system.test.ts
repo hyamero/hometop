@@ -46,12 +46,14 @@ test("parsePs reads processes with spaces in their names", () => {
 })
 
 test("parseDf keeps the data volume and user volumes", () => {
-  const volumes = parseDf(fixture("df"))
-  assert.deepEqual(volumes, [{ mount: "/System/Volumes/Data", used: 381136980 * 1024, size: 482797652 * 1024 }])
+  assert.deepEqual(parseDf(fixture("df")), {
+    main: { mount: "/System/Volumes/Data", used: 381136980 * 1024, size: 482797652 * 1024 },
+    user: [],
+  })
   const withUsb = `${fixture("df")}/dev/disk9s1     1000      250       750    25%   1 2 0%   /Volumes/My Stick\n`
-  assert.deepEqual(parseDf(withUsb).map((volume) => volume.mount), ["/System/Volumes/Data", "/Volumes/My Stick"])
+  assert.deepEqual(parseDf(withUsb).user.map((volume) => volume.mount), ["/Volumes/My Stick"])
   const plain = "Filesystem 1024-blocks Used Available Capacity iused ifree %iused Mounted on\n/dev/disk1s1 1000 400 600 40% 1 2 0% /\n"
-  assert.deepEqual(parseDf(plain), [{ mount: "/", used: 400 * 1024, size: 1000 * 1024 }])
+  assert.deepEqual(parseDf(plain), { main: { mount: "/", used: 400 * 1024, size: 1000 * 1024 }, user: [] })
 })
 
 const cpu = (user: number, sys: number, idle: number): CpuInfo => ({

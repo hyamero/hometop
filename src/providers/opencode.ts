@@ -28,7 +28,6 @@ function toRecord(row: MessageRow): UsageRecord | null {
   }
 }
 
-/** Reads only the `message` table: the same database holds OpenCode's credentials, which hometop never touches. */
 export function readOpencode(db: DatabaseSync, since: number): { records: UsageRecord[]; next: number } {
   let rows: MessageRow[]
   try {

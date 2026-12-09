@@ -35,7 +35,7 @@ function vmStatPages(text: string): Map<string, number> {
   return pages
 }
 
-/** Mirrors Activity Monitor: app = anonymous − purgeable, cached = file-backed + purgeable. */
+/** Splits memory into Activity Monitor's categories, which vm_stat does not report directly. */
 export function parseVmStat(text: string, total: number): Omit<Memory, "swapUsed" | "swapTotal"> {
   const pageSize = Number(text.match(/page size of (\d+) bytes/)?.[1] ?? 4096)
   const pages = vmStatPages(text)
@@ -56,6 +56,9 @@ export function parseSwap(text: string): { used: number; total: number } {
 }
 
 /** `netstat -ib` rows without an address have fewer columns, so byte counters are read from the right. */
+const inBytesFromRight = 5
+const outBytesFromRight = 2
+
 export function parseNetstat(text: string): { inBytes: number; outBytes: number } {
   const seen = new Set<string>()
   let inBytes = 0
@@ -66,8 +69,8 @@ export function parseNetstat(text: string): { inBytes: number; outBytes: number 
     const name = (fields[0] ?? "").replace(/\*$/, "")
     if (name.startsWith("lo") || seen.has(name)) continue
     seen.add(name)
-    inBytes += Number(fields.at(-5) ?? 0)
-    outBytes += Number(fields.at(-2) ?? 0)
+    inBytes += Number(fields.at(-inBytesFromRight) ?? 0)
+    outBytes += Number(fields.at(-outBytesFromRight) ?? 0)
   }
   return { inBytes, outBytes }
 }
@@ -90,14 +93,16 @@ function isUserVolume(mount: string): boolean {
   return mount.startsWith("/Volumes/") && mount !== "/Volumes/Recovery"
 }
 
-/** The first entry is the main disk: on APFS the sealed `/` is tiny, so the data volume stands in for it. */
-export function parseDf(text: string): Volume[] {
+export type Disks = { main: Volume | null; user: Volume[] }
+
+/** On APFS the sealed `/` is tiny, so the data volume stands in for the main disk. */
+export function parseDf(text: string): Disks {
   const all: Volume[] = []
   for (const match of text.matchAll(/^.+?\s+(\d+)\s+(\d+)\s+\d+\s+\d+%\s+\d+\s+\d+\s+\d+%\s+(\/.*)$/gm)) {
     all.push({ mount: match[3] ?? "", used: Number(match[2]) * 1024, size: Number(match[1]) * 1024 })
   }
-  const disk = all.find((volume) => volume.mount === dataVolume) ?? all.find((volume) => volume.mount === "/")
-  return [...(disk ? [disk] : []), ...all.filter((volume) => isUserVolume(volume.mount))]
+  const main = all.find((volume) => volume.mount === dataVolume) ?? all.find((volume) => volume.mount === "/") ?? null
+  return { main, user: all.filter((volume) => isUserVolume(volume.mount)) }
 }
 
 function busyAndTotal(info: CpuInfo): { busy: number; total: number } {
@@ -123,7 +128,7 @@ export function cpuUsage(prev: CpuInfo[], next: CpuInfo[]): { total: number; cor
   return { total: totalSum > 0 ? (busySum / totalSum) * 100 : 0, cores }
 }
 
-async function attempt(command: string, args: string[]): Promise<string> {
+async function outputOrEmpty(command: string, args: string[]): Promise<string> {
   try {
     return await runCommand(command, args, 5_000)
   } catch {
@@ -138,11 +143,11 @@ export function createSystemSampler(): { sample(): Promise<SystemSample>; proces
   return {
     async sample() {
       const [vmStat, swap, netstat, pmset, df] = await Promise.all([
-        attempt("vm_stat", []),
-        attempt("sysctl", ["vm.swapusage"]),
-        attempt("netstat", ["-ibn"]),
-        attempt("pmset", ["-g", "batt"]),
-        attempt("df", ["-kl"]),
+        outputOrEmpty("vm_stat", []),
+        outputOrEmpty("sysctl", ["vm.swapusage"]),
+        outputOrEmpty("netstat", ["-ibn"]),
+        outputOrEmpty("pmset", ["-g", "batt"]),
+        outputOrEmpty("df", ["-kl"]),
       ])
       const at = Date.now()
       const currentCpus = cpus()
@@ -156,21 +161,21 @@ export function createSystemSampler(): { sample(): Promise<SystemSample>; proces
       const netOut = rate(net.outBytes, previousNet?.outBytes)
       previousNet = { at, ...net }
       const swapUsage = parseSwap(swap)
-      const volumes = parseDf(df)
+      const disks = parseDf(df)
       return {
         at,
         cpuTotal: usage.total,
         cpuCores: usage.cores,
         memory: { ...parseVmStat(vmStat, totalmem()), swapUsed: swapUsage.used, swapTotal: swapUsage.total },
-        disk: volumes[0] ?? { mount: "/", used: 0, size: 0 },
-        volumes,
+        disk: disks.main ?? { mount: "/", used: 0, size: 0 },
+        volumes: disks.main ? [disks.main, ...disks.user] : disks.user,
         netIn,
         netOut,
         battery: parsePmset(pmset),
       }
     },
     async processes() {
-      return parsePs(await attempt("ps", ["-Aceo", "pid,pcpu,rss,comm", "-r"]))
+      return parsePs(await outputOrEmpty("ps", ["-Aceo", "pid,pcpu,rss,comm", "-r"]))
     },
   }
 }

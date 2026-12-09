@@ -1,6 +1,6 @@
 import { join } from "node:path"
 import { asArray, asNumber, asObject, asString, parseJsonObject, totalTokens, type Json } from "../core/json.ts"
-import { runLines } from "../core/lines.ts"
+import { firstJsonReply } from "../core/lines.ts"
 import { type Env, exists, which } from "../core/paths.ts"
 import type { LimitWindow, Limits, UsageRecord } from "../core/types.ts"
 import type { FileState, Provider } from "./types.ts"
@@ -106,11 +106,11 @@ function probeEnv(env: Env): NodeJS.ProcessEnv {
 }
 
 async function probe(env: Env): Promise<Limits> {
-  return runLines({
+  return firstJsonReply({
     command: "claude",
     args: probeArgs,
     env: probeEnv(env),
-    send: probeRequests.map((request) => JSON.stringify(request)),
+    stdinLines: probeRequests.map((request) => JSON.stringify(request)),
     pick: (message) => {
       const outer = asObject(message)
       const response = asObject(outer?.response)

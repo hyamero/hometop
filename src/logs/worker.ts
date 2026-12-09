@@ -7,6 +7,7 @@ import { scanAll } from "./scan.ts"
 
 const rescanMs = 30_000
 const progressEveryMs = 250
+const ignoreProgress = () => {}
 
 const env = workerData as Env
 const dir = cacheDir(env)
@@ -34,7 +35,7 @@ function progressReporter(): (done: number, total: number) => void {
 async function scanForever() {
   let firstScan = true
   for (;;) {
-    const { changed } = await scanAll(env, cache, rollup, firstScan ? progressReporter() : () => {})
+    const { changed } = await scanAll(env, cache, rollup, firstScan ? progressReporter() : ignoreProgress)
     if (changed || firstScan) {
       saveCache(dir, cache)
       postUsage()

@@ -80,10 +80,10 @@ class Scan {
   }
 
   handleLine(source: JsonlSource, line: string, file: FileState) {
-    try {
+    skipMalformed(() => {
       this.add(source.parseLine(line, file))
       if (source.limitsFromLine) this.noteLimits(source.limitsFromLine(line))
-    } catch {}
+    })
   }
 
   async readJsonl(pending: PendingFile, source: JsonlSource) {
@@ -125,9 +125,9 @@ class Scan {
 
   async readJson(pending: PendingFile, source: JsonSource) {
     const text = await readFile(pending.path, "utf8")
-    try {
+    skipMalformed(() => {
       for (const record of source.parseDocument(text, { path: pending.path })) this.add(record)
-    } catch {}
+    })
     const { size, mtimeMs, ino } = pending.stats
     this.cache.files[pending.path] = { size, mtimeMs, ino, offset: size }
     this.advance(pending.bytes)
@@ -136,16 +136,39 @@ class Scan {
   readSqlite(source: SqliteSource) {
     const path = source.path(this.env)
     if (!existsSync(path)) return
-    let db: DatabaseSync | null = null
+    const result = withReadOnlyDatabase(path, (db) => source.read(db, this.cache.sqlite[path] ?? 0))
+    if (!result) return
+    for (const record of result.records) this.add(record)
+    this.cache.sqlite[path] = result.next
+  }
+
+  async readPendingFileOrSkip(file: PendingFile) {
     try {
-      db = new DatabaseSync(path, { readOnly: true })
-      const { records, next } = source.read(db, this.cache.sqlite[path] ?? 0)
-      for (const record of records) this.add(record)
-      this.cache.sqlite[path] = next
+      if (file.source.kind === "jsonl") await this.readJsonl(file, file.source)
+      else await this.readJson(file, file.source)
     } catch {
-    } finally {
-      db?.close()
+      return
     }
+  }
+}
+
+function skipMalformed(read: () => void): void {
+  try {
+    read()
+  } catch {
+    return
+  }
+}
+
+function withReadOnlyDatabase<T>(path: string, read: (db: DatabaseSync) => T): T | null {
+  let db: DatabaseSync | null = null
+  try {
+    db = new DatabaseSync(path, { readOnly: true })
+    return read(db)
+  } catch {
+    return null
+  } finally {
+    db?.close()
   }
 }
 
@@ -178,12 +201,7 @@ export async function scanAll(
   const fileSources = sources.filter((source): source is FileSource => source.kind !== "sqlite")
   const { pending, present } = await pendingFiles(scan, fileSources)
   scan.total = pending.reduce((sum, file) => sum + file.bytes, 0)
-  for (const file of pending) {
-    try {
-      if (file.source.kind === "jsonl") await scan.readJsonl(file, file.source)
-      else await scan.readJson(file, file.source)
-    } catch {}
-  }
+  for (const file of pending) await scan.readPendingFileOrSkip(file)
   for (const source of sources) if (source.kind === "sqlite") scan.readSqlite(source)
   for (const path of Object.keys(cache.files)) if (!present.has(path)) delete cache.files[path]
   if (scan.changed) Object.assign(cache, rollup.snapshot())

@@ -12,8 +12,14 @@ export function toneInk(frame: Frame, usedPercent: number, background = PANEL): 
   return ink(frame, toneColors[meterTone(usedPercent)], background)
 }
 
-/** Draws a rounded panel and returns the area inside its border, one column in from each side. */
-export function panel(frame: Frame, rect: Rect, title: string, look: Inks, right = ""): Rect {
+const padColumns = (rect: Rect, padding: number): Rect => ({
+  x: rect.x + padding,
+  y: rect.y,
+  columns: Math.max(0, rect.columns - padding * 2),
+  rows: rect.rows,
+})
+
+export function drawPanel(frame: Frame, rect: Rect, title: string, look: Inks, right = ""): Rect {
   paint(frame, rect, look.plain)
   const inner = drawBox(frame.cells, rect, { border: "rounded", style: look.border, title, titleStyle: look.bold })
   if (right) {
@@ -21,7 +27,7 @@ export function panel(frame: Frame, rect: Rect, title: string, look: Inks, right
     const x = rect.x + rect.columns - 2 - widthOf(label)
     if (x > rect.x + widthOf(title) + 5) text(frame, x, rect.y, label, look.muted)
   }
-  return { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows }
+  return padColumns(inner, 1)
 }
 
 const percentWidth = 4
@@ -121,7 +127,7 @@ export function usageText(summary: Summary): string {
 }
 
 export function toolCard(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks): void {
-  const inner = panel(frame, rect, cardTitle(tool, limitsFor(tool, state)), look)
+  const inner = drawPanel(frame, rect, cardTitle(tool, limitsFor(tool, state)), look)
   cardRows(tool, state).forEach((row, index) => {
     if (index >= inner.rows) return
     const line = { ...inner, y: inner.y + index, rows: 1 }
@@ -154,36 +160,37 @@ export function toolLine(frame: Frame, rect: Rect, tool: ToolId, state: State, l
   }
 }
 
-export type GridLayout = { leading: number; weekCount: number; shown: number; weekWidth: number; width: number }
+type WeekStyle = { width: number; glyph: string }
+const narrowWeek: WeekStyle = { width: 2, glyph: "■" }
+const squareWeek: WeekStyle = { width: 3, glyph: "██" }
+
+export type GridLayout = { leading: number; weekCount: number; shown: number; week: WeekStyle; width: number }
 
 function weekdayOf(date: string): number {
   const [year, month, day] = date.split("-").map(Number)
   return new Date(year ?? 0, (month ?? 1) - 1, day ?? 1).getDay()
 }
 
-/** Weeks are two cells wide (`■ `), or three (`██ `, closer to square) when the whole year fits that way. */
 export function gridLayout(calendar: Calendar, columns: number): GridLayout {
   const first = calendar.days[0]
   const leading = first ? weekdayOf(first.date) : 0
   const weekCount = Math.ceil((leading + calendar.days.length) / 7)
-  const weekWidth = columns >= weekCount * 3 ? 3 : 2
-  const shown = Math.min(weekCount, Math.floor(columns / weekWidth))
-  return { leading, weekCount, shown, weekWidth, width: shown * weekWidth - 1 }
+  const week = columns >= weekCount * squareWeek.width ? squareWeek : narrowWeek
+  const shown = Math.min(weekCount, Math.floor(columns / week.width))
+  return { leading, weekCount, shown, week, width: shown * week.width - 1 }
 }
 
-/** Sunday at the top, the newest week at the right edge of `rect`. */
 export function contributionGrid(frame: Frame, rect: Rect, calendar: Calendar, look: Inks): GridLayout {
   const layout = gridLayout(calendar, rect.columns)
-  const glyph = layout.weekWidth === 3 ? "██" : "■"
-  const left = rect.x + rect.columns - layout.width
+  const rightAlignedX = rect.x + rect.columns - layout.width
   const firstShown = layout.weekCount - layout.shown
   const styles = contributionGreens.map((color) => ink(frame, color, PANEL))
   calendar.days.forEach((entry, index) => {
     const slot = layout.leading + index
     const week = Math.floor(slot / 7) - firstShown
-    const weekday = slot % 7
-    if (week < 0 || weekday >= rect.rows) return
-    text(frame, left + week * layout.weekWidth, rect.y + weekday, glyph, styles[entry.level] ?? look.faint)
+    const weekdayRow = slot % 7
+    if (week < 0 || weekdayRow >= rect.rows) return
+    text(frame, rightAlignedX + week * layout.week.width, rect.y + weekdayRow, layout.week.glyph, styles[entry.level] ?? look.faint)
   })
   return layout
 }

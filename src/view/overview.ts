@@ -6,7 +6,7 @@ import type { ToolId } from "../core/types.ts"
 import { type State, visibleTools } from "../state.ts"
 import { BACKGROUND, BLUE, ink, type Inks, MUTED, TEAL, TEXT } from "./palette.ts"
 import { curve, fillCells, flush } from "./pixels.ts"
-import { cardRows, contributionGrid, gridLayout, panel, toneInk, toolCard, toolLine } from "./widgets.ts"
+import { cardRows, contributionGrid, gridLayout, drawPanel, toneInk, toolCard, toolLine } from "./widgets.ts"
 
 const wideColumns = 120
 const cardMinWidth = 40
@@ -70,12 +70,12 @@ function drawGraphBand(frame: Frame, rect: Rect, state: State, look: Inks): void
   const [cpuRect, netRect] = split(rect, "columns", [-1, -1], 1)
   if (!cpuRect || !netRect) return
   const cpuNow = state.system ? `${Math.round(state.system.cpuTotal)}%` : ""
-  const cpuInner = panel(frame, cpuRect, "CPU", look, cpuNow)
+  const cpuInner = drawPanel(frame, cpuRect, "CPU", look, cpuNow)
   fillCells(cpuInner, 0x0a0a0a)
   curve(cpuInner, state.cpuHistory, 100, BLUE)
   flush(frame, cpuInner)
   const net = state.system ? `↓${compactBytes(state.system.netIn)}/s ↑${compactBytes(state.system.netOut)}/s` : ""
-  const netInner = panel(frame, netRect, "Network", look, net)
+  const netInner = drawPanel(frame, netRect, "Network", look, net)
   const peak = Math.max(1, ...state.netHistory.map((point) => Math.max(point.in, point.out)))
   fillCells(netInner, 0x0a0a0a)
   curve(netInner, state.netHistory.map((point) => point.in), peak, BLUE)
@@ -105,7 +105,7 @@ function githubHeight(state: State, innerColumns: number): number {
 function drawGithub(frame: Frame, rect: Rect, state: State, look: Inks): void {
   const { calendar, error, at } = state.github
   if (!calendar) {
-    const inner = panel(frame, rect, "GitHub", look)
+    const inner = drawPanel(frame, rect, "GitHub", look)
     const message = error ? `GitHub unavailable: ${error}` : "loading contributions…"
     text(frame, inner.x, inner.y, message, look.faint, inner)
     return
@@ -113,7 +113,7 @@ function drawGithub(frame: Frame, rect: Rect, state: State, look: Inks): void {
   const stats = calendarStats(calendar, localDay(state.now))
   const age = state.now - at
   const title = `GitHub · ${calendar.total.toLocaleString("en-US")} in the last year${age > staleGithubMs ? ` · updated ${ageText(age)}` : ""}`
-  const inner = panel(frame, rect, title, look, `${stats.current} day streak`)
+  const inner = drawPanel(frame, rect, title, look, `${stats.current} day streak`)
   const gridRows = Math.min(7, inner.rows)
   const beside = statsBeside(calendar, inner.columns)
   const lines = statLines(stats, calendar.total, beside)

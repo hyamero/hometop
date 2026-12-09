@@ -2,7 +2,8 @@ import { type Frame, type Rect, setCell } from "tui"
 import { WHITE } from "./palette.ts"
 
 const UPPER_HALF = 0x2580
-const LOWER_EIGHTHS = 0x2580
+const LOWER_EIGHTH_BASE = 0x2580
+const PIXELS_PER_ROW = 2
 const SMOOTH = 0x1000000
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
@@ -15,12 +16,11 @@ const edgeColor = new Uint32Array(4096)
 const edgeAbove = new Uint32Array(4096)
 let edgeCount = 0
 
-/** Starts a picture two pixels per cell tall over the whole screen. */
 export function beginPixels(frame: Frame): void {
   const { columns, rows } = frame.rect
-  if (across !== columns || down !== rows * 2) {
+  if (across !== columns || down !== rows * PIXELS_PER_ROW) {
     across = columns
-    down = rows * 2
+    down = rows * PIXELS_PER_ROW
     pixels = new Uint32Array(across * down)
   }
   pixels.fill(0)
@@ -48,26 +48,22 @@ export function block(left: number, top: number, right: number, bottom: number, 
   }
 }
 
-/** Fills a cell rect with a flat color in the picture. */
 export function fillCells(rect: Rect, color: number): void {
-  block(rect.x, rect.y * 2, rect.x + rect.columns, (rect.y + rect.rows) * 2, color)
+  block(rect.x, rect.y * PIXELS_PER_ROW, rect.x + rect.columns, (rect.y + rect.rows) * PIXELS_PER_ROW, color)
 }
 
-/**
- * Draws `values` (newest last, one per pixel column, the last ones that fit) as a filled area in a
- * cell rect, scaled so `max` touches the top.
- */
-export function curve(rect: Rect, values: readonly number[], max: number, color: number, fill = 0.35): void {
-  const left = rect.x
-  const top = rect.y * 2
-  const height = rect.rows * 2
+const lastThatFit = (newestLast: readonly number[], columns: number) => newestLast.slice(-columns)
+
+export function curve(rect: Rect, newestLast: readonly number[], ceiling: number, color: number, fill = 0.35): void {
+  const top = rect.y * PIXELS_PER_ROW
+  const height = rect.rows * PIXELS_PER_ROW
   const bottom = top + height
   const bright = mix(color, WHITE, 0.35)
-  const shown = values.slice(-rect.columns)
-  const offset = rect.columns - shown.length
-  for (let index = 0; index < shown.length; index++) {
-    const x = left + offset + index
-    const share = max > 0 ? Math.max(0, Math.min(1, (shown[index] ?? 0) / max)) : 0
+  const visible = lastThatFit(newestLast, rect.columns)
+  const rightAlignedX = rect.x + rect.columns - visible.length
+  for (let index = 0; index < visible.length; index++) {
+    const x = rightAlignedX + index
+    const share = ceiling > 0 ? Math.max(0, Math.min(1, (visible[index] ?? 0) / ceiling)) : 0
     const line = Math.max(top, Math.min(bottom - 0.25, bottom - share * height))
     const above = (pixels[Math.floor(line) * across + x] ?? 0) & WHITE
     for (let y = Math.floor(line); y < bottom; y++) {
@@ -86,11 +82,10 @@ export function curve(rect: Rect, values: readonly number[], max: number, color:
   }
 }
 
-/** Writes the picture in `rect` to the cells, then the curves' edges an eighth of a cell fine. */
-export function flush(frame: Frame, rect: Rect): void {
+function flushHalfBlocks(frame: Frame, rect: Rect): void {
   for (let row = rect.y; row < rect.y + rect.rows; row++) {
     for (let column = rect.x; column < rect.x + rect.columns; column++) {
-      const at = row * 2 * across + column
+      const at = row * PIXELS_PER_ROW * across + column
       const upper = pixels[at] ?? 0
       const lower = pixels[at + across] ?? 0
       const cell = ((row & 1) << 3) | (column & 3)
@@ -103,14 +98,22 @@ export function flush(frame: Frame, rect: Rect): void {
       setCell(frame.cells, column, row, UPPER_HALF, style)
     }
   }
+}
+
+function flushCurveEdges(frame: Frame, rect: Rect): void {
   const inside = (x: number, row: number) => x >= rect.x && x < rect.x + rect.columns && row >= rect.y && row < rect.y + rect.rows
   for (let index = 0; index < edgeCount; index++) {
     const x = edgeX[index] ?? 0
-    const y = (edgeY[index] ?? 0) / 2
+    const y = (edgeY[index] ?? 0) / PIXELS_PER_ROW
     const cell = Math.floor(y)
     const filled = Math.round((1 - (y - cell)) * 8)
     const row = filled > 0 ? cell : cell + 1
     if (!inside(x, row)) continue
-    setCell(frame.cells, x, row, LOWER_EIGHTHS + (filled > 0 ? filled : 8), frame.styles.rgb(edgeColor[index] ?? 0, edgeAbove[index] ?? 0))
+    setCell(frame.cells, x, row, LOWER_EIGHTH_BASE + (filled > 0 ? filled : 8), frame.styles.rgb(edgeColor[index] ?? 0, edgeAbove[index] ?? 0))
   }
+}
+
+export function flush(frame: Frame, rect: Rect): void {
+  flushHalfBlocks(frame, rect)
+  flushCurveEdges(frame, rect)
 }
