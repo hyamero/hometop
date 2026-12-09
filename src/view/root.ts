@@ -4,6 +4,7 @@ import type { State, Tab } from "../state.ts"
 import { drawAi } from "./ai.ts"
 import { beginClicks } from "./clicks.ts"
 import { drawHeader } from "./header.ts"
+import { drawHintBar } from "./hints.ts"
 import { beginHover, drawTip } from "./hover.ts"
 import { drawOverview } from "./overview.ts"
 import { type Inks, inksFor } from "./palette.ts"
@@ -35,7 +36,8 @@ export function drawApp(frame: Frame, state: State): void {
     state.tab = tab as Tab
   }
   drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, state.now, name, look, select)
-  const body = { x: 0, y: 1, columns, rows: rows - 1 }
+  const body = { x: 0, y: 1, columns, rows: rows - 2 }
   tabViews[state.tab]?.(frame, body, state, look)
+  drawHintBar(frame, { x: 0, y: rows - 1, columns, rows: 1 }, state, [], look)
   drawTip(frame, look)
 }
