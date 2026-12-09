@@ -3,6 +3,8 @@ import type { Canvas } from "./canvas.ts"
 
 export type Ripples = {
   readonly moving: boolean
+  /** Keeps the waves to the water: none start on the bank and they reflect off the shore. Null makes it all water. */
+  shore(wet: ((x: number, y: number) => boolean) | null): void
   drop(x: number, y: number, strength: number): void
   advance(ms: number): void
   /** Bends the pond under the waves and lights their slopes. */
@@ -26,6 +28,7 @@ export function createRipples(width: number, height: number): Ripples {
   let current = new Float32Array(width * height)
   let previous = new Float32Array(width * height)
   let source = new Uint32Array(width * height)
+  let dry: Uint8Array | null = null
   let moving = false
   let owed = 0
 
@@ -34,6 +37,7 @@ export function createRipples(width: number, height: number): Ripples {
     for (let y = 1; y < height - 1; y++) {
       for (let x = 1; x < width - 1; x++) {
         const at = y * width + x
+        if (dry?.[at]) continue
         const next = (((current[at - 1] ?? 0) + (current[at + 1] ?? 0) + (current[at - width] ?? 0) + (current[at + width] ?? 0)) / 2 - (previous[at] ?? 0)) * damping
         previous[at] = next
         peak = Math.max(peak, Math.abs(next))
@@ -53,11 +57,21 @@ export function createRipples(width: number, height: number): Ripples {
     get moving() {
       return moving
     },
+    shore: (wet) => {
+      dry = wet ? Uint8Array.from({ length: width * height }, (_, at) => (wet(at % width, Math.floor(at / width)) ? 0 : 1)) : null
+      dry?.forEach((bank, at) => {
+        if (!bank) return
+        current[at] = 0
+        previous[at] = 0
+      })
+    },
     drop: (x, y, strength) => {
+      if (dry?.[Math.round(y) * width + Math.round(x)]) return
       const reach = Math.ceil(dropRadius * 3)
       for (let row = Math.max(1, Math.floor(y - reach)); row <= Math.min(height - 2, Math.ceil(y + reach)); row++) {
         for (let column = Math.max(1, Math.floor(x - reach)); column <= Math.min(width - 2, Math.ceil(x + reach)); column++) {
           const at = row * width + column
+          if (dry?.[at]) continue
           current[at] = (current[at] ?? 0) + strength * Math.exp(-((column - x) ** 2 + (row - y) ** 2) / dropRadius ** 2)
         }
       }
@@ -77,6 +91,7 @@ export function createRipples(width: number, height: number): Ripples {
       for (let y = 1; y < height - 1; y++) {
         for (let x = 1; x < width - 1; x++) {
           const at = y * width + x
+          if (dry?.[at]) continue
           const across = slope(at, 1)
           const down = slope(at, width)
           if (Math.abs(across) + Math.abs(down) < restingHeight) continue

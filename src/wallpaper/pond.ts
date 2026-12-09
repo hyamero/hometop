@@ -88,5 +88,6 @@ export function createPond<L extends Layout>(place: Place<L>): Pond {
     lights: (canvas, seconds, mood) => {
       if (layout) place.lights?.(canvas, seconds, mood, layout)
     },
+    wet: (x, y) => (layout ? (place.wet?.(layout, x, y) ?? true) : true),
   }
 }

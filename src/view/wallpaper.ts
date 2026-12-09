@@ -17,6 +17,8 @@ let mood: Mood | null = null
 let moodAt = 0
 let startedAt: number | null = null
 let ripples: Ripples | null = null
+let ripplesFor: Scene | null = null
+let shored = false
 let rippledAt = 0
 let pointerAt: { x: number; y: number } | null = null
 
@@ -53,16 +55,25 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
   }
   if (!canvas || !fits) {
     canvas = createCanvas(inner.columns, inner.rows * 2)
+    ripples = null
+  }
+  if (!ripples || ripplesFor !== scene) {
     ripples = createRipples(canvas.width, canvas.height)
+    ripplesFor = scene
+    shored = false
   }
   const water = scene.surface === "water"
   if (water && pass === "live") stirWithPointer(frame, inner)
-  ripples?.advance(state.now - rippledAt)
+  ripples.advance(state.now - rippledAt)
   rippledAt = state.now
   startedAt ??= state.now
   const seconds = (state.now - startedAt) / 1000
   scene.draw(canvas, seconds, mood)
-  if (water) ripples?.refract(canvas)
+  if (water && !shored) {
+    ripples.shore(scene.wet?.bind(scene) ?? null)
+    shored = true
+  }
+  if (water) ripples.refract(canvas)
   const failure = "failure" in scene && typeof scene.failure === "string" ? scene.failure : null
   if (failure) {
     text(frame, inner.x, inner.y, failure, look.faint, inner)
