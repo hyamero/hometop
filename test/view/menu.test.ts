@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { fixtureState } from "./fixture-state.ts"
+import { styleColors } from "../../src/view/dim.ts"
 import { hover, open, screenText } from "./helpers.ts"
 
 test("m opens the menu and o opens its options", () => {
@@ -126,4 +127,29 @@ test("the temperature tick follows the machine until the user picks", () => {
   app.press("enter")
   assert.equal(state.config.temps, false)
   assert.match(screenText(app), /☐ Show temperatures/)
+})
+
+const brightness = (color: number) => ((color >> 16) & 255) + ((color >> 8) & 255) + (color & 255)
+
+test("the menu sits in the upper third of the screen", () => {
+  const state = fixtureState()
+  const app = open(state, 100, 40)
+  app.press("m")
+  const lines = app.screen()
+  const top = lines.findIndex((line) => line.indexOf("╭─┤menu├") > 0)
+  const bottom = lines.findLastIndex((line) => line.includes("esc close"))
+  const boxRows = bottom - top + 1
+  assert.ok(top <= Math.floor((40 - boxRows) / 3), `menu top ${top} should be in the upper third`)
+  assert.ok(top >= 1)
+})
+
+test("the menu dims the dashboard behind it", () => {
+  const state = fixtureState()
+  const app = open(state, 100, 40)
+  const at = 2 * 100 + 4
+  const before = styleColors(app.frame.styles, app.frame.cells.styles[at] ?? 0)
+  app.press("m")
+  const after = styleColors(app.frame.styles, app.frame.cells.styles[at] ?? 0)
+  assert.ok(brightness(after.fg) < brightness(before.fg), "text behind the menu is darker")
+  assert.ok(brightness(after.fg) > 0, "text behind the menu is still visible")
 })
