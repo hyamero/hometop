@@ -10,6 +10,7 @@ import type { State } from "../state.ts"
 import { pointerIn, showTip } from "./hover.ts"
 import { mix } from "../core/color.ts"
 import { heatColor } from "./braille.ts"
+import { block, flushPainted } from "./pixels.ts"
 import { AMBER, BLUE, contributionGreens, type Inks, ink, PANEL, RED, toneColors, toolColors } from "./palette.ts"
 
 export function toneInk(frame: Frame, usedPercent: number, background = PANEL): number {
@@ -18,7 +19,7 @@ export function toneInk(frame: Frame, usedPercent: number, background = PANEL): 
 
 
 
-const meterCell = "■"
+const meterCell = "⣿"
 const temperatureStops = [
   { at: 40, color: BLUE },
   { at: 70, color: AMBER },
@@ -210,6 +211,36 @@ export function gridLayout(calendar: Calendar, columns: number): GridLayout {
   const week = columns >= weekCount * squareWeek.width ? squareWeek : narrowWeek
   const shown = Math.min(weekCount, Math.floor(columns / week.width))
   return { leading, weekCount, shown, week, width: shown * week.width - 1 }
+}
+
+const squarePixels = 2
+const squarePitch = 3
+export const pixelGridRows = Math.ceil((7 * squarePitch - 1) / 2)
+
+/** Squares drawn in half-block pixels, so every square has a gap above and below it as well as beside it. */
+export function contributionPixels(frame: Frame, rect: Rect, calendar: Calendar): void {
+  const first = calendar.days[0]
+  const leading = first ? weekdayOf(first.date) : 0
+  const weekCount = Math.ceil((leading + calendar.days.length) / 7)
+  const shown = Math.min(weekCount, Math.floor((rect.columns + 1) / squarePitch))
+  const left = rect.x + rect.columns - (shown * squarePitch - 1)
+  const firstShown = weekCount - shown
+  calendar.days.forEach((entry, index) => {
+    const slot = leading + index
+    const week = Math.floor(slot / 7) - firstShown
+    if (week < 0) return
+    const x = left + week * squarePitch
+    const y = rect.y * 2 + (slot % 7) * squarePitch
+    block(x, y, x + squarePixels, y + squarePixels, contributionGreens[entry.level] ?? contributionGreens[0])
+    const cell = { x, y: Math.floor(y / 2), columns: squarePixels, rows: y % 2 === 0 ? 1 : 2 }
+    if (pointerIn(frame, cell)) {
+      showTip({
+        title: `${weekdayName(dayStart(entry.date))} ${formatDay(entry.date)}`,
+        lines: [{ label: entry.count === 1 ? "contribution" : "contributions", value: String(entry.count), color: contributionGreens[entry.level] }],
+      })
+    }
+  })
+  flushPainted(frame, rect)
 }
 
 export function contributionGrid(frame: Frame, rect: Rect, calendar: Calendar, look: Inks): GridLayout {
