@@ -68,3 +68,21 @@ test("a short chart labels each axis row once", () => {
   assert.doesNotMatch(screen, /175%/)
   assert.match(screen, /100%/)
 })
+
+test("a shorter series lines up with the others at the newest sample", () => {
+  const state = fixtureState()
+  state.tab = 1
+  state.gpuHistory = Array(110).fill(60)
+  const app = open(state, 120, 40)
+  const lines = app.screen()
+  const top = lines.findIndex((line) => line.includes("History"))
+  const right = (lines[top] ?? "").indexOf("╮")
+  hover(app, right - 2, top + 4)
+  assert.match(screenText(app), /● GPU\s+60%/)
+})
+
+test("the legend never covers a chart's title", () => {
+  const state = fixtureState()
+  state.tab = 1
+  assert.match(screenText(open(state, 60, 18)), /History/)
+})

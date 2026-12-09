@@ -93,11 +93,17 @@ export function plotChart(frame: Frame, area: Rect, spec: ChartSpec, look: Inks)
   if (plot.columns < 4 || plot.rows < 1 || points === 0) return
   fillCells(plot, PANEL)
   drawGrid(plot)
-  for (const series of spec.series) curve(plot, resample(series.values, plot.columns), ceiling, series.color)
+  for (const series of spec.series) {
+    const columns = Math.max(1, Math.round((plot.columns * series.values.length) / points))
+    curve(plot, resample(series.values, columns), ceiling, series.color)
+  }
   const pointer = pointerIn(frame, { ...plot, rows: plot.rows + 1 })
   const index = pointer ? indexAt(pointer.x, points, plot) : -1
+  const shown = spec.series
+    .map((series) => ({ series, value: series.values[index - (points - series.values.length)] }))
+    .filter((entry): entry is { series: Series; value: number } => entry.value !== undefined)
   if (pointer) {
-    const markers = spec.series.map((series) => ({ value: series.values[index] ?? 0, color: series.color }))
+    const markers = shown.map((entry) => ({ value: entry.value, color: entry.series.color }))
     drawCrosshair(plot, columnOf(index, points, plot), markers, ceiling)
   }
   flush(frame, plot)
@@ -106,17 +112,17 @@ export function plotChart(frame: Frame, area: Rect, spec: ChartSpec, look: Inks)
     showTip({
       title: spec.pointLabel(index),
       lines: [
-        ...spec.series.map((series) => ({ label: series.name, value: spec.format(series.values[index] ?? 0), color: series.color })),
+        ...shown.map((entry) => ({ label: entry.series.name, value: spec.format(entry.value), color: entry.series.color })),
         ...(spec.extra?.(index) ?? []),
       ],
     })
   }
 }
 
-function drawLegend(frame: Frame, rect: Rect, series: Series[], look: Inks): void {
+function drawLegend(frame: Frame, rect: Rect, title: string, series: Series[], look: Inks): void {
   const width = series.reduce((sum, entry) => sum + widthOf(entry.legend ?? entry.name) + 4, 0) + 1
   let x = rect.x + rect.columns - 2 - width
-  if (x < rect.x + 4) return
+  if (x < rect.x + widthOf(title) + 5) return
   for (const entry of series) {
     x = text(frame, x, rect.y, "  ", look.muted)
     x = text(frame, x, rect.y, "●", colorInk(frame, entry.color))
@@ -127,6 +133,6 @@ function drawLegend(frame: Frame, rect: Rect, series: Series[], look: Inks): voi
 
 export function drawChart(frame: Frame, rect: Rect, title: string, spec: ChartSpec, look: Inks): void {
   const inner = drawPanel(frame, rect, title, look)
-  if (spec.series.length > 1 || spec.series[0]?.name !== title) drawLegend(frame, rect, spec.series, look)
+  if (spec.series.length > 1 || spec.series[0]?.name !== title) drawLegend(frame, rect, title, spec.series, look)
   plotChart(frame, { ...inner, y: inner.y + 1, rows: inner.rows - 1 }, spec, look)
 }
