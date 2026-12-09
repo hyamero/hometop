@@ -4,6 +4,7 @@ import type { State } from "../state.ts"
 import { drawAi } from "./ai.ts"
 import { drawGithub } from "./github.ts"
 import { drawHeader } from "./header.ts"
+import { beginHover, drawTip } from "./hover.ts"
 import { drawOverview } from "./overview.ts"
 import { type Inks, inksFor } from "./palette.ts"
 import { beginPixels } from "./pixels.ts"
@@ -27,8 +28,10 @@ export function drawApp(frame: Frame, state: State): void {
     return
   }
   beginPixels(frame)
+  beginHover()
   const name = displayName(state.owner, state.github.calendar?.login ?? null)
   drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, state.now, name, look)
   const body = { x: 0, y: 1, columns, rows: rows - 1 }
   tabViews[state.tab]?.(frame, body, state, look)
+  drawTip(frame, look)
 }

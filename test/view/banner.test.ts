@@ -36,7 +36,7 @@ test("a tall overview shows the name banner above the cards", () => {
 
 test("the 80×24 overview has no banner", () => {
   const lines = open(fixtureState(), 80, 24).screen()
-  assert.match(lines[2] ?? "", /Claude/)
+  assert.match(lines[1] ?? "", /This Mac/)
 })
 
 test("a narrow header still shows the name beside the clock", () => {

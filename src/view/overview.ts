@@ -6,8 +6,8 @@ import type { ToolId } from "../core/types.ts"
 import { displayName } from "../core/greeting.ts"
 import { type State, visibleTools } from "../state.ts"
 import { bannerRows, drawBanner } from "./banner.ts"
-import { BACKGROUND, BLUE, ink, type Inks, MUTED, TEAL, TEXT } from "./palette.ts"
-import { curve, fillCells, flush } from "./pixels.ts"
+import { drawMachine, machineHeight } from "./machine.ts"
+import { BACKGROUND, BLUE, ink, type Inks, MUTED, TEXT } from "./palette.ts"
 import { cardRows, contributionGrid, gridLayout, drawPanel, toneInk, toolCard, toolLine } from "./widgets.ts"
 
 const wideColumns = 120
@@ -68,23 +68,6 @@ function drawSystemStrip(frame: Frame, rect: Rect, state: State): void {
   }
 }
 
-function drawGraphBand(frame: Frame, rect: Rect, state: State, look: Inks): void {
-  const [cpuRect, netRect] = split(rect, "columns", [-1, -1], 1)
-  if (!cpuRect || !netRect) return
-  const cpuNow = state.system ? `${Math.round(state.system.cpuTotal)}%` : ""
-  const cpuInner = drawPanel(frame, cpuRect, "CPU", look, cpuNow)
-  fillCells(cpuInner, 0x0a0a0a)
-  curve(cpuInner, state.cpuHistory, 100, BLUE)
-  flush(frame, cpuInner)
-  const net = state.system ? `↓${compactBytes(state.system.netIn)}/s ↑${compactBytes(state.system.netOut)}/s` : ""
-  const netInner = drawPanel(frame, netRect, "Network", look, net)
-  const peak = Math.max(1, ...state.netHistory.map((point) => Math.max(point.in, point.out)))
-  fillCells(netInner, 0x0a0a0a)
-  curve(netInner, state.netHistory.map((point) => point.in), peak, BLUE)
-  curve(netInner, state.netHistory.map((point) => point.out), peak, TEAL)
-  flush(frame, netInner)
-}
-
 function statLines(stats: CalendarStats, total: number, beside: boolean): string[] {
   const busiest = stats.busiest ? [`busiest ${formatDay(stats.busiest.date)} (${stats.busiest.count})`] : []
   const longest = `longest streak ${stats.longest} days`
@@ -124,12 +107,29 @@ function drawGithub(frame: Frame, rect: Rect, state: State, look: Inks): void {
   contributionGrid(frame, { ...inner, rows: gridRows }, calendar, look)
 }
 
-const roomyBandRows = 10
+const machineColumns = { least: 56, most: 72 }
 
 function bannerHeight(spare: number): number {
-  if (spare >= bannerRows.large + roomyBandRows) return bannerRows.large
+  if (spare >= bannerRows.large + roomyRows) return bannerRows.large
   if (spare >= bannerRows.small + minBandRows) return bannerRows.small
   return 0
+}
+
+const roomyRows = 10
+
+function drawTop(frame: Frame, rect: Rect, state: State, name: string | null, look: Inks): void {
+  if (rect.rows < 3) {
+    drawSystemStrip(frame, rect, state)
+    return
+  }
+  if (!name || rect.columns < wideColumns) {
+    drawMachine(frame, rect, state, look)
+    return
+  }
+  const machineWidth = Math.max(machineColumns.least, Math.min(machineColumns.most, Math.floor(rect.columns * 0.4)))
+  const [bannerRect, machineRect] = split(rect, "columns", [-1, machineWidth], 1)
+  if (bannerRect) drawBanner(frame, bannerRect, state, name, look)
+  if (machineRect) drawMachine(frame, machineRect, state, look)
 }
 
 export function drawOverview(frame: Frame, rect: Rect, state: State, look: Inks): void {
@@ -139,15 +139,15 @@ export function drawOverview(frame: Frame, rect: Rect, state: State, look: Inks)
   const carded = tools.slice(0, perRow)
   const lined = tools.slice(perRow)
   const cardHeight = carded.length > 0 ? 2 + Math.max(1, ...carded.map((tool) => cardRows(tool, state).length)) : 0
-  const fixed = 1 + cardHeight + lined.length
   const github = githubHeight(state, body.columns - 4)
-  const spare = body.rows - fixed - github
   const name = displayName(state.owner, state.github.calendar?.login ?? null)
-  const banner = name ? bannerHeight(spare) : 0
-  const band = spare - banner >= minBandRows ? spare - banner : 0
-  const [strip, bannerRect, cards, lines, graphs, githubRect] = split(body, "rows", [1, banner, cardHeight, lined.length, band, -1])
-  if (strip) drawSystemStrip(frame, strip, state)
+  let spare = body.rows - cardHeight - lined.length - github
+  const top = machineHeight(state, spare) || 1
+  spare -= top
+  const banner = name && body.columns < wideColumns ? bannerHeight(spare) : 0
+  const [bannerRect, topRect, cards, lines, githubRect] = split(body, "rows", [banner, top, cardHeight, lined.length, -1])
   if (bannerRect && name && banner > 0) drawBanner(frame, bannerRect, state, name, look)
+  if (topRect) drawTop(frame, topRect, state, name, look)
   if (cards && carded.length > 0) {
     const slots = split(cards, "columns", carded.map(() => -1), 1)
     carded.forEach((tool, index) => {
@@ -156,7 +156,6 @@ export function drawOverview(frame: Frame, rect: Rect, state: State, look: Inks)
     })
   }
   if (lines) drawToolLines(frame, lines, lined, state, look)
-  if (graphs && band > 0) drawGraphBand(frame, graphs, state, look)
   if (githubRect && githubRect.rows >= 3) drawGithub(frame, githubRect, state, look)
 }
 
