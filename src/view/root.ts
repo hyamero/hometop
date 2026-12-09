@@ -35,7 +35,7 @@ function drawBoxes(frame: Frame, area: Rect, state: State, look: Inks): { droppe
   const { placed, dropped, filler: wallpaper } = layoutBoxes(area, spec.rows, spec.drop, hiddenBoxes(state), sizer, filler)
   const ids = boxIds(state.tab)
   for (const { id, rect } of placed) views[id]?.draw(rect, ids.indexOf(id) + 1)
-  const animating = wallpaper ? drawWallpaper(frame, wallpaper, state, look, state.menu !== null) : false
+  const animating = wallpaper ? drawWallpaper(frame, wallpaper, state, look, state.menu ? "frozen" : "live") : false
   if (placed.length === 0) {
     const line = center(area, Math.min(area.columns, allHidden.length), 1)
     text(frame, line.x, line.y, allHidden, look.hintText)
@@ -50,7 +50,7 @@ export function drawApp(frame: Frame, state: State): void {
 function drawFrame(frame: Frame, state: State): boolean {
   const look = inksFor(frame)
   const still = restoreStill(frame)
-  if (still) return drawWallpaper(frame, still, state, look, false)
+  if (still) return drawWallpaper(frame, still, state, look, "still")
   paint(frame, frame.rect, look.screen)
   const { columns, rows } = frame.rect
   beginHover()

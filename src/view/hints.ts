@@ -9,6 +9,7 @@ const keyHints = [
   { key: "m", label: "menu" },
   { key: "?", label: "help" },
   { key: "tab", label: "next" },
+  { key: "w", label: "wallpaper" },
   { key: "q", label: "quit" },
 ]
 const gap = 2

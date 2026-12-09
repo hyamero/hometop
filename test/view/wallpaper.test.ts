@@ -135,3 +135,20 @@ test("shift+w steps through the scenes and n through the moods", () => {
   assert.equal(state.config.wallpaper.mood, "day")
   assert.match(app.screen().find((line) => line.includes("┤koi pond├")) ?? "", /day/)
 })
+
+test("the pond box shows its shortcuts as buttons, and they click", () => {
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  const lines = app.screen()
+  const top = rowOf(lines, /┤koi pond├/)
+  for (const button of ["┤W scene├", "┤n mood├", "┤w hide├"]) assert.ok((lines[top] ?? "").includes(button), `${button} on the pond border`)
+  app.click((lines[top] ?? "").indexOf("w hide") + 1, top)
+  assert.equal(state.config.wallpaper.scene, "none")
+})
+
+test("the hint bar names the wallpaper key, so a hidden pond can come back", () => {
+  const state = fixtureState()
+  state.config.wallpaper.scene = "none"
+  const lines = open(state, 200, 60).screen()
+  assert.match(lines.at(-1) ?? "", /w wallpaper/)
+})
