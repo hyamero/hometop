@@ -3,65 +3,47 @@ import type { Pressure, SystemSample } from "../collectors/system.ts"
 import { compactBytes, uptimeText } from "../core/format.ts"
 import type { State } from "../state.ts"
 import { drawBraille } from "./braille.ts"
-import { AMBER, BLUE, colorInk, GREEN, type Inks, MUTED, PURPLE, RED, TEAL } from "./palette.ts"
+import { AMBER, BLUE, colorInk, type Inks, PURPLE, RED, TEAL } from "./palette.ts"
 import { dotMeter, tempColor } from "./widgets.ts"
 
-type Note = { text: string; color: number; degrees?: number | null | undefined }
 type Row = {
   label: string
   share: number | null
   value: string
-  note: Note | null
+  valueColor: number | null
   inline: string
   history: readonly number[]
   ceiling: number
   color: number
+  /** Shown where the history would be, for a row that has none. */
+  aside: string
+  degrees: number | null
 }
 
-const pressureColors: Record<Pressure, number> = { normal: GREEN, warn: AMBER, critical: RED }
+const pressureColors: Record<Pressure, number | null> = { normal: null, warn: AMBER, critical: RED }
 const percent = (value: number) => `${Math.round(value)}%`
 export const degrees = (value: number) => `${Math.round(value)}°C`
-const degreesText = (note: Note) => (note.degrees == null ? "" : `  ${degrees(note.degrees)}`)
 const peak = (values: readonly number[]) => Math.max(0, ...values)
 const percentCeiling = 100
+const blankRow = { valueColor: null, inline: "", history: [], ceiling: percentCeiling, color: BLUE, aside: "", degrees: null }
 
 function cpuRow(state: State, sample: SystemSample): Row {
-  return {
-    label: "CPU",
-    share: sample.cpuTotal / 100,
-    value: percent(sample.cpuTotal),
-    note: { text: `${sample.cpuCores.length} cores`, color: MUTED, degrees: state.temps?.cpu?.mean },
-    inline: "",
-    history: state.cpuHistory,
-    ceiling: 100,
-    color: BLUE,
-  }
+  return { ...blankRow, label: "CPU", share: sample.cpuTotal / 100, value: percent(sample.cpuTotal), history: state.cpuHistory, degrees: state.temps?.cpu?.mean ?? null }
 }
 
 function gpuRow(state: State, gpu: number): Row {
-  return {
-    label: "GPU",
-    share: gpu / 100,
-    value: percent(gpu),
-    note: null,
-    inline: "",
-    history: state.gpuHistory,
-    ceiling: 100,
-    color: PURPLE,
-  }
+  return { ...blankRow, label: "GPU", share: gpu / 100, value: percent(gpu), history: state.gpuHistory, color: PURPLE }
 }
 
 function memoryRow(state: State, sample: SystemSample): Row {
-  const memory = sample.memory
-  const pressure = sample.pressure
+  const { memory, pressure } = sample
   return {
+    ...blankRow,
     label: "MEM",
     share: memory.total > 0 ? memory.used / memory.total : 0,
     value: `${(memory.used / 1024 ** 3).toFixed(1)}/${Math.round(memory.total / 1024 ** 3)}G`,
-    note: pressure ? { text: `● ${pressure}`, color: pressureColors[pressure] } : null,
-    inline: "",
+    valueColor: pressure ? pressureColors[pressure] : null,
     history: state.memHistory,
-    ceiling: 100,
     color: TEAL,
   }
 }
@@ -69,30 +51,20 @@ function memoryRow(state: State, sample: SystemSample): Row {
 function networkRow(state: State, sample: SystemSample): Row {
   const incoming = state.netHistory.map((point) => point.in)
   return {
+    ...blankRow,
     label: "NET",
     share: null,
     value: "",
-    note: null,
     inline: `↓ ${compactBytes(sample.netIn)}/s   ↑ ${compactBytes(sample.netOut)}/s`,
     history: incoming,
     ceiling: Math.max(1, peak(incoming)),
-    color: BLUE,
   }
 }
 
 function diskRow(state: State, sample: SystemSample): Row {
   const disk = sample.disk
   const used = disk.size > 0 ? (disk.used / disk.size) * 100 : 0
-  return {
-    label: "DISK",
-    share: used / 100,
-    value: percent(used),
-    note: { text: `${compactBytes(disk.size - disk.used)} free`, color: MUTED, degrees: state.temps?.ssd },
-    inline: "",
-    history: [],
-    ceiling: 100,
-    color: BLUE,
-  }
+  return { ...blankRow, label: "DISK", share: used / 100, value: percent(used), aside: `${compactBytes(disk.size - disk.used)} free`, degrees: state.temps?.ssd ?? null }
 }
 
 function allRows(state: State, sample: SystemSample): Row[] {
@@ -116,40 +88,45 @@ export function machineRowCount(state: State): number {
 
 const labelWidth = 5
 const valueWidth = 9
-const noteWidths = { least: 11, most: 17 }
+const degreesWidth = 5
+const gap = 2
 
-function noteWidthFor(rows: Row[]): number {
-  const widest = Math.max(0, ...rows.map((row) => (row.note ? widthOf(row.note.text + degreesText(row.note)) + 1 : 0)))
-  return Math.min(noteWidths.most, Math.max(noteWidths.least, widest))
+function historyWidth(columns: number): number {
+  if (columns >= 70) return Math.min(24, Math.floor(columns * 0.25))
+  return columns >= 48 ? 10 : 0
 }
 
-function sparkWidth(columns: number): number {
-  if (columns >= 70) return Math.min(32, Math.floor(columns * 0.3))
-  return columns >= 48 ? 12 : 0
+type Columns = { meter: number; history: number; degrees: number }
+
+function columnsFor(rows: Row[], columns: number): Columns {
+  const history = historyWidth(columns)
+  const degrees = rows.some((row) => row.degrees !== null) ? degreesWidth : 0
+  const meter = Math.max(4, columns - labelWidth - 1 - valueWidth - (history > 0 ? gap + history : 0) - (degrees > 0 ? gap + degrees : 0))
+  return { meter, history, degrees }
 }
 
-function drawRow(frame: Frame, line: Rect, row: Row, noteWidth: number, look: Inks): void {
-  const spark = sparkWidth(line.columns)
-  const sparkGap = spark > 0 ? 2 : 0
-  const barWidth = Math.max(4, line.columns - labelWidth - valueWidth - noteWidth - spark - sparkGap - 1)
-  const end = line.x + line.columns
+function drawHistory(frame: Frame, rect: Rect, row: Row, look: Inks): void {
+  if (row.history.length === 0) {
+    text(frame, rect.x, rect.y, truncate(row.aside, rect.columns), look.faint)
+    return
+  }
+  text(frame, rect.x, rect.y, "⣀".repeat(rect.columns), look.track)
+  const color = row.ceiling === percentCeiling ? undefined : row.color
+  drawBraille(frame, rect, row.history, { ceiling: row.ceiling, ...(color === undefined ? {} : { color }) })
+}
+
+function drawRow(frame: Frame, line: Rect, row: Row, layout: Columns, look: Inks): void {
   text(frame, line.x, line.y, row.label, look.muted)
-  const barX = line.x + labelWidth
-  if (row.share !== null) {
-    dotMeter(frame, { x: barX, y: line.y, columns: barWidth, rows: 1 }, row.share, look)
-  } else {
-    text(frame, barX, line.y, truncate(row.inline, barWidth + valueWidth), look.plain)
-  }
-  const valueEnd = barX + barWidth + 1 + valueWidth
-  text(frame, valueEnd - widthOf(row.value), line.y, row.value, look.plain)
-  if (row.note) {
-    const noteEnd = text(frame, valueEnd + 2, line.y, truncate(row.note.text, noteWidth - 1), colorInk(frame, row.note.color))
-    const room = valueEnd + 1 + noteWidth - noteEnd
-    if (row.note.degrees != null && widthOf(degreesText(row.note)) <= room) text(frame, noteEnd, line.y, degreesText(row.note), colorInk(frame, tempColor(row.note.degrees)))
-  }
-  if (spark > 0 && row.history.length > 0) {
-    const color = row.ceiling === percentCeiling ? undefined : row.color
-    drawBraille(frame, { x: end - spark, y: line.y, columns: spark, rows: line.rows }, row.history, { ceiling: row.ceiling, ...(color === undefined ? {} : { color }) })
+  const meterX = line.x + labelWidth
+  if (row.share !== null) dotMeter(frame, { x: meterX, y: line.y, columns: layout.meter, rows: 1 }, row.share, look)
+  else text(frame, meterX, line.y, truncate(row.inline, layout.meter + 1 + valueWidth), look.plain)
+  const valueEnd = meterX + layout.meter + 1 + valueWidth
+  text(frame, valueEnd - widthOf(row.value), line.y, row.value, row.valueColor === null ? look.plain : colorInk(frame, row.valueColor))
+  const historyX = valueEnd + gap
+  if (layout.history > 0) drawHistory(frame, { x: historyX, y: line.y, columns: layout.history, rows: 1 }, row, look)
+  if (layout.degrees > 0 && row.degrees !== null) {
+    const reading = degrees(row.degrees)
+    text(frame, line.x + line.columns - widthOf(reading), line.y, reading, colorInk(frame, tempColor(row.degrees)))
   }
 }
 
@@ -169,8 +146,8 @@ export function drawMachineRows(frame: Frame, rect: Rect, state: State, look: In
   }
   const rows = rowsThatFit(allRows(state, sample), rect.rows)
   const height = Math.max(1, Math.min(maxRowHeight, Math.floor(rect.rows / Math.max(1, rows.length))))
-  const noteWidth = noteWidthFor(rows)
+  const layout = columnsFor(rows, rect.columns)
   rows.forEach((row, index) => {
-    drawRow(frame, { ...rect, y: rect.y + index * height, rows: height }, row, noteWidth, look)
+    drawRow(frame, { ...rect, y: rect.y + index * height, rows: 1 }, row, layout, look)
   })
 }
