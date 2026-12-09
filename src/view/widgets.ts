@@ -8,13 +8,42 @@ import type { LimitWindow, Limits, ToolId } from "../core/types.ts"
 import { providerFor } from "../providers/index.ts"
 import type { State } from "../state.ts"
 import { pointerIn, showTip } from "./hover.ts"
-import { contributionGreens, type Inks, ink, PANEL, toneColors, toolColors } from "./palette.ts"
+import { mix } from "../core/color.ts"
+import { heatColor } from "./braille.ts"
+import { AMBER, BLUE, contributionGreens, type Inks, ink, PANEL, RED, toneColors, toolColors } from "./palette.ts"
 
 export function toneInk(frame: Frame, usedPercent: number, background = PANEL): number {
   return ink(frame, toneColors[meterTone(usedPercent)], background)
 }
 
 
+
+const meterCell = "■"
+const temperatureStops = [
+  { at: 40, color: BLUE },
+  { at: 70, color: AMBER },
+  { at: 90, color: RED },
+]
+
+/** btop's dotted meter: each filled cell takes its colour from where it sits, so a full meter runs green to red. */
+export function dotMeter(frame: Frame, rect: Rect, share: number, look: Inks): void {
+  const filled = Math.round(Math.max(0, Math.min(1, share)) * rect.columns)
+  for (let cell = 0; cell < rect.columns; cell++) {
+    const style = cell < filled ? ink(frame, heatColor(rect.columns > 1 ? cell / (rect.columns - 1) : 0), PANEL) : look.track
+    text(frame, rect.x + cell, rect.y, meterCell, style)
+  }
+}
+
+export function tempColor(celsius: number): number {
+  const first = temperatureStops[0]
+  if (!first || celsius <= first.at) return first?.color ?? BLUE
+  for (let index = 1; index < temperatureStops.length; index++) {
+    const from = temperatureStops[index - 1]
+    const to = temperatureStops[index]
+    if (from && to && celsius <= to.at) return mix(from.color, to.color, (celsius - from.at) / (to.at - from.at))
+  }
+  return temperatureStops[temperatureStops.length - 1]?.color ?? RED
+}
 
 export function thinBar(frame: Frame, rect: Rect, share: number, fill: number, track: number): void {
   const halves = Math.round(Math.max(0, Math.min(1, share)) * rect.columns * 2)

@@ -9,7 +9,7 @@ test("the mac box shows the cpu and ssd temperatures", () => {
   const state = fixtureState()
   state.temps = reading
   const lines = open(state, 100, 40).screen()
-  const rowOf = (label: string) => lines.find((line) => new RegExp(`${label} +[━─╸]`).test(line)) ?? ""
+  const rowOf = (label: string) => lines.find((line) => new RegExp(`${label} +■`).test(line)) ?? ""
   assert.match(rowOf("CPU"), /10 cores  46°C/)
   assert.match(rowOf("DISK"), /194G free  43°C/)
 })
