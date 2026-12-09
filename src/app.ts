@@ -179,19 +179,19 @@ async function scanWallpapers() {
 }
 void scanWallpapers()
 
-let wallpaperAt = 0
-const wallpaperTimer = setInterval(() => {
-  if (!wallpaperShown()) return
-  const now = Date.now()
-  if (!wallpaperRippling() && now - wallpaperAt < 1000 / wallpaperFps) return
-  wallpaperAt = now
-  state.now = now
-  requestWallpaperFrame()
-  app.redraw()
-}, 1000 / rippleFps)
+let wallpaperTimer: NodeJS.Timeout | undefined
+function tickWallpaper() {
+  if (wallpaperShown()) {
+    state.now = Date.now()
+    requestWallpaperFrame()
+    app.redraw()
+  }
+  wallpaperTimer = setTimeout(tickWallpaper, 1000 / (wallpaperRippling() ? rippleFps : wallpaperFps))
+}
+tickWallpaper()
 
 async function quit() {
-  clearInterval(wallpaperTimer)
+  clearTimeout(wallpaperTimer)
   for (const poller of pollers) poller.stop()
   temps?.stop()
   clearTimeout(clockTimer)
