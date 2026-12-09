@@ -1,6 +1,6 @@
 import { type Rect, split } from "tui"
 
-export type BoxSize = { minRows: number; minColumns: number; rows: number | "grow"; weight?: number }
+export type BoxSize = { minRows: number; minColumns: number; rows: number | "grow"; maxRows?: number; weight?: number }
 export type Placed = { id: string; rect: Rect }
 type Sizer = (id: string, columns: number) => BoxSize
 
@@ -11,14 +11,16 @@ function rowWidths(area: Rect, row: string[], sizer: Sizer): { id: string; x: nu
   return split({ ...area, rows: 1 }, "columns", weights, gap).map((rect, index) => ({ id: row[index] ?? "", x: rect.x, columns: rect.columns }))
 }
 
-type RowPlan = { boxes: { id: string; x: number; columns: number; size: BoxSize }[]; minRows: number; rows: number | "grow" }
+type RowPlan = { boxes: { id: string; x: number; columns: number; size: BoxSize }[]; minRows: number; maxRows: number; startRows: number; rows: number | "grow" }
 
 function planRow(area: Rect, row: string[], sizer: Sizer): RowPlan {
   const boxes = rowWidths(area, row, sizer).map((box) => ({ ...box, size: sizer(box.id, box.columns) }))
   const minRows = Math.max(...boxes.map((box) => box.size.minRows))
   const grows = boxes.some((box) => box.size.rows === "grow")
   const fixed = Math.max(minRows, ...boxes.map((box) => (typeof box.size.rows === "number" ? box.size.rows : 0)))
-  return { boxes, minRows, rows: grows ? "grow" : fixed }
+  const startRows = fixed
+  const tallest = Math.max(...boxes.map((box) => (box.size.rows === "grow" ? (box.size.maxRows ?? Number.POSITIVE_INFINITY) : box.size.rows)))
+  return { boxes, minRows, maxRows: Math.max(startRows, tallest), startRows, rows: grows ? "grow" : fixed }
 }
 
 function tooNarrow(area: Rect, row: string[], sizer: Sizer): boolean {
@@ -27,22 +29,30 @@ function tooNarrow(area: Rect, row: string[], sizer: Sizer): boolean {
 }
 
 function heightsFor(plans: RowPlan[], available: number): number[] {
-  const heights = plans.map((plan) => (plan.rows === "grow" ? plan.minRows : plan.rows))
+  const heights = plans.map((plan) => plan.startRows)
   let spare = available - heights.reduce((sum, rows) => sum + rows, 0)
   for (let index = plans.length - 1; index >= 0 && spare < 0; index--) {
     const plan = plans[index]
-    if (!plan || plan.rows === "grow") continue
+    if (!plan) continue
     const give = Math.min(-spare, (heights[index] ?? 0) - plan.minRows)
     heights[index] = (heights[index] ?? 0) - give
     spare += give
   }
   if (spare <= 0) return heights
   const growing = plans.flatMap((plan, index) => (plan.rows === "grow" ? [index] : []))
-  const receivers = growing.length > 0 ? growing : [plans.length - 1]
-  receivers.forEach((index, order) => {
-    const share = Math.floor(spare / receivers.length) + (order === receivers.length - 1 ? spare % receivers.length : 0)
-    heights[index] = (heights[index] ?? 0) + share
-  })
+  let open = growing.filter((index) => (heights[index] ?? 0) < (plans[index]?.maxRows ?? 0))
+  while (spare > 0 && open.length > 0) {
+    const share = Math.max(1, Math.floor(spare / open.length))
+    for (const index of open) {
+      const room = (plans[index]?.maxRows ?? 0) - (heights[index] ?? 0)
+      const give = Math.min(share, room, spare)
+      heights[index] = (heights[index] ?? 0) + give
+      spare -= give
+    }
+    open = open.filter((index) => (heights[index] ?? 0) < (plans[index]?.maxRows ?? 0))
+  }
+  const receiver = growing.at(-1) ?? plans.length - 1
+  heights[receiver] = (heights[receiver] ?? 0) + spare
   return heights
 }
 
@@ -77,3 +87,5 @@ export function layoutBoxes(
   })
   return { placed, dropped }
 }
+
+export type BoxView = { size: (columns: number) => BoxSize; draw: (rect: Rect, number: number) => void }

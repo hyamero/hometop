@@ -5,7 +5,6 @@ import type { ToolId } from "../core/types.ts"
 export const BACKGROUND = 0x000000
 export const PANEL = 0x0a0a0a
 export const RAISED = 0x1f1f1f
-export const GRID = 0x1a1a1a
 export const WHITE = 0xffffff
 export const TEXT = 0xededed
 export const MUTED = 0xa1a1a1

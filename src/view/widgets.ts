@@ -1,4 +1,4 @@
-import { drawBox, type Frame, paint, type Rect, text, truncate, widthOf } from "tui"
+import { type Frame, type Rect, text, truncate } from "tui"
 import type { Calendar } from "../collectors/github.ts"
 import { type Summary, summarize } from "../core/cost.ts"
 import { compactTokens, meterTone, money } from "../core/format.ts"
@@ -7,29 +7,13 @@ import type { LimitWindow, Limits, ToolId } from "../core/types.ts"
 import { providerFor } from "../providers/index.ts"
 import type { State } from "../state.ts"
 import { pointerIn, showTip } from "./hover.ts"
-import { contributionGreens, type Inks, ink, PANEL, toneColors } from "./palette.ts"
+import { contributionGreens, type Inks, ink, PANEL, toneColors, toolColors } from "./palette.ts"
 
 export function toneInk(frame: Frame, usedPercent: number, background = PANEL): number {
   return ink(frame, toneColors[meterTone(usedPercent)], background)
 }
 
-const padColumns = (rect: Rect, padding: number): Rect => ({
-  x: rect.x + padding,
-  y: rect.y,
-  columns: Math.max(0, rect.columns - padding * 2),
-  rows: rect.rows,
-})
 
-export function drawPanel(frame: Frame, rect: Rect, title: string, look: Inks, right = ""): Rect {
-  paint(frame, rect, look.plain)
-  const inner = drawBox(frame.cells, rect, { border: "rounded", style: look.border, title, titleStyle: look.bold })
-  if (right) {
-    const label = ` ${right} `
-    const x = rect.x + rect.columns - 2 - widthOf(label)
-    if (x > rect.x + widthOf(title) + 5) text(frame, x, rect.y, label, look.muted)
-  }
-  return padColumns(inner, 1)
-}
 
 export function thinBar(frame: Frame, rect: Rect, share: number, fill: number, track: number): void {
   const halves = Math.round(Math.max(0, Math.min(1, share)) * rect.columns * 2)
@@ -133,11 +117,19 @@ export function usageText(summary: Summary): string {
   return `${compactTokens(summary.tokens).padStart(6)} tok  ${money(summary.cost, summary.unpriced)}`
 }
 
-export function toolCard(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks): void {
-  const inner = drawPanel(frame, rect, cardTitle(tool, limitsFor(tool, state)), look)
+export function toolHeading(frame: Frame, x: number, y: number, tool: ToolId, state: State, look: Inks, clip: Rect): void {
+  const resolved = limitsFor(tool, state)
+  const name = providerFor(tool).name
+  const next = text(frame, x, y, name, ink(frame, toolColors[tool], PANEL, true), clip)
+  const extra = cardTitle(tool, resolved).slice(name.length)
+  if (extra) text(frame, next, y, extra, look.muted, clip)
+}
+
+export function toolSection(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks): void {
+  toolHeading(frame, rect.x, rect.y, tool, state, look, rect)
   cardRows(tool, state).forEach((row, index) => {
-    if (index >= inner.rows) return
-    const line = { ...inner, y: inner.y + index, rows: 1 }
+    if (index + 1 >= rect.rows) return
+    const line = { ...rect, y: rect.y + 1 + index, rows: 1 }
     if (row.kind === "window") meterRow(frame, line, row.window, state.now, look)
     if (row.kind === "usage") {
       text(frame, line.x, line.y, row.label, look.muted)
@@ -153,7 +145,7 @@ function tightestWindow(limits: Limits | null): LimitWindow | null {
 }
 
 export function toolLine(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks): void {
-  let x = text(frame, rect.x, rect.y, providerFor(tool).name.padEnd(10), look.bold, rect)
+  let x = text(frame, rect.x, rect.y, providerFor(tool).name.padEnd(10), ink(frame, toolColors[tool], PANEL, true), rect)
   const tightest = tightestWindow(limitsFor(tool, state).limits)
   if (tightest) {
     x = text(frame, x, rect.y, `${tightest.label} `, look.muted, rect)

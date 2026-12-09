@@ -1,23 +1,40 @@
 import { center, type Frame, paint, type Rect, text } from "tui"
 import { displayName } from "../core/greeting.ts"
-import type { State, Tab } from "../state.ts"
-import { drawAi } from "./ai.ts"
+import { hiddenBoxes, type State, type Tab, tabSpec } from "../state.ts"
+import { boxIds } from "../tabs.ts"
+import { aiBoxes } from "./ai.ts"
+import { type BoxView, layoutBoxes } from "./boxes.ts"
 import { beginClicks } from "./clicks.ts"
 import { drawHeader } from "./header.ts"
 import { drawHintBar } from "./hints.ts"
 import { beginHover, drawTip } from "./hover.ts"
-import { drawOverview } from "./overview.ts"
+import { overviewBoxes } from "./overview.ts"
 import { type Inks, inksFor } from "./palette.ts"
 import { beginPixels } from "./pixels.ts"
-import { drawSystem } from "./system.ts"
+import { systemBoxes } from "./system.ts"
 
 export const minColumns = 60
 export const minRows = 16
 const tooSmall = `hometop needs at least ${minColumns}×${minRows}`
 
-type TabView = (frame: Frame, rect: Rect, state: State, look: Inks) => void
+type TabBoxes = (frame: Frame, state: State, look: Inks) => Record<string, BoxView>
 
-export const tabViews: TabView[] = [drawOverview, drawSystem, drawAi]
+const tabBoxes: TabBoxes[] = [overviewBoxes, systemBoxes, aiBoxes]
+const emptyBox = { minRows: 0, minColumns: 0, rows: 0 }
+const allHidden = "every box is hidden · press its number to show it"
+
+function drawBoxes(frame: Frame, area: Rect, state: State, look: Inks): string[] {
+  const views = tabBoxes[state.tab]?.(frame, state, look) ?? {}
+  const spec = tabSpec(state)
+  const { placed, dropped } = layoutBoxes(area, spec.rows, spec.drop, hiddenBoxes(state), (id, columns) => views[id]?.size(columns) ?? emptyBox)
+  const ids = boxIds(state.tab)
+  for (const { id, rect } of placed) views[id]?.draw(rect, ids.indexOf(id) + 1)
+  if (placed.length === 0) {
+    const line = center(area, Math.min(area.columns, allHidden.length), 1)
+    text(frame, line.x, line.y, allHidden, look.hintText)
+  }
+  return dropped
+}
 
 export function drawApp(frame: Frame, state: State): void {
   const look = inksFor(frame)
@@ -36,8 +53,7 @@ export function drawApp(frame: Frame, state: State): void {
     state.tab = tab as Tab
   }
   drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, state.now, name, look, select)
-  const body = { x: 0, y: 1, columns, rows: rows - 2 }
-  tabViews[state.tab]?.(frame, body, state, look)
-  drawHintBar(frame, { x: 0, y: rows - 1, columns, rows: 1 }, state, [], look)
+  const dropped = drawBoxes(frame, { x: 1, y: 1, columns: columns - 2, rows: rows - 2 }, state, look)
+  drawHintBar(frame, { x: 0, y: rows - 1, columns, rows: 1 }, state, dropped, look)
   drawTip(frame, look)
 }

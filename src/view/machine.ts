@@ -4,7 +4,7 @@ import { compactBytes, uptimeText } from "../core/format.ts"
 import type { State } from "../state.ts"
 import { drawBraille } from "./braille.ts"
 import { AMBER, BLUE, colorInk, GREEN, type Inks, MUTED, PURPLE, RED, TEAL } from "./palette.ts"
-import { drawPanel, thinBar, toneInk } from "./widgets.ts"
+import { thinBar, toneInk } from "./widgets.ts"
 
 type Note = { text: string; color: number }
 type Row = {
@@ -111,12 +111,11 @@ function rowsThatFit(rows: Row[], count: number): Row[] {
   return rows.filter((row) => kept.has(row.label))
 }
 
-export const machinePanelRows = { least: 3, most: 5 }
+export const machineRowsShown = { least: 3, most: 5 }
+export const maxRowHeight = 2
 
-export function machineHeight(state: State, available: number): number {
-  if (!state.system) return 0
-  const rows = Math.min(allRows(state, state.system).length, available - 2)
-  return rows >= machinePanelRows.least ? rows + 2 : 0
+export function machineRowCount(state: State): number {
+  return state.system ? allRows(state, state.system).length : 1
 }
 
 const labelWidth = 5
@@ -146,22 +145,27 @@ function drawRow(frame: Frame, line: Rect, row: Row, look: Inks): void {
   if (row.note) text(frame, valueEnd + 2, line.y, truncate(row.note.text, noteWidth - 1), colorInk(frame, row.note.color))
   if (spark > 0 && row.history.length > 0) {
     const color = row.ceiling === percentCeiling ? undefined : row.color
-    drawBraille(frame, { x: end - spark, y: line.y, columns: spark, rows: 1 }, row.history, { ceiling: row.ceiling, ...(color === undefined ? {} : { color }) })
+    drawBraille(frame, { x: end - spark, y: line.y, columns: spark, rows: line.rows }, row.history, { ceiling: row.ceiling, ...(color === undefined ? {} : { color }) })
   }
 }
 
-function titleRight(sample: SystemSample): string {
+export function machineTitle(sample: SystemSample | null): string | undefined {
+  if (!sample) return undefined
   const parts: string[] = []
-  if (sample.battery) parts.push(`${sample.battery.charging ? "charging" : "battery"} ${sample.battery.percent}%`)
+  if (sample.battery) parts.push(`BAT${sample.battery.charging ? "▴" : "▾"} ${sample.battery.percent}%`)
   parts.push(`up ${uptimeText(sample.uptime)}`)
   return parts.join(" · ")
 }
 
-export function drawMachine(frame: Frame, rect: Rect, state: State, look: Inks): void {
+export function drawMachineRows(frame: Frame, rect: Rect, state: State, look: Inks): void {
   const sample = state.system
-  if (!sample) return
-  const inner = drawPanel(frame, rect, "This Mac", look, titleRight(sample))
-  rowsThatFit(allRows(state, sample), inner.rows).forEach((row, index) => {
-    drawRow(frame, { ...inner, y: inner.y + index, rows: 1 }, row, look)
+  if (!sample) {
+    text(frame, rect.x, rect.y, "collecting system stats…", look.faint, rect)
+    return
+  }
+  const rows = rowsThatFit(allRows(state, sample), rect.rows)
+  const height = Math.max(1, Math.min(maxRowHeight, Math.floor(rect.rows / Math.max(1, rows.length))))
+  rows.forEach((row, index) => {
+    drawRow(frame, { ...rect, y: rect.y + index * height, rows: height }, row, look)
   })
 }

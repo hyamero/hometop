@@ -36,12 +36,6 @@ export function mix(from: number, to: number, share: number): number {
   return channel(16) | channel(8) | channel(0)
 }
 
-function dot(x: number, y: number, color: number, alpha: number) {
-  if (x < 0 || y < 0 || x >= across || y >= down || alpha <= 0) return
-  const at = y * across + x
-  pixels[at] = alpha >= 1 ? color : SMOOTH | mix((pixels[at] ?? 0) & WHITE, color, alpha)
-}
-
 export function block(left: number, top: number, right: number, bottom: number, color: number): void {
   for (let y = Math.max(0, top); y < Math.min(down, bottom); y++) {
     for (let x = Math.max(0, left); x < Math.min(across, right); x++) pixels[y * across + x] = color
@@ -50,36 +44,6 @@ export function block(left: number, top: number, right: number, bottom: number, 
 
 export function fillCells(rect: Rect, color: number): void {
   block(rect.x, rect.y * PIXELS_PER_ROW, rect.x + rect.columns, (rect.y + rect.rows) * PIXELS_PER_ROW, color)
-}
-
-const lastThatFit = (newestLast: readonly number[], columns: number) => newestLast.slice(-columns)
-
-export function curve(rect: Rect, newestLast: readonly number[], ceiling: number, color: number, fill = 0.35): void {
-  const top = rect.y * PIXELS_PER_ROW
-  const height = rect.rows * PIXELS_PER_ROW
-  const bottom = top + height
-  const bright = mix(color, WHITE, 0.35)
-  const visible = lastThatFit(newestLast, rect.columns)
-  const rightAlignedX = rect.x + rect.columns - visible.length
-  for (let index = 0; index < visible.length; index++) {
-    const x = rightAlignedX + index
-    const share = ceiling > 0 ? Math.max(0, Math.min(1, (visible[index] ?? 0) / ceiling)) : 0
-    const line = Math.max(top, Math.min(bottom - 0.25, bottom - share * height))
-    const above = (pixels[Math.floor(line) * across + x] ?? 0) & WHITE
-    for (let y = Math.floor(line); y < bottom; y++) {
-      const under = y + 0.5 - line
-      if (under <= 0) continue
-      const depth = under / Math.max(1, bottom - line)
-      dot(x, y, color, Math.min(0.96, fill * (1 - depth) ** 1.7 + 0.7 * Math.exp(-under / 1.3)))
-    }
-    if (edgeCount < edgeX.length) {
-      edgeX[edgeCount] = x
-      edgeY[edgeCount] = line
-      edgeColor[edgeCount] = bright
-      edgeAbove[edgeCount] = above
-      edgeCount++
-    }
-  }
 }
 
 function flushHalfBlocks(frame: Frame, rect: Rect): void {

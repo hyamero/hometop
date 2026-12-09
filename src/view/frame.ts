@@ -1,7 +1,9 @@
 import { drawBox, type Frame, paint, type Rect, text, widthOf } from "tui"
+import { openMenu, type State } from "../state.ts"
 import { onClick } from "./clicks.ts"
 import type { Inks } from "./palette.ts"
 
+/** A one-character hotkey colours its first match in the label; a longer one colours every character it lists. */
 export type Button = { label: string; hotkey?: string; onPress?: () => void }
 export type BoxTitle = { number?: number; name: string; buttons?: Button[]; right?: string }
 
@@ -13,21 +15,25 @@ export function superscript(value: number): string {
 
 const segmentWidth = (content: string) => widthOf(content) + 2
 
+function isHotkey(button: Button, char: string, index: number): boolean {
+  const { hotkey, label } = button
+  if (!hotkey) return false
+  return hotkey.length === 1 ? index === label.indexOf(hotkey) : hotkey.includes(char)
+}
+
 function drawButton(frame: Frame, x: number, y: number, button: Button, look: Inks): number {
-  const at = button.hotkey ? button.label.indexOf(button.hotkey) : -1
   let cursor = text(frame, x, y, "┤", look.border)
   const start = cursor
-  if (at < 0) cursor = text(frame, cursor, y, button.label, look.muted)
-  else {
-    cursor = text(frame, cursor, y, button.label.slice(0, at), look.muted)
-    cursor = text(frame, cursor, y, button.label.charAt(at), look.hotkey)
-    cursor = text(frame, cursor, y, button.label.slice(at + 1), look.muted)
-  }
+  ;[...button.label].forEach((char, index) => {
+    cursor = text(frame, cursor, y, char, isHotkey(button, char, index) ? look.hotkey : look.muted)
+  })
   if (button.onPress) onClick({ x: start, y, columns: cursor - start, rows: 1 }, button.onPress)
   return text(frame, cursor, y, "├", look.border)
 }
 
-export function drawBoxFrame(frame: Frame, rect: Rect, title: BoxTitle, look: Inks): Rect {
+export type BoxInner = Rect & { titleEnd: number }
+
+export function drawBoxFrame(frame: Frame, rect: Rect, title: BoxTitle, look: Inks): BoxInner {
   paint(frame, rect, look.plain)
   const inner = drawBox(frame.cells, rect, { border: "rounded", style: look.border })
   const y = rect.y
@@ -52,5 +58,9 @@ export function drawBoxFrame(frame: Frame, rect: Rect, title: BoxTitle, look: In
     text(frame, rightX + 1, y, title.right, look.muted)
     text(frame, rightX + 1 + widthOf(title.right), y, "├", look.border)
   }
-  return { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows }
+  return { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows, titleEnd: x }
+}
+
+export function menuButton(state: State): Button {
+  return { label: "menu", hotkey: "m", onPress: () => openMenu(state) }
 }

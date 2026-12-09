@@ -5,7 +5,7 @@ import { colorInk, type Inks, WHITE } from "./palette.ts"
 import { mix } from "./pixels.ts"
 
 const GRID_DOTS = 0x333333
-import { drawPanel } from "./widgets.ts"
+import { type BoxTitle, drawBoxFrame } from "./frame.ts"
 
 export type Series = { name: string; color: number; values: readonly number[]; legend?: string }
 export type ChartSpec = {
@@ -134,10 +134,10 @@ export function plotChart(frame: Frame, area: Rect, spec: ChartSpec, look: Inks)
   }
 }
 
-function drawLegend(frame: Frame, rect: Rect, title: string, series: Series[], look: Inks): void {
+export function drawLegend(frame: Frame, rect: Rect, titleEnd: number, series: Series[], look: Inks): void {
   const width = series.reduce((sum, entry) => sum + widthOf(entry.legend ?? entry.name) + 4, 0) + 1
   let x = rect.x + rect.columns - 2 - width
-  if (x < rect.x + widthOf(title) + 5) return
+  if (x < titleEnd + 1) return
   for (const entry of series) {
     x = text(frame, x, rect.y, "  ", look.muted)
     x = text(frame, x, rect.y, "●", colorInk(frame, entry.color))
@@ -146,8 +146,8 @@ function drawLegend(frame: Frame, rect: Rect, title: string, series: Series[], l
   text(frame, x, rect.y, " ", look.muted)
 }
 
-export function drawChart(frame: Frame, rect: Rect, title: string, spec: ChartSpec, look: Inks): void {
-  const inner = drawPanel(frame, rect, title, look)
-  if (spec.series.length > 1 || spec.series[0]?.name !== title) drawLegend(frame, rect, title, spec.series, look)
+export function drawChart(frame: Frame, rect: Rect, title: BoxTitle, spec: ChartSpec, look: Inks): void {
+  const inner = drawBoxFrame(frame, rect, title, look)
+  drawLegend(frame, rect, inner.titleEnd, spec.series, look)
   plotChart(frame, { ...inner, y: inner.y + 1, rows: inner.rows - 1 }, spec, look)
 }

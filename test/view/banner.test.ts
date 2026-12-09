@@ -36,7 +36,8 @@ test("a tall overview shows the name banner above the cards", () => {
 
 test("the 80×24 overview has no banner", () => {
   const lines = open(fixtureState(), 80, 24).screen()
-  assert.match(lines[1] ?? "", /This Mac/)
+  assert.match(lines[1] ?? "", /¹mac/)
+  assert.doesNotMatch(lines.slice(2, 8).join("\n"), /▀/)
 })
 
 test("a narrow header still shows the name beside the clock", () => {
@@ -64,9 +65,9 @@ function bannerCells(columns: number, rows: number, top: number, bottom: number)
   return { app, colors }
 }
 
-test("the wide banner is a borderless 8-bit title with a drop shadow and a highlight", () => {
-  const { app, colors } = bannerCells(200, 50, 1, 8)
-  assert.notEqual(app.screen()[1]?.[1], "╭")
+test("the wide banner is an 8-bit title in the mac box with a drop shadow and a highlight", () => {
+  const { app, colors } = bannerCells(200, 50, 2, 12)
+  assert.match(app.screen()[1] ?? "", /¹mac/)
   assert.ok([...colors].some((color) => near(color, bannerColors.shadow)), "shadow")
   assert.ok([...colors].some((color) => near(color, bannerColors.highlight)), "highlight")
 })
@@ -74,7 +75,7 @@ test("the wide banner is a borderless 8-bit title with a drop shadow and a highl
 test("the banner stacks today's stats when they do not fit on one line", () => {
   const state = fixtureState()
   state.owner = { override: "hyamero", account: "" }
-  const lines = open(state, 160, 50).screen().slice(1, 8).join("\n")
+  const lines = open(state, 160, 50).screen().slice(1, 14).join("\n")
   assert.match(lines, /2-day streak/)
   assert.match(lines, /2\.0M tokens today/)
 })

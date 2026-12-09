@@ -5,7 +5,7 @@ import { summarize } from "../core/cost.ts"
 import { localDay } from "../core/time.ts"
 import { calendarStats } from "../collectors/github.ts"
 import { type State, visibleTools } from "../state.ts"
-import { BACKGROUND, FAINT, ink, type Inks, WHITE } from "./palette.ts"
+import { BACKGROUND, FAINT, ink, WHITE } from "./palette.ts"
 import { block, fillCells, flush, mix } from "./pixels.ts"
 
 const font: Record<string, string> = {
@@ -104,21 +104,23 @@ function drawLetters(bitmap: string[], left: number, top: number, scale: number)
   })
 }
 
-function sparkle(x: number, y: number, bright: boolean): void {
-  const color = bright ? bannerColors.sparkle : mix(bannerColors.sparkle, BACKGROUND, 0.6)
+function sparkle(x: number, y: number, bright: boolean, background: number): void {
+  const color = bright ? bannerColors.sparkle : mix(bannerColors.sparkle, background, 0.6)
   block(x, y, x + 1, y + 1, color)
   if (!bright) return
-  block(x - 1, y, x, y + 1, mix(color, BACKGROUND, 0.4))
-  block(x + 1, y, x + 2, y + 1, mix(color, BACKGROUND, 0.4))
-  block(x, y - 1, x + 1, y, mix(color, BACKGROUND, 0.4))
-  block(x, y + 1, x + 1, y + 2, mix(color, BACKGROUND, 0.4))
+  block(x - 1, y, x, y + 1, mix(color, background, 0.4))
+  block(x + 1, y, x + 2, y + 1, mix(color, background, 0.4))
+  block(x, y - 1, x + 1, y, mix(color, background, 0.4))
+  block(x, y + 1, x + 1, y + 2, mix(color, background, 0.4))
 }
+
+const textRoom = 22
 
 function pickScale(name: string, rect: Rect): { scale: number; shown: string } | null {
   for (const scale of [2, 1]) {
     if (pixelHeight(scale) + 1 > rect.rows * 2) continue
     const bitmap = bannerBitmap(name)
-    if (pixelWidth(bitmap, scale) <= rect.columns) return { scale, shown: name }
+    if (pixelWidth(bitmap, scale) + sparkleGap + textRoom <= rect.columns) return { scale, shown: name }
   }
   if (pixelHeight(1) > rect.rows * 2) return null
   return { scale: 1, shown: fittingName(name, rect.columns - 1, 1) }
@@ -145,28 +147,28 @@ function todayParts(state: State): string[] {
 const sparkleGap = 6
 const twinkleMs = 60_000
 
-export function drawBanner(frame: Frame, rect: Rect, state: State, name: string, _look: Inks): void {
+export function drawBanner(frame: Frame, rect: Rect, state: State, name: string, background = BACKGROUND): void {
   const area = { ...rect, x: rect.x + 1, columns: rect.columns - 1 }
   const picked = pickScale(name, area)
   if (!picked) return
   const { scale, shown } = picked
   const bitmap = bannerBitmap(shown)
   const top = area.y * 2 + Math.max(0, Math.floor((area.rows * 2 - pixelHeight(scale)) / 2))
-  fillCells(area, BACKGROUND)
+  fillCells(area, background)
   drawLetters(bitmap, area.x, top, scale)
   const right = area.x + pixelWidth(bitmap, scale)
   const phase = Math.floor(state.now / twinkleMs) % 2
-  sparkle(right + 2, top + 1, phase === 0)
-  sparkle(right + 4, top + pixelHeight(scale) - 2, phase === 1)
+  sparkle(right + 2, top + 1, phase === 0, background)
+  sparkle(right + 4, top + pixelHeight(scale) - 2, phase === 1, background)
   flush(frame, area)
   const textX = right + sparkleGap
   const room = area.x + area.columns - textX
   const today = todayParts(state)
   const joined = today.join(" · ")
-  const faint = ink(frame, FAINT, BACKGROUND)
+  const faint = ink(frame, FAINT, background)
   const todayLines = widthOf(joined) <= room || area.rows < 3 ? [joined] : today
   const lines = [
-    { text: `${greeting(state.now)},`, style: ink(frame, WHITE, BACKGROUND, true) },
+    { text: `${greeting(state.now)},`, style: ink(frame, WHITE, background, true) },
     ...todayLines.map((line) => ({ text: line, style: faint })),
   ].filter((line) => line.text !== "")
   const firstY = area.y + Math.max(0, Math.floor((area.rows - lines.length) / 2))

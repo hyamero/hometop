@@ -75,3 +75,16 @@ test("a box too narrow for its row steps aside", () => {
   assert.deepEqual(result.dropped, ["tokens"])
   assert.equal(rectOf(result, "ai")?.columns, 45)
 })
+
+test("a growing box stops at its max rows and the rest goes to the last growing row", () => {
+  const sizes: Record<string, BoxSize> = {
+    mac: { minRows: 5, minColumns: 30, rows: "grow", maxRows: 9 },
+    ai: { minRows: 4, minColumns: 30, rows: 6, weight: 3 },
+    tokens: { minRows: 6, minColumns: 20, rows: "grow", maxRows: 14, weight: 2 },
+    github: { minRows: 9, minColumns: 30, rows: 9 },
+  }
+  const result = layoutBoxes({ ...area, rows: 40 }, overview.rows, overview.drop, new Set(), (id) => sizes[id] as BoxSize)
+  assert.equal(rectOf(result, "mac")?.rows, 9)
+  assert.equal(rectOf(result, "tokens")?.rows, 22)
+  assert.equal(rectOf(result, "github")?.rows, 9)
+})
