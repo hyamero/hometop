@@ -5,9 +5,8 @@ import { summarize } from "../core/cost.ts"
 import { localDay } from "../core/time.ts"
 import { calendarStats } from "../collectors/github.ts"
 import { type State, visibleTools } from "../state.ts"
-import { contributionGreens, type Inks, PANEL, TEAL } from "./palette.ts"
+import { BACKGROUND, FAINT, ink, type Inks, WHITE } from "./palette.ts"
 import { block, fillCells, flush, mix } from "./pixels.ts"
-import { drawPanel } from "./widgets.ts"
 
 const font: Record<string, string> = {
   a: ".##./#..#/####/#..#/#..#",
@@ -65,27 +64,71 @@ export function bannerBitmap(name: string): string[] {
 
 const bitmapWidth = (bitmap: string[]) => bitmap[0]?.length ?? 0
 
+export const bannerColors = {
+  top: 0xc8ffd4,
+  middle: 0x39d353,
+  bottom: 0x0ac7b4,
+  highlight: 0xffffff,
+  shadow: 0x0b3d2e,
+  sparkle: 0xfff1a8,
+}
+
+export const bannerRows = { small: 4, large: 7 }
+
+const shadowOffset = (scale: number) => scale
+const pixelHeight = (scale: number) => glyphHeight * scale + shadowOffset(scale)
+const pixelWidth = (bitmap: string[], scale: number) => bitmapWidth(bitmap) * scale + shadowOffset(scale)
+
+function gradient(share: number): number {
+  return share < 0.5
+    ? mix(bannerColors.top, bannerColors.middle, share * 2)
+    : mix(bannerColors.middle, bannerColors.bottom, (share - 0.5) * 2)
+}
+
+const lit = (bitmap: string[], x: number, y: number) => bitmap[y]?.[x] === "#"
+
+function drawLetters(bitmap: string[], left: number, top: number, scale: number): void {
+  const height = glyphHeight * scale
+  const offset = shadowOffset(scale)
+  const each = (paint: (px: number, py: number, x: number, y: number) => void) =>
+    bitmap.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) if (lit(bitmap, x, y)) paint(left + x * scale, top + y * scale, x, y)
+    })
+  each((px, py) => block(px + offset, py + offset, px + offset + scale, py + offset + scale, bannerColors.shadow))
+  each((px, py, x, y) => {
+    for (let row = 0; row < scale; row++) {
+      const topEdge = row === 0 && !lit(bitmap, x, y - 1)
+      const color = topEdge ? bannerColors.highlight : gradient((py - top + row) / Math.max(1, height - 1))
+      block(px, py + row, px + scale, py + row + 1, color)
+    }
+  })
+}
+
+function sparkle(x: number, y: number, bright: boolean): void {
+  const color = bright ? bannerColors.sparkle : mix(bannerColors.sparkle, BACKGROUND, 0.6)
+  block(x, y, x + 1, y + 1, color)
+  if (!bright) return
+  block(x - 1, y, x, y + 1, mix(color, BACKGROUND, 0.4))
+  block(x + 1, y, x + 2, y + 1, mix(color, BACKGROUND, 0.4))
+  block(x, y - 1, x + 1, y, mix(color, BACKGROUND, 0.4))
+  block(x, y + 1, x + 1, y + 2, mix(color, BACKGROUND, 0.4))
+}
+
+function pickScale(name: string, rect: Rect): { scale: number; shown: string } | null {
+  for (const scale of [2, 1]) {
+    if (pixelHeight(scale) + 1 > rect.rows * 2) continue
+    const bitmap = bannerBitmap(name)
+    if (pixelWidth(bitmap, scale) <= rect.columns) return { scale, shown: name }
+  }
+  if (pixelHeight(1) > rect.rows * 2) return null
+  return { scale: 1, shown: fittingName(name, rect.columns - 1, 1) }
+}
+
 function fittingName(name: string, columns: number, scale: number): string {
   let shown = name
   while (shown.length > 1 && bitmapWidth(bannerBitmap(shown)) * scale > columns) shown = shown.slice(0, -1)
   return shown
 }
-
-function drawBitmap(bitmap: string[], left: number, top: number, scale: number) {
-  const width = bitmapWidth(bitmap)
-  const from = contributionGreens[3]
-  bitmap.forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) {
-      if (row[x] !== "#") continue
-      const color = mix(from, TEAL, width > 1 ? x / (width - 1) : 0)
-      const px = left + x * scale
-      const py = top + y * scale
-      block(px, py, px + scale, py + scale, color)
-    }
-  })
-}
-
-export const bannerRows = { small: 5, large: 7 }
 
 function todayLine(state: State): string {
   const today = localDay(state.now)
@@ -99,20 +142,30 @@ function todayLine(state: State): string {
   return parts.join(" · ")
 }
 
-export function drawBanner(frame: Frame, rect: Rect, state: State, name: string, look: Inks): void {
-  const inner = drawPanel(frame, rect, "", look)
-  const scale = inner.rows >= glyphHeight ? 2 : 1
-  const shown = fittingName(name, inner.columns, scale)
+const sparkleGap = 7
+const twinkleMs = 60_000
+
+export function drawBanner(frame: Frame, rect: Rect, state: State, name: string, _look: Inks): void {
+  const area = { ...rect, x: rect.x + 1, columns: rect.columns - 1 }
+  const picked = pickScale(name, area)
+  if (!picked) return
+  const { scale, shown } = picked
   const bitmap = bannerBitmap(shown)
-  const nameColumns = bitmapWidth(bitmap) * scale
-  const pixelTop = inner.y * 2 + Math.max(0, Math.floor((inner.rows * 2 - glyphHeight * scale) / 2))
-  fillCells(inner, PANEL)
-  drawBitmap(bitmap, inner.x, pixelTop, scale)
-  flush(frame, inner)
-  const textX = inner.x + nameColumns + 4
-  const lines = [`${greeting(state.now)},`, todayLine(state)].filter((line) => line !== "")
-  const firstY = inner.y + Math.max(0, Math.floor((inner.rows - lines.length) / 2))
+  const top = area.y * 2 + Math.max(0, Math.floor((area.rows * 2 - pixelHeight(scale)) / 2))
+  fillCells(area, BACKGROUND)
+  drawLetters(bitmap, area.x, top, scale)
+  const right = area.x + pixelWidth(bitmap, scale)
+  const phase = Math.floor(state.now / twinkleMs) % 2
+  sparkle(right + 2, top + 1, phase === 0)
+  sparkle(right + 4, top + pixelHeight(scale) - 2, phase === 1)
+  flush(frame, area)
+  const textX = right + sparkleGap
+  const lines = [
+    { text: `${greeting(state.now)},`, style: ink(frame, WHITE, BACKGROUND, true) },
+    { text: todayLine(state), style: ink(frame, FAINT, BACKGROUND) },
+  ].filter((line) => line.text !== "")
+  const firstY = area.y + Math.max(0, Math.floor((area.rows - lines.length) / 2))
   lines.forEach((line, index) => {
-    if (textX + widthOf(line) <= inner.x + inner.columns) text(frame, textX, firstY + index, line, index === 0 ? look.bold : look.faint)
+    if (textX + widthOf(line.text) <= area.x + area.columns) text(frame, textX, firstY + index, line.text, line.style)
   })
 }
