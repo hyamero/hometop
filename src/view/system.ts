@@ -8,7 +8,7 @@ import { drawChart, drawLegend, plotChart } from "./chart.ts"
 import { degrees } from "./machine.ts"
 import { drawBoxFrame, menuButton } from "./frame.ts"
 import { AMBER, BLUE, colorInk, type Inks, PURPLE, TEAL } from "./palette.ts"
-import { thinBar, toneInk } from "./widgets.ts"
+import { dotMeter, thinBar, toneInk } from "./widgets.ts"
 
 const share = (used: number, size: number) => (size > 0 ? (used / size) * 100 : 0)
 const gib = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)}G`
@@ -19,7 +19,7 @@ function percentMeter(frame: Frame, rect: Rect, label: string, used: number, loo
   const meterWidth = Math.max(0, rect.columns - label.length - suffixText.length - 2)
   text(frame, rect.x, rect.y, label, look.muted)
   const tone = toneInk(frame, used)
-  thinBar(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, used / 100, tone, look.track)
+  dotMeter(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, used / 100, look)
   text(frame, meterX + meterWidth + 1, rect.y, suffixText, tone, rect)
 }
 
