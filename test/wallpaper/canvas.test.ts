@@ -48,3 +48,15 @@ test("snow falls only when the mood brings weather", async () => {
   assert.ok(flakes.length > 5)
   assert.ok(flakes.every((pixel) => channels(pixel)[2] > 0x40), "flakes are pale")
 })
+
+test("rain rings land only on water", async () => {
+  const { rain } = await import("../../src/wallpaper/canvas.ts")
+  const paint = (wet: ((x: number, y: number) => boolean) | null) => {
+    const canvas = createCanvas(80, 40)
+    canvas.fill(0x203040)
+    rain(canvas, 2.5, { daylight: 1, rain: 1, warmth: 0 }, wet)
+    return Array.from(canvas.pixels)
+  }
+  assert.deepEqual(paint(() => false), paint(null), "no rings on dry land")
+  assert.notDeepEqual(paint(() => true), paint(null), "rings on water")
+})

@@ -79,8 +79,8 @@ export function grade(canvas: Canvas, mood: Mood): void {
 
 const rippleSeconds = 1.2
 
-/** Streaks over everything, and on water, rings where the drops land. Runs after `grade`. */
-export function rain(canvas: Canvas, seconds: number, mood: Mood, water: boolean): void {
+/** Streaks over everything, and rings where drops land on water. Runs after `grade`. */
+export function rain(canvas: Canvas, seconds: number, mood: Mood, wet: ((x: number, y: number) => boolean) | null): void {
   if (mood.rain <= 0.01) return
   const { width, height } = canvas
   const streak = mix(0x5f6f80, 0xc8d8e4, mood.daylight)
@@ -96,7 +96,7 @@ export function rain(canvas: Canvas, seconds: number, mood: Mood, water: boolean
       canvas.set(px, py, mix(canvas.get(px, py), streak, (0.5 - trail * 0.15) * mood.rain))
     }
   }
-  if (!water) return
+  if (!wet) return
   const rings = Math.max(1, Math.round(((width * height) / 400) * mood.rain))
   for (let index = 0; index < rings; index++) {
     const clock = seconds + hash(index + 3) * rippleSeconds
@@ -110,7 +110,7 @@ export function rain(canvas: Canvas, seconds: number, mood: Mood, water: boolean
       const angle = (step / steps) * Math.PI * 2
       const px = cx + Math.cos(angle) * radius
       const py = cy + Math.sin(angle) * radius * 0.8
-      canvas.set(px, py, mix(canvas.get(px, py), streak, (1 - age) * 0.55 * mood.rain))
+      if (wet(Math.floor(px), Math.floor(py))) canvas.set(px, py, mix(canvas.get(px, py), streak, (1 - age) * 0.55 * mood.rain))
     }
   }
 }

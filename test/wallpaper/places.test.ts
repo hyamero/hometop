@@ -65,3 +65,16 @@ test("the lanterns light up the night and not the day", () => {
     assert.equal(Array.from(canvas.pixels).some((pixel, at) => pixel !== before[at]), lit)
   }
 })
+
+test("the mountain stream keeps its banks in the smallest pond", async () => {
+  const { stream } = await import("../../src/wallpaper/places/stream.ts")
+  for (const height of [6, 8, 12, 46]) {
+    const layout = stream.plan(196, height)
+    for (let x = 0; x < 196; x++) {
+      for (let y = 0; y < height; y++) {
+        const depth = layout.depthAt(x, y)
+        assert.ok(Number.isFinite(depth) && depth <= 1, `${height} px tall: depth ${depth} at ${x},${y}`)
+      }
+    }
+  }
+})

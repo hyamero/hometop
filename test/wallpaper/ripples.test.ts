@@ -84,3 +84,14 @@ test("a pond whose shore changes takes the new shore", () => {
   ripples.drop(45, 20, 3)
   assert.equal(ripples.moving, true)
 })
+
+test("a click lands on the pixel under it, right up against the shore", () => {
+  const bankOnTheLeft = createRipples(60, 40)
+  bankOnTheLeft.shore((x) => x >= 30)
+  bankOnTheLeft.drop(29.5, 21, 4)
+  assert.equal(bankOnTheLeft.moving, false, "the last bank pixel")
+  const bankOnTheRight = createRipples(60, 40)
+  bankOnTheRight.shore(leftHalfWet)
+  bankOnTheRight.drop(29.5, 21, 4)
+  assert.equal(bankOnTheRight.moving, true, "the last water pixel")
+})

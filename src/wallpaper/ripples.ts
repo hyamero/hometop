@@ -66,7 +66,7 @@ export function createRipples(width: number, height: number): Ripples {
       })
     },
     drop: (x, y, strength) => {
-      if (dry?.[Math.round(y) * width + Math.round(x)]) return
+      if (dry?.[Math.floor(y) * width + Math.floor(x)]) return
       const reach = Math.ceil(dropRadius * 3)
       for (let row = Math.max(1, Math.floor(y - reach)); row <= Math.min(height - 2, Math.ceil(y + reach)); row++) {
         for (let column = Math.max(1, Math.floor(x - reach)); column <= Math.min(width - 2, Math.ceil(x + reach)); column++) {
