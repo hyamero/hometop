@@ -3,10 +3,14 @@ import { mainItems, optionRows } from "../menu.ts"
 import type { State } from "../state.ts"
 import { drawLogo, logoSize } from "./banner.ts"
 import { onClick } from "./clicks.ts"
+import { dimScreen } from "./dim.ts"
 import { drawBoxFrame } from "./frame.ts"
 import { type Inks, PANEL } from "./palette.ts"
 
 const logoWord = "hometop"
+const backdropDim = 0.6
+
+export const menuTop = (screenRows: number, boxRows: number) => Math.max(1, Math.floor((screenRows - boxRows) / 3))
 
 const helpRows: [string, string][] = [
   ["tab  shift+tab", "Switch tab"],
@@ -33,7 +37,8 @@ function swallowClicks(frame: Frame): void {
 }
 
 function overlay(frame: Frame, columns: number, rows: number, name: string, footer: string, look: Inks): Rect {
-  const box = center(frame.rect, Math.min(columns, frame.rect.columns - 2), Math.min(rows, frame.rect.rows - 2))
+  const centred = center(frame.rect, Math.min(columns, frame.rect.columns - 2), Math.min(rows, frame.rect.rows - 2))
+  const box = { ...centred, y: menuTop(frame.rect.rows, centred.rows) }
   const inner = drawBoxFrame(frame, box, { name, border: look.menuBorder }, look)
   const footerY = box.y + box.rows - 1
   const footerText = ` ${footer} `
@@ -106,6 +111,7 @@ function drawHelp(frame: Frame, look: Inks): void {
 export function drawMenu(frame: Frame, state: State, look: Inks): void {
   if (!state.menu) return
   swallowClicks(frame)
+  dimScreen(frame, backdropDim)
   if (state.menu.page === "main") drawMain(frame, state, look)
   if (state.menu.page === "options") drawOptions(frame, state, look)
   if (state.menu.page === "help") drawHelp(frame, look)
