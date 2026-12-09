@@ -45,10 +45,32 @@ test("hovering the token chart shows that day's tokens per tool", () => {
   assert.match(screen, /total\s+2\.0M · \$/)
 })
 
-test("charts draw their series in braille dots", () => {
+test("charts draw their series as filled pixel areas, not braille", () => {
   const lines = open(fixtureState(), 160, 50).screen()
   const top = lines.findIndex((line) => line.includes("tokens · per day"))
-  assert.match(lines.slice(top, top + 20).join("\n"), /[\u2801-\u28ff]/)
+  const chart = lines.slice(top, top + 11).join("\n")
+  assert.match(chart, /[▀▁▂▃▄▅▆▇█]/)
+  assert.doesNotMatch(chart, /[\u2801-\u28ff]/)
+})
+
+test("a half-full area fills the lower half and keeps the grid above it", async () => {
+  const { createTestApp } = await import("tui")
+  const { plotChart } = await import("../../src/view/chart.ts")
+  const { inksFor } = await import("../../src/view/palette.ts")
+  const { beginPixels } = await import("../../src/view/pixels.ts")
+  const app = createTestApp({
+    columns: 30,
+    rows: 9,
+    view: (frame) => {
+      beginPixels(frame)
+      const spec = { series: [{ name: "a", color: 0x52a8ff, values: Array(20).fill(50) }], ceiling: 100, format: (v: number) => `${v}`, pointLabel: () => "", axis: [] }
+      plotChart(frame, frame.rect, spec, inksFor(frame))
+    },
+  })
+  const plotRows = app.screen().slice(0, 8).map((line) => line.slice(5))
+  for (const row of plotRows.slice(4)) assert.match(row, /^[▀▁▂▃▄▅▆▇█]+$/, `filled: ${row}`)
+  for (const row of plotRows.slice(0, 3)) assert.doesNotMatch(row, /[▀▁▂▃▄▅▆▇█]/, `empty: ${row}`)
+  assert.match(plotRows[0] ?? "", /·/)
 })
 
 test("the system tab network chart labels its axis in bytes per second", () => {
@@ -83,7 +105,7 @@ test("a shorter series lines up with the others at the newest sample", () => {
   const lines = app.screen()
   const top = lines.findIndex((line) => line.includes("¹cpu"))
   const plotRow = lines[top + 4] ?? ""
-  const newest = plotRow.search(/[\u2801-\u28ff](?=[^\u2801-\u28ff]*$)/)
+  const newest = plotRow.search(/[▀▁▂▃▄▅▆▇█](?=[^▀▁▂▃▄▅▆▇█]*$)/)
   hover(app, newest, top + 4)
   assert.match(screenText(app), /● GPU\s+60%/)
 })
