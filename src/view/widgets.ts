@@ -1,13 +1,12 @@
 import { drawBox, type Frame, paint, type Rect, text, truncate, widthOf } from "tui"
 import type { Calendar } from "../collectors/github.ts"
 import { type Summary, summarize } from "../core/cost.ts"
-import { compactTokens, meterTone, money, uptimeText } from "../core/format.ts"
+import { compactTokens, meterTone, money } from "../core/format.ts"
 import { dayOffset, formatDay, formatReset, localDay, weekdayName } from "../core/time.ts"
 import type { LimitWindow, Limits, ToolId } from "../core/types.ts"
 import { providerFor } from "../providers/index.ts"
 import type { State } from "../state.ts"
-import { clockText } from "./header.ts"
-import { pointerIn, showTip, type Tip } from "./hover.ts"
+import { pointerIn, showTip } from "./hover.ts"
 import { contributionGreens, type Inks, ink, PANEL, toneColors } from "./palette.ts"
 
 export function toneInk(frame: Frame, usedPercent: number, background = PANEL): number {
@@ -49,25 +48,7 @@ function percentText(window: LimitWindow, now: number): string {
   return (hasReset(window, now) ? "—" : `${Math.round(window.usedPercent)}%`).padStart(percentWidth)
 }
 
-function limitTip(owner: string, window: LimitWindow, now: number): Tip {
-  const title = `${owner} · ${window.label}`
-  if (hasReset(window, now)) return { title, lines: [{ label: "window", value: "reset, waiting for a new reading" }] }
-  const lines = [{ label: "used", value: `${Math.round(window.usedPercent)}%` }]
-  if (window.resetsAt !== null) {
-    lines.push({ label: "resets", value: clockText(window.resetsAt) }, { label: "in", value: uptimeText((window.resetsAt - now) / 1000) })
-  }
-  return { title, lines }
-}
-
-export function meterRow(
-  frame: Frame,
-  rect: Rect,
-  owner: string,
-  window: LimitWindow,
-  now: number,
-  look: Inks,
-  labelWidth = 6,
-): void {
+export function meterRow(frame: Frame, rect: Rect, window: LimitWindow, now: number, look: Inks, labelWidth = 6): void {
   const label = window.label
   const end = rect.x + rect.columns
   text(frame, rect.x, rect.y, truncate(label, labelWidth - 1), look.muted)
@@ -79,7 +60,6 @@ export function meterRow(
   text(frame, meterX + meterWidth + 1, rect.y, percentText(window, now), tone)
   const resetText = formatReset(now, window.resetsAt)
   if (resetText) text(frame, end - resetWidth, rect.y, `↻ ${resetText}`, look.faint)
-  if (pointerIn(frame, rect)) showTip(limitTip(owner, window, now))
 }
 
 type ResolvedLimits = { limits: Limits | null; fromLogs: boolean; stale: boolean; error: string | null }
@@ -149,39 +129,19 @@ export function cardRows(tool: ToolId, state: State): CardRow[] {
   return rows
 }
 
-function usageTip(title: string, summary: Summary): Tip {
-  const tokens = [
-    { label: "input", value: summary.input },
-    { label: "output", value: summary.output },
-    { label: "cache write", value: summary.cacheWrite },
-    { label: "cache read", value: summary.cacheRead },
-    { label: "reasoning", value: summary.reasoning },
-  ].filter((line) => line.value > 0)
-  return {
-    title,
-    lines: [
-      ...tokens.map((line) => ({ label: line.label, value: compactTokens(line.value) })),
-      { label: "total", value: compactTokens(summary.tokens) },
-      { label: "cost", value: money(summary.cost, summary.unpriced) },
-    ],
-  }
-}
-
 export function usageText(summary: Summary): string {
   return `${compactTokens(summary.tokens).padStart(6)} tok  ${money(summary.cost, summary.unpriced)}`
 }
 
 export function toolCard(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks): void {
   const inner = drawPanel(frame, rect, cardTitle(tool, limitsFor(tool, state)), look)
-  const name = providerFor(tool).name
   cardRows(tool, state).forEach((row, index) => {
     if (index >= inner.rows) return
     const line = { ...inner, y: inner.y + index, rows: 1 }
-    if (row.kind === "window") meterRow(frame, line, name, row.window, state.now, look)
+    if (row.kind === "window") meterRow(frame, line, row.window, state.now, look)
     if (row.kind === "usage") {
       text(frame, line.x, line.y, row.label, look.muted)
       text(frame, line.x + 6, line.y, truncate(usageText(row.summary), Math.max(0, line.columns - 6)), look.plain)
-      if (pointerIn(frame, line)) showTip(usageTip(`${name} · ${row.label}`, row.summary))
     }
     if (row.kind === "note") text(frame, line.x, line.y, truncate(row.text, line.columns), look.faint)
   })

@@ -10,20 +10,18 @@ function hoverText(app: ReturnType<typeof open>, label: string, offset = 2) {
   return screenText(app)
 }
 
-test("hovering a limit meter shows when the window resets", () => {
-  const screen = hoverText(open(fixtureState()), "5h ", 8)
-  assert.match(screen, /Claude · 5h/)
-  assert.match(screen, /used\s+5%/)
-  assert.match(screen, /resets\s+Wed 9 Dec 20:55/)
-  assert.match(screen, /in\s+2h 13m/)
-})
-
-test("hovering today's usage splits the tokens and the cost", () => {
-  const screen = hoverText(open(fixtureState()), "today ")
-  assert.match(screen, /Claude · today/)
-  assert.match(screen, /input\s+28(\.0)?K/)
-  assert.match(screen, /cache read\s+1\.4M/)
-  assert.match(screen, /cost\s+\$1\.96/)
+test("meters, token rows and processes show no hover tip", () => {
+  for (const [tab, label] of [
+    [0, "5h "],
+    [0, "today "],
+    [1, "  409 "],
+  ] as const) {
+    const state = fixtureState()
+    state.tab = tab
+    const app = open(state, 80, 24)
+    const before = screenText(app)
+    assert.equal(hoverText(app, label), before, label)
+  }
 })
 
 test("hovering a contribution square shows its day and count", () => {
@@ -36,15 +34,4 @@ test("hovering a contribution square shows its day and count", () => {
   const column = (lines[row] ?? "").search(/[■█](?=[^■█]*│\s*$)/)
   hover(app, column, row)
   assert.match(screenText(app), /Wed 9 Dec 2026[\s\S]*contributions?\s+\d+/)
-})
-
-test("hovering a process row shows its full name", () => {
-  const state = fixtureState()
-  state.tab = 1
-  const first = state.processes[0]
-  assert.ok(first)
-  first.name = "WindowServer with a name far too long for any column here"
-  const screen = hoverText(open(state, 80, 24), "  409 ", 3)
-  assert.match(screen, /WindowServer with a name far too long/)
-  assert.match(screen, /pid\s+409/)
 })

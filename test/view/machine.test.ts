@@ -34,20 +34,12 @@ test("the 80×24 overview keeps cpu, memory and network in the panel", () => {
   for (const label of ["CPU", "MEM", "NET"]) assert.notEqual(rowOf(lines, label), "", label)
 })
 
-test("hovering the memory row breaks memory down", () => {
+test("machine rows show no hover tip and draw their history in braille dots", () => {
   const app = open(fixtureState(), 120, 40)
+  const before = screenText(app)
   const at = app.find("MEM")
   assert.ok(at)
   hover(app, at.x + 10, at.y)
-  const screen = screenText(app)
-  assert.match(screen, /compressed\s+4\.7G/)
-  assert.match(screen, /pressure\s+normal/)
-})
-
-test("hovering the cpu row shows the busiest core", () => {
-  const app = open(fixtureState(), 120, 40)
-  const at = app.find("CPU")
-  assert.ok(at)
-  hover(app, at.x + 10, at.y)
-  assert.match(screenText(app), /busiest core\s+41%/)
+  assert.equal(screenText(app), before)
+  assert.match(rowOf(app.screen(), "CPU"), /[\u2801-\u28ff]/)
 })

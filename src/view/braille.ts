@@ -36,6 +36,12 @@ export function heatColor(share: number): number {
 
 export type BrailleOptions = { ceiling: number; color?: number | ((share: number) => number) }
 
+function cellShare(values: readonly number[], cell: number, row: number, ceiling: number, rows: number): number {
+  const highest = Math.max(dotHeight(values[cell * 2] ?? 0, ceiling, rows), dotHeight(values[cell * 2 + 1] ?? 0, ceiling, rows))
+  const cellTop = (rows - row) * dotsPerRow
+  return Math.min(highest, cellTop) / (rows * dotsPerRow)
+}
+
 export function drawBraille(frame: Frame, rect: Rect, values: readonly number[], options: BrailleOptions): void {
   if (rect.columns <= 0 || rect.rows <= 0) return
   const shown = values.slice(-rect.columns * 2)
@@ -43,12 +49,12 @@ export function drawBraille(frame: Frame, rect: Rect, values: readonly number[],
   const lines = brailleColumns(padded, options.ceiling, rect.rows)
   const paint = options.color ?? heatColor
   lines.forEach((line, row) => {
-    const share = 1 - row / Math.max(1, rect.rows)
-    const color = typeof paint === "number" ? paint : paint(share)
     const x = rect.x + rect.columns - line.length
-    for (let index = 0; index < line.length; index++) {
-      const glyph = line[index] ?? " "
-      if (glyph !== " ") text(frame, x + index, rect.y + row, glyph, colorInk(frame, color))
+    for (let cell = 0; cell < line.length; cell++) {
+      const glyph = line[cell] ?? " "
+      if (glyph === " ") continue
+      const color = typeof paint === "number" ? paint : paint(cellShare(padded, cell, row, options.ceiling, rect.rows))
+      text(frame, x + cell, rect.y + row, glyph, colorInk(frame, color))
     }
   })
 }

@@ -45,6 +45,12 @@ test("hovering the token chart shows that day's tokens per tool", () => {
   assert.match(screen, /total\s+2\.0M · \$/)
 })
 
+test("charts draw their series in braille dots", () => {
+  const lines = open(fixtureState(), 160, 50).screen()
+  const top = lines.findIndex((line) => line.includes("AI tokens · per day"))
+  assert.match(lines.slice(top, top + 20).join("\n"), /[\u2801-\u28ff]/)
+})
+
 test("the system tab network chart labels its axis in bytes per second", () => {
   const state = fixtureState()
   state.tab = 1
