@@ -57,7 +57,7 @@ function centered(frame: Frame, rect: Rect, y: number, value: string, style: num
 function drawMain(frame: Frame, state: State, look: Inks): void {
   const logo = logoSize(logoWord, 44)
   const inner = overlay(frame, 50, logo.rows + mainItems.length * 2 + 4, "menu", footers.main, look)
-  drawLogo(frame, { ...inner, rows: logo.rows }, logoWord, state.now, PANEL)
+  drawLogo(frame, { ...inner, rows: logo.rows }, logoWord, PANEL)
   const selected = state.menu?.index ?? 0
   mainItems.forEach((item, index) => {
     const y = inner.y + logo.rows + 1 + index * 2

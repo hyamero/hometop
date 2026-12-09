@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { bannerBitmap, bannerColors } from "../../src/view/banner.ts"
+import { bannerBitmap, bannerColors, wordmarkBitmap } from "../../src/view/banner.ts"
+import { PANEL } from "../../src/view/palette.ts"
 import { fixtureState } from "./fixture-state.ts"
 import { open } from "./helpers.ts"
 
@@ -16,6 +17,36 @@ test("bannerBitmap spells a name in the pixel font, case-insensitively", () => {
 
 test("bannerBitmap draws unknown characters as a box", () => {
   assert.deepEqual(bannerBitmap("é"), ["###", "#.#", "#.#", "#.#", "###"])
+})
+
+const inked = (row: string | undefined) => row?.includes("#") ?? false
+
+test("the wordmark sets lowercase letters on one baseline, with ascenders and descenders", () => {
+  const h = wordmarkBitmap("h")
+  const o = wordmarkBitmap("o")
+  const y = wordmarkBitmap("y")
+  for (const rows of [h, o, y]) assert.equal(rows.length, 14)
+  assert.ok(inked(h[0]), "h rises to the top row")
+  assert.ok(!inked(o[2]) && inked(o[3]), "o starts at the x-height")
+  assert.ok(inked(o[10]) && !inked(o[11]), "o sits on the baseline")
+  assert.ok(inked(y[13]), "y drops below the baseline")
+  assert.deepEqual(wordmarkBitmap("HYAMERO"), wordmarkBitmap("hyamero"))
+})
+
+test("every letter, digit and mark has its own wordmark glyph", () => {
+  const unknown = wordmarkBitmap("é")
+  for (const char of "abcdefghijklmnopqrstuvwxyz0123456789-_. ") {
+    const rows = wordmarkBitmap(char)
+    assert.equal(rows.length, 14, char)
+    assert.ok(rows.every((row) => row.length === rows[0]?.length), `${char} is square`)
+    assert.notDeepEqual(rows, unknown, `${char} has a glyph`)
+  }
+})
+
+test("wordmark letters sit two columns apart", () => {
+  const pair = wordmarkBitmap("ll")
+  assert.ok(pair.every((row) => row.slice(2, 4) === ".."))
+  assert.equal(pair[0], "##..##")
 })
 
 test("the header greets the user by name when no name box is shown", () => {
@@ -72,11 +103,30 @@ function bannerCells(columns: number, rows: number, top: number, bottom: number)
   return { app, colors }
 }
 
-test("the wide banner is an 8-bit title in the mac box with a drop shadow and a highlight", () => {
+test("the wide banner writes the name as a flat white wordmark ending in a green stop", () => {
   const { app, colors } = bannerCells(200, 50, 2, 12)
   assert.match(app.screen()[1] ?? "", /¹mac/)
-  assert.ok([...colors].some((color) => near(color, bannerColors.shadow)), "shadow")
-  assert.ok([...colors].some((color) => near(color, bannerColors.highlight)), "highlight")
+  assert.ok([...colors].some((color) => near(color, bannerColors.letters)), "letters")
+  assert.ok([...colors].some((color) => near(color, bannerColors.stop)), "stop")
+  const flat = [bannerColors.letters, bannerColors.stop, PANEL]
+  assert.deepEqual([...colors].filter((color) => !flat.some((ink) => near(color, ink))), [], "no gradient, shadow or sparkle")
+})
+
+function letterRows(columns: number, name: string): number {
+  const state = fixtureState()
+  state.owner = { override: name, account: "" }
+  const app = open(state, columns, 50)
+  let rows = 0
+  for (let y = 2; y < 12; y++) {
+    const cells = Array.from({ length: columns }, (_, x) => app.cell(x, y)).filter((cell) => "▀▄█".includes(cell.text))
+    if (cells.some((cell) => near(String(cell.fg), bannerColors.letters) || near(String(cell.bg), bannerColors.letters))) rows++
+  }
+  return rows
+}
+
+test("a name too long for the wordmark falls back to the small letters", () => {
+  assert.ok(letterRows(200, "hyamero") >= 7, "the wordmark is fourteen pixels tall")
+  assert.equal(letterRows(200, "hyamerohyamero"), 3)
 })
 
 test("the banner stacks today's stats when they do not fit on one line", () => {
