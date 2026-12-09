@@ -34,7 +34,7 @@ function stepInterval(state: State, direction: number): void {
 
 export const tickMark = (on: boolean) => (on ? "✓" : "☐")
 
-const stepped = <T>(list: readonly T[], current: T, direction: number): T =>
+export const stepped = <T>(list: readonly T[], current: T, direction: number): T =>
   list[(Math.max(0, list.indexOf(current)) + direction + list.length) % list.length] ?? current
 
 function stepScene(state: State, direction: number): void {
@@ -42,7 +42,7 @@ function stepScene(state: State, direction: number): void {
   state.config.wallpaper.scene = stepped(ids, state.config.wallpaper.scene, direction)
 }
 
-function stepMood(state: State, direction: number): void {
+export function stepMood(state: State, direction: number): void {
   state.config.wallpaper.mood = stepped(moodSettings, state.config.wallpaper.mood, direction)
 }
 

@@ -104,3 +104,34 @@ test("the menu freezes the pond without asking the scene to draw", async () => {
   assert.ok(rowOf(app.screen(), /┤count├/) > 0, "the frozen pond is still drawn under the menu")
   setCustomScenes([])
 })
+
+test("w turns the wallpaper off and back on to the same scene", () => {
+  const state = fixtureState()
+  state.config.wallpaper.scene = "axolotl"
+  const app = open(state, 200, 60)
+  app.press("w")
+  assert.equal(state.config.wallpaper.scene, "none")
+  assert.equal(rowOf(app.screen(), /axolotl pond/), -1)
+  app.press("w")
+  assert.equal(state.config.wallpaper.scene, "axolotl")
+  assert.ok(rowOf(app.screen(), /┤axolotl pond├/) > 0)
+})
+
+test("w turns on the koi pond when hometop started with none", () => {
+  const state = fixtureState()
+  state.config.wallpaper.scene = "none"
+  open(state, 200, 60).press("w")
+  assert.equal(state.config.wallpaper.scene, "koi")
+})
+
+test("shift+w steps through the scenes and n through the moods", () => {
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  app.press("W")
+  assert.equal(state.config.wallpaper.scene, "axolotl")
+  app.press("W")
+  assert.equal(state.config.wallpaper.scene, "koi", "none is left to w")
+  app.press("n")
+  assert.equal(state.config.wallpaper.mood, "day")
+  assert.match(app.screen().find((line) => line.includes("┤koi pond├")) ?? "", /day/)
+})
