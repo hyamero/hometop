@@ -19,6 +19,8 @@ const helpRows: [string, string][] = [
   ["⋯", "A box with no room right now"],
   ["m  esc", "Open or close this menu"],
   ["?  h", "Show this help"],
+  ["w", "Turn the wallpaper off or on"],
+  ["W  n", "Next wallpaper scene, next mood"],
   ["↑  ↓", "Scroll processes"],
   ["←  →", "Change the process sort"],
   ["q  ctrl+c", "Quit"],

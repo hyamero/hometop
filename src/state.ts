@@ -6,10 +6,11 @@ import { type Config, defaultConfig } from "./core/config.ts"
 import type { Owner } from "./core/greeting.ts"
 import type { Limits, ToolId } from "./core/types.ts"
 import type { UsageSnapshot } from "./logs/messages.ts"
-import { menuKey } from "./menu.ts"
+import { menuKey, stepMood, stepped } from "./menu.ts"
 import { providers } from "./providers/index.ts"
 import { boxIds, tabs } from "./tabs.ts"
 import { clickAt } from "./view/clicks.ts"
+import { noScene, sceneChoices } from "./wallpaper/scenes.ts"
 import { isPointerMove } from "./view/hover.ts"
 
 export type Tab = 0 | 1 | 2
@@ -39,6 +40,8 @@ export type State = {
   quitting: boolean
   temps: Temps | null
   tempsReadable: boolean
+  /** The scene w brings back, so turning the wallpaper off and on keeps the scene you picked. */
+  sceneBeforeOff: string | null
 }
 
 export const historyLength = 120
@@ -54,6 +57,7 @@ export function initialState(now: number, owner: Owner = { override: null, accou
     memHistory: [],
     netHistory: [],
     processes: [],
+    sceneBeforeOff: null,
     procSort: "cpu",
     procOffset: 0,
     detected: [],
@@ -124,6 +128,24 @@ export function cycleSort(state: State, step: number): true {
   return true
 }
 
+function toggleWallpaper(state: State): true {
+  const { wallpaper } = state.config
+  if (wallpaper.scene === noScene.id) {
+    wallpaper.scene = state.sceneBeforeOff ?? defaultConfig().wallpaper.scene
+    state.sceneBeforeOff = null
+  } else {
+    state.sceneBeforeOff = wallpaper.scene
+    wallpaper.scene = noScene.id
+  }
+  return true
+}
+
+function nextScene(state: State): true {
+  const ids = sceneChoices().map((scene) => scene.id).filter((id) => id !== noScene.id)
+  state.config.wallpaper.scene = stepped(ids, state.config.wallpaper.scene, 1)
+  return true
+}
+
 const tabLetters = tabs.map((tab) => tab.label.charAt(0).toLowerCase())
 
 export function handleKey(state: State, key: Key): boolean {
@@ -141,6 +163,12 @@ export function handleKey(state: State, key: Key): boolean {
     const id = boxIds(state.tab)[Number(key.text) - 1]
     if (id) toggleBox(state, id)
     return id !== undefined
+  }
+  if (key.name === "char" && key.text === "w") return toggleWallpaper(state)
+  if (key.name === "char" && key.text === "W") return nextScene(state)
+  if (key.name === "char" && key.text === "n") {
+    stepMood(state, 1)
+    return true
   }
   const letter = key.name === "char" ? tabLetters.indexOf(key.text) : -1
   if (letter >= 0) return setTab(state, letter)
