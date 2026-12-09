@@ -35,3 +35,18 @@ test("hovering a contribution square shows its day and count", () => {
   hover(app, column, row)
   assert.match(screenText(app), /Wed 9 Dec 2026[\s\S]*contributions?\s+\d+/)
 })
+
+test("a wide github box draws pixel squares with gaps, stats beside, and hover still works", () => {
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  const lines = app.screen()
+  const top = lines.findIndex((line) => line.includes("github"))
+  const box = lines.slice(top + 1, top + 11)
+  assert.ok(box.every((line) => /[▀▄]/.test(line)), "every grid row is drawn in half-block pixels")
+  assert.match(box.join("\n"), /932 contributions/)
+  assert.match(box.join("\n"), /current streak/)
+  const row = top + 1 + 5
+  const column = (lines[row] ?? "").search(/▀(?=[^▀]*│\s*$)/)
+  hover(app, column, row)
+  assert.match(screenText(app), /Wed 9 Dec 2026[\s\S]*contributions?\s+\d+/)
+})

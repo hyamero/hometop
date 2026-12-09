@@ -108,11 +108,13 @@ export function flush(frame: Frame, rect: Rect): void {
 
 /** Like `flush`, but leaves cells with no painted pixel alone, so a chart's grid shows above its areas. */
 export function flushPainted(frame: Frame, rect: Rect): void {
-  const half = PANEL
   for (let row = rect.y; row < rect.y + rect.rows; row++) {
     for (let column = rect.x; column < rect.x + rect.columns; column++) {
-      const at = row * PIXELS_PER_ROW * across + column
-      if ((pixels[at] ?? 0) === 0 && (pixels[at + across] ?? 0) !== 0) pixels[at] = half
+      const upper = row * PIXELS_PER_ROW * across + column
+      const lower = upper + across
+      if ((pixels[upper] ?? 0) === 0 && (pixels[lower] ?? 0) === 0) continue
+      if ((pixels[upper] ?? 0) === 0) pixels[upper] = PANEL
+      if ((pixels[lower] ?? 0) === 0) pixels[lower] = PANEL
     }
   }
   flushHalfBlocks(frame, rect, true)
