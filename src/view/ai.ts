@@ -1,5 +1,5 @@
 import { type Frame, type Rect, split, text, truncate } from "tui"
-import { summarize } from "../core/cost.ts"
+import { summaryAcross, summaryOf } from "./summaries.ts"
 import { compactTokens, money } from "../core/format.ts"
 import { dayOffset, formatDay, localDay } from "../core/time.ts"
 import type { ToolId } from "../core/types.ts"
@@ -87,14 +87,14 @@ function modelRows(state: State, tools: ToolId[]): ModelRow[] {
   const monthStart = dayOffset(today, -29)
   return tools.filter(hasUsage).flatMap((tool) => {
     const models = [...new Set(entries.filter((entry) => entry.tool === tool && entry.day >= monthStart).map((entry) => entry.model))]
-    const month = (model: string) => summarize(entries, { tool, model, from: monthStart, to: today }).tokens
+    const month = (model: string) => summaryOf(entries, { tool, model, from: monthStart, to: today }).tokens
     return models
       .sort((a, b) => month(b) - month(a))
       .map((model) => ({
         tool,
         model,
         cells: periods.map(({ days }) => {
-          const summary = summarize(entries, { tool, model, from: dayOffset(today, 1 - days), to: today })
+          const summary = summaryOf(entries, { tool, model, from: dayOffset(today, 1 - days), to: today })
           return summary.tokens > 0 ? { tokens: compactTokens(summary.tokens), cost: money(summary.cost, summary.unpriced) } : null
         }),
       }))
@@ -132,8 +132,7 @@ export function drawTokenChart(frame: Frame, rect: Rect, number: number, name: s
     text(frame, inner.x, inner.y, state.indexing ? "indexing…" : "no token usage yet", look.faint, inner)
     return
   }
-  const shown = new Set(usageTools)
-  const entries = (state.usage?.entries ?? []).filter((entry) => shown.has(entry.tool))
+  const entries = state.usage?.entries ?? []
   const dayOf = (index: number) => days[index] ?? today
   drawChart(
     frame,
@@ -143,13 +142,13 @@ export function drawTokenChart(frame: Frame, rect: Rect, number: number, name: s
       series: usageTools.map((tool) => ({
         name: providerFor(tool).name,
         color: toolColors[tool],
-        values: days.map((day) => summarize(entries, { tool, from: day, to: day }).tokens),
+        values: days.map((day) => summaryOf(entries, { tool, from: day, to: day }).tokens),
       })),
       format: compactTokens,
       pointLabel: (index) => formatDay(dayOf(index)),
       axis: [shortDay(dayOf(0)), shortDay(dayOf(chartDays / 2)), "today"],
       extra: (index) => {
-        const total = summarize(entries, { from: dayOf(index), to: dayOf(index) })
+        const total = summaryAcross(entries, usageTools, dayOf(index), dayOf(index))
         return [{ label: "total", value: `${compactTokens(total.tokens)} · ${money(total.cost, total.unpriced)}` }]
       },
     },

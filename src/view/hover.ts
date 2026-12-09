@@ -19,6 +19,8 @@ export function pointerIn(frame: Frame, rect: Rect): { x: number; y: number } | 
 /** A pointer move must redraw, so tips follow the pointer. */
 export const isPointerMove = (key: Key) => key.mouse?.action === "move"
 
+export const tipShown = () => current !== null
+
 export function showTip(tip: Tip): void {
   current = tip
 }
