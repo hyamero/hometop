@@ -6,6 +6,11 @@ import type { Layout, Place } from "../pond.ts"
 import { drawFern, drawFireflies, drawPad, drawStone, type Frond, fernShadow, type Pad, type Shore, type Stone, shoreline } from "../scenery.ts"
 
 type GardenLayout = Layout & Shore & {
+  /** The bank's colour, 0 over the water. */
+  bank: Uint32Array
+  /** How deep the water looks, before the light moving across it. */
+  shade: Float64Array
+  murk: Float64Array
   rocks: Stone[]
   ferns: Frond[]
   flowers: { x: number; y: number }[]
@@ -53,21 +58,36 @@ function plan(width: number, height: number): GardenLayout {
     const y = nearTop ? high + 4 + hash(index + 540) * 4 : low - 4 - hash(index + 540) * 4
     return { x, y, radius: 2.4 + hash(index + 560) * 2.8, notch: hash(index + 580) * Math.PI * 2, lotus: index === 1 || index === 4 }
   })
-  return { width, height, ...shore, rocks, ferns, flowers, pads }
+  const bank = new Uint32Array(width * height)
+  const shade = new Float64Array(width * height)
+  const murk = new Float64Array(width * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = y * width + x
+      const [high, low] = shoreAt(x)
+      if (y >= high && y < low) {
+        shade[at] = Math.min(1, Math.min(y - high, low - 1 - y) / 7) * 0.7
+        murk[at] = (fbm(x * 0.03, y * 0.08, 5) - 0.5) * 0.3
+        continue
+      }
+      const away = y < high ? high - y : y - low + 1
+      bank[at] = band(ground, (fbm(x * 0.25, y * 0.45, 21) + (y < high ? 0.08 : -0.04)) * 0.9 + Math.min(away, 4) * 0.04 - 0.1, x, y, 1)
+    }
+  }
+  return { width, height, ...shore, bank, shade, murk, rocks, ferns, flowers, pads }
 }
 
 function under(canvas: Canvas, seconds: number, _mood: Mood, layout: GardenLayout): void {
   for (let y = 0; y < canvas.height; y++) {
     for (let x = 0; x < canvas.width; x++) {
-      const [high, low] = layout.shoreAt(x)
-      if (y >= high && y < low) {
-        const edge = Math.min(y - high, low - 1 - y)
-        const light = fbm(x * 0.06 - seconds * 0.03, y * 0.12 + seconds * 0.02, 41)
-        canvas.set(x, y, band(water, Math.min(1, edge / 7) * 0.7 + (light > 0.62 ? 0.25 : 0) + (fbm(x * 0.03, y * 0.08, 5) - 0.5) * 0.3, x, y, 0.7))
-      } else {
-        const away = y < high ? high - y : y - low + 1
-        canvas.set(x, y, band(ground, (fbm(x * 0.25, y * 0.45, 21) + (y < high ? 0.08 : -0.04)) * 0.9 + Math.min(away, 4) * 0.04 - 0.1, x, y, 1))
+      const at = y * canvas.width + x
+      const bank = layout.bank[at] ?? 0
+      if (bank) {
+        canvas.set(x, y, bank)
+        continue
       }
+      const light = fbm(x * 0.06 - seconds * 0.03, y * 0.12 + seconds * 0.02, 41)
+      canvas.set(x, y, band(water, (layout.shade[at] ?? 0) + (light > 0.62 ? 0.25 : 0) + (layout.murk[at] ?? 0), x, y, 0.7))
     }
   }
 }
