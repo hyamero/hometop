@@ -3,6 +3,7 @@ import { dataVolume, type Proc, type SystemSample } from "../collectors/system.t
 import { compactBytes } from "../core/format.ts"
 import { sampleEveryMs, type State } from "../state.ts"
 import { drawChart } from "./chart.ts"
+import { pointerIn, showTip } from "./hover.ts"
 import { AMBER, BLUE, colorInk, type Inks, PURPLE, TEAL } from "./palette.ts"
 import { drawPanel, thinBar, toneInk } from "./widgets.ts"
 
@@ -134,8 +135,18 @@ function drawProcesses(frame: Frame, rect: Rect, state: State, look: Inks) {
   const rows = sortedProcesses(state.processes, state.procSort).slice(state.procOffset, state.procOffset + inner.rows - 1)
   if (state.processes.length === 0) text(frame, inner.x, inner.y + 1, "loading…", look.faint, inner)
   rows.forEach((proc, index) => {
-    const line = row(String(proc.pid), proc.name, proc.cpu.toFixed(1), compactBytes(proc.rss))
-    text(frame, inner.x, inner.y + 1 + index, line, look.plain, inner)
+    const line = { ...inner, y: inner.y + 1 + index, rows: 1 }
+    text(frame, line.x, line.y, row(String(proc.pid), proc.name, proc.cpu.toFixed(1), compactBytes(proc.rss)), look.plain, inner)
+    if (pointerIn(frame, line)) {
+      showTip({
+        title: proc.name,
+        lines: [
+          { label: "pid", value: String(proc.pid) },
+          { label: "cpu", value: `${proc.cpu.toFixed(1)}%` },
+          { label: "memory", value: compactBytes(proc.rss) },
+        ],
+      })
+    }
   })
 }
 
