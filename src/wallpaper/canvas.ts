@@ -114,3 +114,19 @@ export function rain(canvas: Canvas, seconds: number, mood: Mood, water: boolean
     }
   }
 }
+
+/** Runs after `grade`, in place of `rain` for scenes that snow. */
+export function snow(canvas: Canvas, seconds: number, mood: Mood): void {
+  if (mood.rain <= 0.01) return
+  const { width, height } = canvas
+  const flake = mix(0x9aa8c0, 0xf6f9ff, mood.daylight)
+  const flakes = Math.round(((width * height) / 70) * mood.rain)
+  for (let index = 0; index < flakes; index++) {
+    const speed = 3 + hash(index) * 5
+    const fall = height + 4
+    const y = ((seconds * speed + hash(index + 0.7) * fall) % fall) - 2
+    const x = hash(index + 0.5) * width + Math.sin(seconds * 0.9 + index) * 1.6
+    canvas.set(x, y, mix(canvas.get(x, y), flake, 0.85 * mood.rain))
+    if (hash(index + 0.3) > 0.8) canvas.set(x + 1, y, mix(canvas.get(x + 1, y), flake, 0.45 * mood.rain))
+  }
+}

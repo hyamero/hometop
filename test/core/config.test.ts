@@ -43,12 +43,14 @@ test("the config lives under XDG_CONFIG_HOME, else ~/.config", () => {
   assert.equal(configPath(env({})), "/h/.config/hometop/config.json")
 })
 
-test("the wallpaper defaults to a koi pond that follows the clock", () => {
-  assert.deepEqual(defaultConfig().wallpaper, { scene: "koi", mood: "auto" })
-  assert.deepEqual(parseConfig(JSON.stringify({}), defaults).wallpaper, { scene: "koi", mood: "auto" })
-  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "", mood: "stormy" } }), defaults).wallpaper, { scene: "koi", mood: "auto" })
+test("the wallpaper defaults to the lily pond with its own fish, following the clock", () => {
+  const wallpaper = { scene: "lily", fish: "auto", mood: "auto" }
+  assert.deepEqual(defaultConfig().wallpaper, wallpaper)
+  assert.deepEqual(parseConfig(JSON.stringify({}), defaults).wallpaper, wallpaper)
+  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "", fish: "sharks", mood: "stormy" } }), defaults).wallpaper, wallpaper)
+  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "zen", fish: "ducks", mood: "night" } }), defaults).wallpaper, { scene: "zen", fish: "ducks", mood: "night" })
 })
 
 test("a wallpaper name hometop does not know yet is kept for a script added later", () => {
-  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "custom:lava", mood: "rain" } }), defaults).wallpaper, { scene: "custom:lava", mood: "rain" })
+  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "custom:lava", mood: "rain" } }), defaults).wallpaper, { scene: "custom:lava", fish: "auto", mood: "rain" })
 })

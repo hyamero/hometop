@@ -10,7 +10,8 @@ import { menuKey, stepMood, stepped } from "./menu.ts"
 import { providers } from "./providers/index.ts"
 import { boxIds, tabs } from "./tabs.ts"
 import { clickAt } from "./view/clicks.ts"
-import { noScene, sceneChoices } from "./wallpaper/scenes.ts"
+import { fishSettings } from "./wallpaper/fish.ts"
+import { noScene, sceneChoices, shownFish } from "./wallpaper/scenes.ts"
 import { isPointerMove } from "./view/hover.ts"
 
 export type Tab = 0 | 1 | 2
@@ -148,6 +149,18 @@ export function nextScene(state: State): true {
   return true
 }
 
+/** Steps past any fish that looks the same as the one swimming now, so every press changes the pond. */
+export function nextFish(state: State): boolean {
+  const { wallpaper } = state.config
+  const shown = shownFish(wallpaper)
+  if (!shown) return false
+  let fish = wallpaper.fish
+  do fish = stepped(fishSettings, fish, 1)
+  while (shownFish({ ...wallpaper, fish }) === shown)
+  wallpaper.fish = fish
+  return true
+}
+
 const tabLetters = tabs.map((tab) => tab.label.charAt(0).toLowerCase())
 
 export function handleKey(state: State, key: Key): boolean {
@@ -167,6 +180,7 @@ export function handleKey(state: State, key: Key): boolean {
     return id !== undefined
   }
   if (key.name === "char" && key.text === "c") return nextScene(state)
+  if (key.name === "char" && key.text === "f") return nextFish(state)
   if (key.name === "char" && key.text === "d") {
     stepMood(state, 1)
     return true

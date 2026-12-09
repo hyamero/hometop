@@ -66,7 +66,7 @@ HOMETOP_NAME=dale npx hometop
 | `1`–`6` | Hide or show a box, the wallpaper included |
 | `m`, `Esc` | Open the menu |
 | `?`, `h` | Help |
-| `c` / `d` | Next wallpaper scene / next mood |
+| `c` / `f` / `d` | Next wallpaper place / fish / mood |
 | click, move the mouse | Ripple the pond |
 | `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Select a process (System tab) |
@@ -80,7 +80,8 @@ Charts and contribution days show details when you hover them.
 The menu (`m`) has Options, Help and Quit. Options lets you untick AI tools you
 don't want to see: an unticked tool disappears from every tab and hometop stops
 checking its limits. You can also turn temperatures on or off, set how often
-system stats refresh (1, 2 or 5 seconds), and pick the wallpaper and its mood.
+system stats refresh (1, 2 or 5 seconds), and pick the wallpaper, its fish and
+its mood.
 
 Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 `$XDG_CONFIG_HOME/hometop/config.json`).
@@ -91,9 +92,16 @@ When a tab has rows no box needs, an animated pixel pond fills them: above
 github on the Overview, below the boxes elsewhere. Pick it under
 Options → Wallpaper:
 
-- **Scene:** Koi pond, Axolotl pond, None, or one of your own.
+- **Scene:** where the pond is. Lily cover, Stone garden, Clear shallows,
+  Maple bridge, Lantern float, Frozen pond, Mountain stream, Raked courtyard,
+  None, or one of your own.
+- **Fish:** what swims in it. Koi, goldfish, medaka, turtles, frogs and
+  tadpoles, catfish, ducks, axolotls, or a mix. Auto gives each place its own:
+  ducks by the maple bridge, goldfish under the lanterns, axolotls in the
+  courtyard.
 - **Mood:** Auto follows your clock and fades through dawn and dusk. Day and
-  Night hold the light. Rain keeps the clock's light and adds rain.
+  Night hold the light. Rain keeps the clock's light and adds rain, or snow on
+  the frozen pond.
 
 The pond pauses while the menu is open and costs nothing when there is no room
 for it.

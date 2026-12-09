@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { boxIds, type TabId, tabs } from "../tabs.ts"
+import { type FishSetting, fishSettings } from "../wallpaper/fish.ts"
 import { type MoodSetting, moodSettings } from "../wallpaper/mood.ts"
 import type { Env } from "./paths.ts"
 import type { ToolId } from "./types.ts"
@@ -14,13 +15,13 @@ export type Config = {
   /** null until the user picks, so the default can follow whether this Mac can read them. */
   temps: boolean | null
   intervalMs: Interval
-  wallpaper: { scene: string; mood: MoodSetting }
+  wallpaper: { scene: string; fish: FishSetting; mood: MoodSetting }
 }
 
 const toolIds: readonly ToolId[] = ["claude", "codex", "opencode", "gemini", "copilot"]
 
 export function defaultConfig(): Config {
-  return { hidden: { overview: [], system: [], ai: [] }, untickedTools: [], temps: null, intervalMs: 2000, wallpaper: { scene: "koi", mood: "auto" } }
+  return { hidden: { overview: [], system: [], ai: [] }, untickedTools: [], temps: null, intervalMs: 2000, wallpaper: { scene: "lily", fish: "auto", mood: "auto" } }
 }
 
 const stringsIn = (value: unknown, allowed: readonly string[]): string[] =>
@@ -40,13 +41,14 @@ export function parseConfig(text: string, defaults: Config): Config {
   const interval = intervals.find((value) => value === raw.intervalMs)
   const wallpaper = typeof raw.wallpaper === "object" && raw.wallpaper !== null ? (raw.wallpaper as Record<string, unknown>) : {}
   const scene = typeof wallpaper.scene === "string" && wallpaper.scene !== "" ? wallpaper.scene : defaults.wallpaper.scene
+  const fish = fishSettings.find((value) => value === wallpaper.fish) ?? defaults.wallpaper.fish
   const mood = moodSettings.find((value) => value === wallpaper.mood) ?? defaults.wallpaper.mood
   return {
     hidden,
     untickedTools: stringsIn(raw.untickedTools, toolIds) as ToolId[],
     temps: typeof raw.temps === "boolean" ? raw.temps : null,
     intervalMs: interval ?? defaults.intervalMs,
-    wallpaper: { scene, mood },
+    wallpaper: { scene, fish, mood },
   }
 }
 
