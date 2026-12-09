@@ -1,6 +1,6 @@
 import type { Frame, Styles } from "tui"
 import { BACKGROUND, FAINT, MUTED, TEXT } from "./palette.ts"
-import { mix } from "./pixels.ts"
+import { mix } from "../core/color.ts"
 
 const PACKED = 0x80000000
 const RGB = 0x1000000

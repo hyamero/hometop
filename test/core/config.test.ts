@@ -42,3 +42,13 @@ test("the config lives under XDG_CONFIG_HOME, else ~/.config", () => {
   assert.equal(configPath(env({ XDG_CONFIG_HOME: "/x" })), "/x/hometop/config.json")
   assert.equal(configPath(env({})), "/h/.config/hometop/config.json")
 })
+
+test("the wallpaper defaults to a koi pond that follows the clock", () => {
+  assert.deepEqual(defaultConfig().wallpaper, { scene: "koi", mood: "auto" })
+  assert.deepEqual(parseConfig(JSON.stringify({}), defaults).wallpaper, { scene: "koi", mood: "auto" })
+  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "", mood: "stormy" } }), defaults).wallpaper, { scene: "koi", mood: "auto" })
+})
+
+test("a wallpaper name hometop does not know yet is kept for a script added later", () => {
+  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "custom:lava", mood: "rain" } }), defaults).wallpaper, { scene: "custom:lava", mood: "rain" })
+})

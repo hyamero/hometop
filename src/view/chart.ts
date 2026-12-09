@@ -2,7 +2,7 @@ import { type Frame, type Rect, text, widthOf } from "tui"
 import { pointerIn, showTip, type TipLine } from "./hover.ts"
 import { drawBraille } from "./braille.ts"
 import { colorInk, type Inks, WHITE } from "./palette.ts"
-import { mix } from "./pixels.ts"
+import { mix } from "../core/color.ts"
 
 const GRID_DOTS = 0x333333
 import { type BoxTitle, drawBoxFrame } from "./frame.ts"

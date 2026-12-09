@@ -1,0 +1,38 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createCanvas, grade } from "../../src/wallpaper/canvas.ts"
+
+const channels = (color: number) => [(color >> 16) & 255, (color >> 8) & 255, color & 255] as const
+
+test("set ignores pixels outside the canvas", () => {
+  const canvas = createCanvas(4, 4)
+  canvas.set(-1, 0, 0xffffff)
+  canvas.set(4, 2, 0xffffff)
+  canvas.set(1.6, 2.2, 0xabcdef)
+  assert.equal(canvas.pixels.filter((pixel) => pixel !== 0).length, 1)
+  assert.equal(canvas.get(1, 2), 0xabcdef)
+})
+
+test("night grading darkens and cools a pixel", () => {
+  const canvas = createCanvas(1, 1)
+  canvas.fill(0xc0c0c0)
+  grade(canvas, { daylight: 0, rain: 0, warmth: 0 })
+  const [red, , blue] = channels(canvas.get(0, 0))
+  assert.ok(red < 0x80)
+  assert.ok(blue > red)
+})
+
+test("lit pixels keep their colour through grading", () => {
+  const canvas = createCanvas(2, 1)
+  canvas.fill(0xc0c0c0)
+  canvas.light(1, 0, 0xfff3a0)
+  grade(canvas, { daylight: 0, rain: 0, warmth: 0 })
+  assert.equal(canvas.get(1, 0), 0xfff3a0)
+})
+
+test("daylight with no rain leaves pixels as drawn", () => {
+  const canvas = createCanvas(1, 1)
+  canvas.fill(0x336699)
+  grade(canvas, { daylight: 1, rain: 0, warmth: 0 })
+  assert.equal(canvas.get(0, 0), 0x336699)
+})

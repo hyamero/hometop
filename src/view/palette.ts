@@ -34,8 +34,21 @@ function hex(color: number) {
   return `#${color.toString(16).padStart(6, "0")}` as `#${string}`
 }
 
+const inkIds = new WeakMap<object, Map<string, number>>()
+
 export function ink(frame: Frame, fg: number, bg: number, bold = false, strikethrough = false): number {
-  return frame.styles.style({ fg: hex(fg), bg: hex(bg), bold, strikethrough })
+  let ids = inkIds.get(frame.styles)
+  if (!ids) {
+    ids = new Map()
+    inkIds.set(frame.styles, ids)
+  }
+  const key = `${fg}:${bg}:${bold ? 1 : 0}${strikethrough ? 1 : 0}`
+  let id = ids.get(key)
+  if (id === undefined) {
+    id = frame.styles.style({ fg: hex(fg), bg: hex(bg), bold, strikethrough })
+    ids.set(key, id)
+  }
+  return id
 }
 
 export function makeInks(frame: Frame) {

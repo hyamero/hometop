@@ -1,12 +1,13 @@
 import { type Frame, type Rect, text, widthOf } from "tui"
 import { compactTokens } from "../core/format.ts"
 import { greeting } from "../core/greeting.ts"
-import { summarize } from "../core/cost.ts"
+import { summaryAcross } from "./summaries.ts"
 import { localDay } from "../core/time.ts"
 import { calendarStats } from "../collectors/github.ts"
 import { type State, visibleTools } from "../state.ts"
 import { BACKGROUND, FAINT, ink, WHITE } from "./palette.ts"
-import { block, fillCells, flush, mix } from "./pixels.ts"
+import { mix } from "../core/color.ts"
+import { block, fillCells, flush } from "./pixels.ts"
 
 const font: Record<string, string> = {
   a: ".##./#..#/####/#..#/#..#",
@@ -137,9 +138,7 @@ function todayParts(state: State): string[] {
   const parts: string[] = []
   const calendar = state.github.calendar
   if (calendar) parts.push(`${calendarStats(calendar, today).current}-day streak`)
-  const shown = new Set(visibleTools(state))
-  const entries = (state.usage?.entries ?? []).filter((entry) => shown.has(entry.tool))
-  const tokens = summarize(entries, { from: today, to: today }).tokens
+  const tokens = summaryAcross(state.usage?.entries ?? [], visibleTools(state), today, today).tokens
   if (tokens > 0) parts.push(`${compactTokens(tokens)} tokens today`)
   return parts
 }

@@ -27,15 +27,6 @@ export function beginPixels(frame: Frame): void {
   edgeCount = 0
 }
 
-export function mix(from: number, to: number, share: number): number {
-  const s = share <= 0 ? 0 : share >= 1 ? 1 : share
-  const channel = (shift: number) => {
-    const a = (from >> shift) & 255
-    return Math.round(a + (((to >> shift) & 255) - a) * s) << shift
-  }
-  return channel(16) | channel(8) | channel(0)
-}
-
 export function block(left: number, top: number, right: number, bottom: number, color: number): void {
   for (let y = Math.max(0, top); y < Math.min(down, bottom); y++) {
     for (let x = Math.max(0, left); x < Math.min(across, right); x++) pixels[y * across + x] = color

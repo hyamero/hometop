@@ -11,11 +11,14 @@ import { detectTools, providers } from "./providers/index.ts"
 import type { Provider } from "./providers/types.ts"
 import { handleKey, hiddenBoxes, historyLength, initialState, showsTemps } from "./state.ts"
 import { drawApp } from "./view/root.ts"
+import { invalidateStill, requestWallpaperFrame } from "./view/still.ts"
+import { wallpaperShown } from "./view/wallpaper.ts"
 
 const githubEveryMs = 600_000
 const activeProbeMs = 60_000
 const idleProbeMs = 600_000
 const afterResetMs = 5_000
+const wallpaperFps = 8
 
 const env = currentEnv()
 const settingsPath = configPath(env)
@@ -28,6 +31,7 @@ state.detected = detectTools(env)
 const app = runApp({ mouse: true, view: (frame) => drawApp(frame, state), keys: onKey })
 
 function redraw() {
+  invalidateStill()
   state.now = Date.now()
   app.redraw()
 }
@@ -161,7 +165,15 @@ function tickClock() {
 }
 tickClock()
 
+const wallpaperTimer = setInterval(() => {
+  if (!wallpaperShown()) return
+  state.now = Date.now()
+  requestWallpaperFrame()
+  app.redraw()
+}, 1000 / wallpaperFps)
+
 async function quit() {
+  clearInterval(wallpaperTimer)
   for (const poller of pollers) poller.stop()
   temps?.stop()
   clearTimeout(clockTimer)
@@ -178,6 +190,7 @@ function saveSettings() {
 }
 
 function onKey(key: Key): boolean {
+  invalidateStill()
   if (matchesShortcut(key, "q") || matchesShortcut(key, "ctrl+c")) {
     void quit()
     return true

@@ -1,0 +1,75 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { wallpaperShown } from "../../src/view/wallpaper.ts"
+import { fixtureState } from "./fixture-state.ts"
+import { open } from "./helpers.ts"
+
+const rowOf = (lines: string[], pattern: RegExp) => lines.findIndex((line) => pattern.test(line))
+
+test("a tall overview fills its leftover rows with the pond, above github", () => {
+  const app = open(fixtureState(), 200, 60)
+  const lines = app.screen()
+  const pond = rowOf(lines, /┤koi pond├/)
+  assert.ok(pond > 0, "the koi pond box is drawn")
+  assert.ok(pond < rowOf(lines, /github/), "github stays at the bottom")
+  assert.match(lines[pond] ?? "", /auto · /)
+  assert.equal(wallpaperShown(), true)
+})
+
+test("no leftover rows means no pond and nothing to animate", () => {
+  const app = open(fixtureState(), 100, 30)
+  assert.equal(rowOf(app.screen(), /koi pond/), -1)
+  assert.equal(wallpaperShown(), false)
+})
+
+test("the axolotl scene and the none scene", () => {
+  const state = fixtureState()
+  state.config.wallpaper = { scene: "axolotl", mood: "rain" }
+  const app = open(state, 200, 60)
+  assert.ok(rowOf(app.screen(), /┤axolotl pond├.*rain/) > 0)
+  state.config.wallpaper = { scene: "none", mood: "auto" }
+  app.press("tab")
+  app.press("shift+tab")
+  assert.equal(rowOf(app.screen(), /pond/), -1)
+  assert.equal(wallpaperShown(), false)
+})
+
+test("every scene paints its whole canvas at any size and hour", async () => {
+  const { builtInScenes } = await import("../../src/wallpaper/scenes.ts")
+  const { createCanvas } = await import("../../src/wallpaper/canvas.ts")
+  for (const scene of builtInScenes) {
+    for (const [width, height] of [[1, 1], [7, 3], [196, 40]] as const) {
+      const canvas = createCanvas(width, height)
+      for (const seconds of [0, 1.5, 3600]) scene.draw(canvas, seconds, { daylight: seconds > 100 ? 0 : 1, rain: 0, warmth: 0 })
+      assert.equal(canvas.pixels.filter((pixel) => pixel === 0).length, 0, `${scene.id} ${width}×${height}`)
+    }
+  }
+})
+
+test("a wallpaper tick repaints only the pond and keeps the rest of the last frame", async () => {
+  const { rowText } = await import("tui")
+  const { drawApp } = await import("../../src/view/root.ts")
+  const { invalidateStill, requestWallpaperFrame } = await import("../../src/view/still.ts")
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  const screen = () => Array.from({ length: 60 }, (_, y) => rowText(app.frame.cells, y)).join("\n")
+  drawApp(app.frame, state)
+  assert.match(screen(), /23%/)
+  if (state.system) state.system = { ...state.system, cpuTotal: 87 }
+  requestWallpaperFrame()
+  drawApp(app.frame, state)
+  assert.match(screen(), /23%/, "the boxes come from the last full frame")
+  assert.match(screen(), /koi pond/)
+  assert.equal(wallpaperShown(), true)
+  invalidateStill()
+  requestWallpaperFrame()
+  drawApp(app.frame, state)
+  assert.match(screen(), /87%/, "new data draws a full frame")
+})
+
+test("the pond holds still while the menu is open", () => {
+  const app = open(fixtureState(), 200, 60)
+  app.press("m")
+  assert.ok(rowOf(app.screen(), /koi pond/) > 0)
+  assert.equal(wallpaperShown(), false)
+})

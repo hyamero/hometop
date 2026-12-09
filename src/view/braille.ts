@@ -1,6 +1,6 @@
 import { type Frame, type Rect, text } from "tui"
 import { AMBER, colorInk, GREEN, RED } from "./palette.ts"
-import { mix } from "./pixels.ts"
+import { mix } from "../core/color.ts"
 
 const brailleBase = 0x2800
 const leftDots = [0x40, 0x04, 0x02, 0x01]

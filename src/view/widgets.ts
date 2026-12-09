@@ -1,6 +1,7 @@
 import { type Frame, type Rect, text, truncate } from "tui"
 import type { Calendar } from "../collectors/github.ts"
-import { type Summary, summarize } from "../core/cost.ts"
+import type { Summary } from "../core/cost.ts"
+import { summaryOf } from "./summaries.ts"
 import { compactTokens, meterTone, money } from "../core/format.ts"
 import { dayOffset, formatDay, formatReset, localDay, weekdayName } from "../core/time.ts"
 import type { LimitWindow, Limits, ToolId } from "../core/types.ts"
@@ -79,7 +80,7 @@ export function hasUsage(tool: ToolId): boolean {
 
 export function toolSummary(state: State, tool: ToolId, days: number): Summary {
   const today = localDay(state.now)
-  return summarize(state.usage?.entries ?? [], { tool, from: dayOffset(today, 1 - days), to: today })
+  return summaryOf(state.usage?.entries ?? [], { tool, from: dayOffset(today, 1 - days), to: today })
 }
 
 type CardRow =
