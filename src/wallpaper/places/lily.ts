@@ -14,6 +14,9 @@ const water = [0x040c12, 0x07141b, 0x0b1d25, 0x10282f, 0x163338] as const
 
 type LilyPad = Pad & { tones: Tones4; flower: boolean; stem: number; drift: number }
 type LilyLayout = Layout & {
+  /** Darker channels winding through the water, added to its depth. */
+  channel: Float64Array
+  sparkles: { x: number; y: number; phase: number }[]
   pads: LilyPad[]
   drifting: LilyPad[]
   sunken: { x: number; y: number; radius: number }[]
@@ -50,7 +53,16 @@ function plan(width: number, height: number): LilyLayout {
     const reach = pad.radius + 1 + hash(index + 545) * 4
     return { x: pad.x + Math.cos(angle) * reach * 1.4, y: pad.y + Math.sin(angle) * reach * 0.8, big: hash(index + 560) > 0.7 }
   })
-  return { width, height, pads, drifting: pads, sunken, weed, box: { x: 0, y: 0, width, height } }
+  const channel = new Float64Array(width * height)
+  const sparkles: LilyLayout["sparkles"] = []
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      channel[y * width + x] = Math.abs(fbm(x * 0.02, y * 0.05, 9) - 0.5) < 0.05 ? 0.12 : 0
+      const phase = hash(x * 7.13 + y * 13.7)
+      if (phase > 0.994) sparkles.push({ x, y, phase })
+    }
+  }
+  return { width, height, channel, sparkles, pads, drifting: pads, sunken, weed, box: { x: 0, y: 0, width, height } }
 }
 
 function under(canvas: Canvas, seconds: number, _mood: Mood, layout: LilyLayout): void {
@@ -58,12 +70,11 @@ function under(canvas: Canvas, seconds: number, _mood: Mood, layout: LilyLayout)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const depth = fbm(x * 0.035 + seconds * 0.01, y * 0.08, 3)
-      const channel = Math.abs(fbm(x * 0.02, y * 0.05, 9) - 0.5) < 0.05 ? 0.12 : 0
-      let color = band(water, depth * 1.15 - 0.12 + channel, x, y, 0.8)
-      const twinkle = hash(x * 7.13 + y * 13.7)
-      if (twinkle > 0.994 && Math.sin(seconds * 1.6 + twinkle * 900) > 0.55) color = mix(color, 0x8fd0d8, 0.4)
-      canvas.set(x, y, color)
+      canvas.set(x, y, band(water, depth * 1.15 - 0.12 + (layout.channel[y * width + x] ?? 0), x, y, 0.8))
     }
+  }
+  for (const { x, y, phase } of layout.sparkles) {
+    if (Math.sin(seconds * 1.6 + phase * 900) > 0.55) canvas.set(x, y, mix(canvas.get(x, y), 0x8fd0d8, 0.4))
   }
   for (const leaf of layout.sunken) disc(canvas, leaf.x, leaf.y, leaf.radius, (_x, _y, color) => mix(color, 0x24482c, 0.35))
   layout.drifting = layout.pads.map((pad) => ({ ...pad, x: pad.x + Math.sin(seconds * 0.12 + pad.drift) * 0.6 }))
