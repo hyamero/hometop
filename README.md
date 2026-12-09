@@ -11,15 +11,19 @@ npx hometop
 
 ## What it shows
 
-- **Overview**: CPU, memory, disk, network and battery; one card per AI tool
-  with its limit meters, reset times, and today's and this week's tokens and
-  cost; CPU and network graphs; the GitHub contribution grid.
-- **System**: per-core CPU, memory breakdown, network history, disks, battery,
-  and a process list.
-- **AI**: every limit window each tool reports, tokens and cost per model for
-  today, 7 days and 30 days, and a 30-day chart by tool.
-- **GitHub**: the full year grid, total contributions, current and longest
-  streak, and the busiest day.
+Each tab is a set of boxes. Every box has a number in its title; press that
+number to hide the box, and its neighbours grow into the space. The bar at the
+bottom lists every box on the tab, so you can see what you hid (struck through)
+and which key brings it back. A box marked `⋯` has no room at this terminal
+size.
+
+- **Overview**: `¹mac` (CPU, GPU, memory, network and disk, with temperatures),
+  `²ai` (each tool's limit meters and resets), `³tokens` (tokens per day), and
+  `⁴github` (the contribution grid and streak).
+- **System**: `¹cpu` (history and every core), `²mem`, `³net`, `⁴disks`, and
+  `⁵proc` (the process list).
+- **AI**: `¹limits` (every window each tool reports), `²chart` (30 days of
+  tokens by tool), and `³models` (tokens and cost per model).
 
 AI tools appear when hometop finds them:
 
@@ -44,8 +48,8 @@ is what the tokens would cost on the API, not what your subscription costs.
 
 ## Make it yours
 
-hometop greets you in the header and, when the terminal is tall enough, writes
-your name in big pixel letters at the top of the Overview. The name is your
+hometop greets you in the header and, when the terminal is wide enough, writes
+your name in big pixel letters in the Overview's `mac` box. The name is your
 GitHub login (from `gh`), or your macOS username when `gh` isn't signed in. To
 use another name:
 
@@ -57,10 +61,34 @@ HOMETOP_NAME=dale npx hometop
 
 | Key | Action |
 | --- | --- |
-| `1`–`4`, `Tab`, `Shift-Tab`, click | Switch tabs |
-| `c` / `m` | Sort processes by CPU or memory (System tab) |
+| `Tab`, `Shift-Tab`, click | Switch tabs |
+| `o` / `s` / `a` | Open Overview, System or AI |
+| `1`–`5` | Hide or show a box |
+| `m`, `Esc` | Open the menu |
+| `?`, `h` | Help |
+| `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Scroll processes (System tab) |
 | `q`, `Ctrl-C` | Quit |
+
+Charts and contribution days show details when you hover them.
+
+## Menu and settings
+
+The menu (`m`) has Options, Help and Quit. Options lets you untick AI tools you
+don't want to see: an unticked tool disappears from every tab and hometop stops
+checking its limits. You can also turn temperatures on or off and set how often
+system stats refresh (1, 2 or 5 seconds).
+
+Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
+`$XDG_CONFIG_HOME/hometop/config.json`).
+
+## Temperatures
+
+hometop shows CPU, SSD and battery temperatures when the Xcode command-line
+tools are installed (`xcode-select --install`). It reads them with a small
+Swift helper (`helpers/temps.swift`) that asks macOS's sensor service, with no
+`sudo`. Without the command-line tools the temperatures stay hidden, and
+hometop never starts the helper.
 
 ## Privacy
 
@@ -80,6 +108,13 @@ npm run build:js    # compile to dist/ for npm
 ```
 
 `npm run update-prices` regenerates `src/prices.ts` from LiteLLM.
+
+## Credits
+
+hometop's look takes its inspiration from [btop](https://github.com/aristocratos/btop)
+by aristocratos (Apache-2.0): numbered boxes with hotkeys in their titles,
+braille graphs, and a menu. hometop is a separate TypeScript program and
+contains no btop code.
 
 ## License
 
