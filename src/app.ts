@@ -8,7 +8,7 @@ import type { Limits, ToolId } from "./core/types.ts"
 import { startUsageWorker, type WorkerMessage } from "./logs/client.ts"
 import { detectTools, providers } from "./providers/index.ts"
 import type { Provider } from "./providers/types.ts"
-import { handleKey, hiddenBoxes, historyLength, initialState, sampleEveryMs } from "./state.ts"
+import { handleKey, hiddenBoxes, historyLength, initialState } from "./state.ts"
 import { drawApp } from "./view/root.ts"
 
 const githubEveryMs = 600_000
@@ -39,7 +39,7 @@ function pushHistory<T>(history: T[], value: T) {
 function systemPoller(): Poller {
   const sampler = createSystemSampler()
   return createPoller({
-    delay: () => sampleEveryMs,
+    delay: () => state.config.intervalMs,
     run: async () => {
       const sample = await sampler.sample()
       state.system = sample
@@ -73,6 +73,7 @@ function limitPoller(provider: Provider & { limits: NonNullable<Provider["limits
   const poller = createPoller({
     delay,
     run: async () => {
+      if (state.config.untickedTools.includes(provider.id)) return
       lastProbeAt = Date.now()
       try {
         state.limits[provider.id] = { value: await probe(env), error: null, at: Date.now() }
@@ -166,9 +167,14 @@ function onKey(key: Key): boolean {
   }
   const previousTab = state.tab
   const previousConfig = JSON.stringify(state.config)
+  const previouslyUnticked = state.config.untickedTools
   const handled = handleKey(state, key)
   if (state.quitting) void quit()
   if (state.tab !== previousTab) pollers[0]?.now()
-  if (JSON.stringify(state.config) !== previousConfig) saveSettings()
+  if (JSON.stringify(state.config) !== previousConfig) {
+    saveSettings()
+    const reticked = previouslyUnticked.filter((tool) => !state.config.untickedTools.includes(tool))
+    for (const probe of limitProbes) if (reticked.includes(probe.tool)) probe.poller.now()
+  }
   return handled
 }

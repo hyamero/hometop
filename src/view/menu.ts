@@ -1,0 +1,112 @@
+import { center, type Frame, type Rect, text, truncate, widthOf, wrap } from "tui"
+import { mainItems, optionRows } from "../menu.ts"
+import type { State } from "../state.ts"
+import { drawLogo, logoSize } from "./banner.ts"
+import { onClick } from "./clicks.ts"
+import { drawBoxFrame } from "./frame.ts"
+import { type Inks, PANEL } from "./palette.ts"
+
+const logoWord = "hometop"
+
+const helpRows: [string, string][] = [
+  ["tab  shift+tab", "Switch tab"],
+  ["o  s  a", "Open Overview, System or AI"],
+  ["1 … 5", "Hide or show a box"],
+  ["⋯", "A box with no room right now"],
+  ["m  esc", "Open or close this menu"],
+  ["?  h", "Show this help"],
+  ["↑  ↓", "Scroll processes"],
+  ["←  →", "Change the process sort"],
+  ["q  ctrl+c", "Quit"],
+  ["mouse", "Click tabs, buttons and hint entries;"],
+  ["", "hover charts and contribution days"],
+]
+
+const footers = {
+  main: "↑↓ select   enter open   esc close",
+  options: "↑↓ select   enter toggle   ←→ change   esc back",
+  help: "esc back",
+}
+
+function swallowClicks(frame: Frame): void {
+  onClick(frame.rect, () => {})
+}
+
+function overlay(frame: Frame, columns: number, rows: number, name: string, footer: string, look: Inks): Rect {
+  const box = center(frame.rect, Math.min(columns, frame.rect.columns - 2), Math.min(rows, frame.rect.rows - 2))
+  const inner = drawBoxFrame(frame, box, { name, border: look.menuBorder }, look)
+  const footerY = box.y + box.rows - 1
+  const footerText = ` ${footer} `
+  if (widthOf(footerText) + 4 <= box.columns) text(frame, box.x + box.columns - 2 - widthOf(footerText), footerY, footerText, look.faint)
+  return inner
+}
+
+function centered(frame: Frame, rect: Rect, y: number, value: string, style: number): number {
+  const x = rect.x + Math.max(0, Math.floor((rect.columns - widthOf(value)) / 2))
+  text(frame, x, y, value, style, rect)
+  return x
+}
+
+function drawMain(frame: Frame, state: State, look: Inks): void {
+  const logo = logoSize(logoWord, 44)
+  const inner = overlay(frame, 50, logo.rows + mainItems.length * 2 + 4, "menu", footers.main, look)
+  drawLogo(frame, { ...inner, rows: logo.rows }, logoWord, state.now, PANEL)
+  const selected = state.menu?.index ?? 0
+  mainItems.forEach((item, index) => {
+    const y = inner.y + logo.rows + 1 + index * 2
+    if (y >= inner.y + inner.rows) return
+    const active = index === selected
+    const label = active ? `▸ ${item.label} ◂` : `  ${item.label}  `
+    const x = centered(frame, inner, y, label, active ? look.selected : look.plain)
+    text(frame, x + 2, y, item.label.charAt(0), active ? look.selectedHotkey : look.hotkey)
+    onClick({ x, y, columns: widthOf(label), rows: 1 }, () => {
+      if (item.page === "quit") state.quitting = true
+      else state.menu = { page: item.page, index: 0 }
+    })
+  })
+}
+
+function drawOptions(frame: Frame, state: State, look: Inks): void {
+  const rows = optionRows(state)
+  const inner = overlay(frame, 76, rows.length + 6, "options", footers.options, look)
+  const listWidth = Math.min(32, Math.floor(inner.columns / 2))
+  const selected = state.menu?.index ?? 0
+  text(frame, inner.x, inner.y, "AI tools", look.muted, inner)
+  rows.forEach((row, index) => {
+    const y = inner.y + 1 + index + (index >= state.detected.length ? 1 : 0)
+    if (y >= inner.y + inner.rows) return
+    const active = index === selected
+    const line = `${row.label}${row.value ? `  ${row.value}` : ""}`
+    text(frame, inner.x, y, truncate(` ${line}`.padEnd(listWidth), listWidth), active ? look.selected : look.plain)
+    onClick({ x: inner.x, y, columns: listWidth, rows: 1 }, () => {
+      if (state.menu) state.menu.index = index
+      row.press()
+    })
+  })
+  const description = rows[selected]?.description ?? []
+  const pane = { x: inner.x + listWidth + 3, y: inner.y, columns: inner.columns - listWidth - 3, rows: inner.rows }
+  let y = pane.y
+  description.forEach((paragraph, index) => {
+    for (const line of wrap(paragraph, pane.columns)) text(frame, pane.x, y++, line, index === 0 ? look.bold : look.muted, pane)
+    y++
+  })
+}
+
+function drawHelp(frame: Frame, look: Inks): void {
+  const inner = overlay(frame, 64, helpRows.length + 4, "help", footers.help, look)
+  const keyWidth = Math.max(...helpRows.map(([key]) => widthOf(key))) + 2
+  helpRows.forEach(([key, description], index) => {
+    const y = inner.y + index
+    if (y >= inner.y + inner.rows) return
+    text(frame, inner.x + keyWidth - 2 - widthOf(key), y, key, look.hotkey, inner)
+    text(frame, inner.x + keyWidth, y, description, look.plain, inner)
+  })
+}
+
+export function drawMenu(frame: Frame, state: State, look: Inks): void {
+  if (!state.menu) return
+  swallowClicks(frame)
+  if (state.menu.page === "main") drawMain(frame, state, look)
+  if (state.menu.page === "options") drawOptions(frame, state, look)
+  if (state.menu.page === "help") drawHelp(frame, look)
+}

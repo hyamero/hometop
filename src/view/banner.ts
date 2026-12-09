@@ -176,3 +176,20 @@ export function drawBanner(frame: Frame, rect: Rect, state: State, name: string,
     if (textX + widthOf(line.text) <= area.x + area.columns) text(frame, textX, firstY + index, line.text, line.style)
   })
 }
+
+export function logoSize(word: string, columns: number): { scale: number; columns: number; rows: number } {
+  const bitmap = bannerBitmap(word)
+  const scale = pixelWidth(bitmap, 2) <= columns ? 2 : 1
+  return { scale, columns: pixelWidth(bitmap, scale), rows: Math.ceil(pixelHeight(scale) / 2) }
+}
+
+export function drawLogo(frame: Frame, rect: Rect, word: string, now: number, background: number): void {
+  const { scale, columns } = logoSize(word, rect.columns)
+  const left = rect.x + Math.max(0, Math.floor((rect.columns - columns) / 2))
+  fillCells(rect, background)
+  drawLetters(bannerBitmap(word), left, rect.y * 2, scale)
+  const phase = Math.floor(now / twinkleMs) % 2
+  sparkle(left - 2, rect.y * 2 + 1, phase === 0, background)
+  sparkle(left + columns + 1, rect.y * 2 + pixelHeight(scale) - 2, phase === 1, background)
+  flush(frame, rect)
+}
