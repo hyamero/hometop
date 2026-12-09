@@ -44,7 +44,7 @@ export function makeInks(frame: Frame) {
     bold: ink(frame, WHITE, PANEL, true),
     muted: ink(frame, MUTED, PANEL),
     faint: ink(frame, FAINT, PANEL),
-    border: ink(frame, GRID + 0x202020, PANEL),
+    border: ink(frame, 0x2c2c2c, PANEL),
     green: ink(frame, GREEN, PANEL),
     amber: ink(frame, AMBER, PANEL),
     red: ink(frame, RED, PANEL),
