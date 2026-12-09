@@ -35,3 +35,20 @@ export function stepper(): (seconds: number) => number {
     return delta
   }
 }
+
+export type Joint = { x: number; y: number; normalX: number; normalY: number }
+type Path = (phase: number) => readonly [number, number]
+
+/** Points one pixel apart along where a swimmer has just been, so its body bends through turns. */
+export function spine(at: Path, phase: number, joints: number): Joint[] {
+  const [headX, headY] = at(phase)
+  const [backX, backY] = at(phase - 0.02)
+  const pace = Math.max(0.01, Math.hypot(headX - backX, headY - backY) / 0.02)
+  const gap = Math.min(3, 1.1 / pace)
+  return Array.from({ length: joints }, (_, joint) => {
+    const [x, y] = at(phase - joint * gap)
+    const [nextX, nextY] = at(phase - (joint + 1) * gap)
+    const length = Math.hypot(x - nextX, y - nextY) || 1
+    return { x, y, normalX: -(y - nextY) / length, normalY: (x - nextX) / length }
+  })
+}

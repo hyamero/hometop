@@ -1,7 +1,7 @@
 import { mix } from "../core/color.ts"
 import type { Canvas } from "./canvas.ts"
 import type { Mood } from "./mood.ts"
-import { disc, hash, stepper } from "./paint.ts"
+import { disc, hash, spine, stepper } from "./paint.ts"
 import type { Scene } from "./scenes.ts"
 
 const shallow = 0x23707a
@@ -91,16 +91,9 @@ function school(canvas: Canvas): Fish[] {
 }
 
 function drawFish(canvas: Canvas, fish: Fish, phase: number, seconds: number): void {
-  const [headX, headY] = fish.at(phase)
-  const [backX, backY] = fish.at(phase - 0.02)
-  const pace = Math.max(0.01, Math.hypot(headX - backX, headY - backY) / 0.02)
-  const gap = Math.min(3, 1.1 / pace)
-  const body = radii.map((radius, segment) => {
-    const [x, y] = fish.at(phase - segment * gap)
-    const [nextX, nextY] = fish.at(phase - (segment + 1) * gap)
-    const length = Math.hypot(x - nextX, y - nextY) || 1
+  const body = spine(fish.at, phase, radii.length).map((joint, segment) => {
     const sway = Math.sin(seconds * 6 - segment * 0.8) * (segment / radii.length) * 0.8
-    return { x: x + (-(y - nextY) / length) * sway, y: y + ((x - nextX) / length) * sway, radius }
+    return { x: joint.x + joint.normalX * sway, y: joint.y + joint.normalY * sway, radius: radii[segment] ?? 0.5 }
   })
   for (const part of body) disc(canvas, part.x + 2, part.y + 3, part.radius, (_x, _y, color) => mix(color, deep, 0.3))
   const fin = (segment: number, reach: number, back: number, spread: number) => {
