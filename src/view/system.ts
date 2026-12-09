@@ -1,10 +1,10 @@
-import { drawMeter, type Frame, type Rect, split, text, truncate } from "tui"
+import { type Frame, type Rect, split, text, truncate } from "tui"
 import { dataVolume, type Proc, type SystemSample } from "../collectors/system.ts"
 import { compactBytes } from "../core/format.ts"
-import type { State } from "../state.ts"
-import { AMBER, BLUE, colorInk, type Inks, PANEL, PURPLE, TEAL } from "./palette.ts"
-import { curve, fillCells, flush } from "./pixels.ts"
-import { drawPanel, toneInk } from "./widgets.ts"
+import { sampleEveryMs, type State } from "../state.ts"
+import { drawChart } from "./chart.ts"
+import { AMBER, BLUE, colorInk, type Inks, PURPLE, TEAL } from "./palette.ts"
+import { drawPanel, thinBar, toneInk } from "./widgets.ts"
 
 const share = (used: number, size: number) => (size > 0 ? (used / size) * 100 : 0)
 const gib = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)}G`
@@ -15,14 +15,15 @@ function percentMeter(frame: Frame, rect: Rect, label: string, used: number, loo
   const meterWidth = Math.max(0, rect.columns - label.length - suffixText.length - 2)
   text(frame, rect.x, rect.y, label, look.muted)
   const tone = toneInk(frame, used)
-  drawMeter(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, used / 100, { style: tone, track: look.track })
+  thinBar(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, used / 100, tone, look.track)
   text(frame, meterX + meterWidth + 1, rect.y, suffixText, tone, rect)
 }
 
-function drawCpu(frame: Frame, rect: Rect, state: State, sample: SystemSample, look: Inks) {
+const coreColumns = (columns: number) => (columns >= 60 ? 3 : 2)
+
+function drawCpu(frame: Frame, rect: Rect, sample: SystemSample, look: Inks) {
   const inner = drawPanel(frame, rect, `CPU ${Math.round(sample.cpuTotal)}%`, look, `${sample.cpuCores.length} cores`)
-  const columns = inner.columns >= 60 ? 3 : 2
-  const coreRows = Math.ceil(sample.cpuCores.length / columns)
+  const columns = coreColumns(inner.columns)
   const slots = split({ ...inner, rows: 1 }, "columns", Array(columns).fill(-1), 2)
   const labelWidth = String(sample.cpuCores.length - 1).length
   sample.cpuCores.forEach((used, index) => {
@@ -31,12 +32,10 @@ function drawCpu(frame: Frame, rect: Rect, state: State, sample: SystemSample, l
     if (!slot || row >= inner.rows) return
     percentMeter(frame, { ...slot, y: inner.y + row }, String(index).padStart(labelWidth), used, look)
   })
-  const history = { ...inner, y: inner.y + coreRows, rows: inner.rows - coreRows }
-  if (history.rows < 2) return
-  fillCells(history, PANEL)
-  curve(history, state.cpuHistory, 100, BLUE)
-  flush(frame, history)
 }
+
+const memoryRows = 7
+const minChartHeight = 6
 
 const memoryParts = [
   { key: "app", label: "app", color: BLUE },
@@ -51,10 +50,10 @@ function drawMemory(frame: Frame, rect: Rect, sample: SystemSample, look: Inks) 
   let x = inner.x
   for (const part of memoryParts) {
     const width = Math.round((memory[part.key] / Math.max(1, memory.total)) * inner.columns)
-    text(frame, x, inner.y, "█".repeat(Math.max(0, Math.min(width, inner.x + inner.columns - x))), colorInk(frame, part.color))
+    text(frame, x, inner.y, "━".repeat(Math.max(0, Math.min(width, inner.x + inner.columns - x))), colorInk(frame, part.color))
     x += width
   }
-  if (x < inner.x + inner.columns) text(frame, x, inner.y, "░".repeat(inner.x + inner.columns - x), look.track)
+  if (x < inner.x + inner.columns) text(frame, x, inner.y, "─".repeat(inner.x + inner.columns - x), look.track)
   const legend = [
     ...memoryParts.map((part) => ({ label: part.label, value: gib(memory[part.key]), color: colorInk(frame, part.color) })),
     { label: "free", value: gib(memory.free), color: look.faint },
@@ -66,19 +65,42 @@ function drawMemory(frame: Frame, rect: Rect, sample: SystemSample, look: Inks) 
     const slot = slots[index % legendColumns]
     const y = inner.y + 1 + Math.floor(index / legendColumns)
     if (!slot || y >= inner.y + inner.rows) return
-    text(frame, slot.x, y, "■ ", entry.color)
+    text(frame, slot.x, y, "● ", entry.color)
     text(frame, slot.x + 2, y, entry.label, look.muted)
     text(frame, slot.x + slot.columns - entry.value.length, y, entry.value, look.plain)
   })
 }
 
+const clockTime = (ms: number) => new Date(ms).toTimeString().slice(0, 8)
+
+function historyAxis(points: number): string[] {
+  const minutes = Math.round((points * sampleEveryMs) / 60_000)
+  return minutes >= 2 ? [`-${minutes}m`, `-${Math.round(minutes / 2)}m`, "now"] : ["", "now"]
+}
+
+function historySpec(sample: SystemSample, points: number) {
+  return {
+    pointLabel: (index: number) => clockTime(sample.at - (points - 1 - index) * sampleEveryMs),
+    axis: historyAxis(points),
+  }
+}
+
+function drawHistory(frame: Frame, rect: Rect, state: State, sample: SystemSample, look: Inks) {
+  const series = [
+    { name: "CPU", color: BLUE, values: state.cpuHistory },
+    ...(state.gpuHistory.length > 0 ? [{ name: "GPU", color: PURPLE, values: state.gpuHistory }] : []),
+    { name: "MEM", color: TEAL, values: state.memHistory },
+  ]
+  const points = Math.max(...series.map((entry) => entry.values.length))
+  drawChart(frame, rect, "History", { series, ceiling: 100, format: (value) => `${Math.round(value)}%`, ...historySpec(sample, points) }, look)
+}
+
 function drawNetwork(frame: Frame, rect: Rect, state: State, sample: SystemSample, look: Inks) {
-  const inner = drawPanel(frame, rect, "Network", look, `↓${compactBytes(sample.netIn)}/s ↑${compactBytes(sample.netOut)}/s`)
-  const peak = Math.max(1, ...state.netHistory.map((point) => Math.max(point.in, point.out)))
-  fillCells(inner, PANEL)
-  curve(inner, state.netHistory.map((point) => point.in), peak, BLUE)
-  curve(inner, state.netHistory.map((point) => point.out), peak, TEAL)
-  flush(frame, inner)
+  const series = [
+    { name: "download", legend: `↓ ${compactBytes(sample.netIn)}/s`, color: BLUE, values: state.netHistory.map((point) => point.in) },
+    { name: "upload", legend: `↑ ${compactBytes(sample.netOut)}/s`, color: TEAL, values: state.netHistory.map((point) => point.out) },
+  ]
+  drawChart(frame, rect, "Network", { series, format: (value) => `${compactBytes(value)}/s`, ...historySpec(sample, state.netHistory.length) }, look)
 }
 
 export const volumeName = (mount: string) => (mount === dataVolume ? "/" : mount.replace(/^\/Volumes\//, ""))
@@ -124,17 +146,18 @@ export function drawSystem(frame: Frame, rect: Rect, state: State, look: Inks): 
     text(frame, body.x, body.y + 1, "collecting system stats…", look.screen)
     return
   }
-  const disksHeight = 2 + Math.max(2, sample.volumes.length + (sample.battery ? 1 : 0))
-  const coreRows = Math.ceil(sample.cpuCores.length / (body.columns / 2 >= 62 ? 3 : 2))
-  const topMin = 2 + Math.max(coreRows, 7)
-  const flexible = Math.max(0, body.rows - disksHeight - topMin - 8)
-  const topHeight = topMin + Math.floor(flexible / 2)
-  const [top, middle, bottom] = split(body, "rows", [topHeight, disksHeight, -1])
+  const coreRows = Math.ceil(sample.cpuCores.length / coreColumns(Math.floor(body.columns / 2) - 4))
+  const topHeight = 2 + Math.max(coreRows, memoryRows)
+  const rest = body.rows - topHeight
+  const chartHeight = Math.max(minChartHeight, Math.floor(rest / 2))
+  const [top, middle, bottom] = split(body, "rows", [topHeight, chartHeight, -1])
   const [cpuRect, memoryRect] = split(top ?? body, "columns", [-1, -1], 1)
-  const [networkRect, disksRect] = split(middle ?? body, "columns", [-1, -1], 1)
-  if (cpuRect) drawCpu(frame, cpuRect, state, sample, look)
+  const [historyRect, networkRect] = split(middle ?? body, "columns", [-1, -1], 1)
+  const [disksRect, processRect] = split(bottom ?? body, "columns", [-2, -3], 1)
+  if (cpuRect) drawCpu(frame, cpuRect, sample, look)
   if (memoryRect) drawMemory(frame, memoryRect, sample, look)
-  if (networkRect && networkRect.rows >= 3) drawNetwork(frame, networkRect, state, sample, look)
+  if (historyRect && historyRect.rows >= minChartHeight) drawHistory(frame, historyRect, state, sample, look)
+  if (networkRect && networkRect.rows >= minChartHeight) drawNetwork(frame, networkRect, state, sample, look)
   if (disksRect && disksRect.rows >= 3) drawDisks(frame, disksRect, sample, look)
-  if (bottom && bottom.rows >= 3) drawProcesses(frame, bottom, state, look)
+  if (processRect && processRect.rows >= 3) drawProcesses(frame, processRect, state, look)
 }

@@ -5,8 +5,8 @@ import { dayOffset, formatDay, localDay } from "../core/time.ts"
 import type { ToolId } from "../core/types.ts"
 import { providerFor } from "../providers/index.ts"
 import { type State, visibleTools } from "../state.ts"
-import { colorInk, type Inks, PANEL, toolColors } from "./palette.ts"
-import { block, fillCells, flush } from "./pixels.ts"
+import { drawChart } from "./chart.ts"
+import { colorInk, type Inks, toolColors } from "./palette.ts"
 import { cardTitle, hasUsage, limitsFor, meterRow, drawPanel } from "./widgets.ts"
 
 const periods = [
@@ -83,47 +83,36 @@ function drawModels(frame: Frame, rect: Rect, state: State, tools: ToolId[], loo
   })
 }
 
-function drawDailyChart(frame: Frame, rect: Rect, state: State, tools: ToolId[], look: Inks) {
-  const inner = drawPanel(frame, rect, "Last 30 days", look)
+const chartDays = 30
+const shortDay = (day: string) => formatDay(day).replace(/ \d{4}$/, "")
+
+export function drawTokenChart(frame: Frame, rect: Rect, state: State, tools: ToolId[], look: Inks): void {
   const today = localDay(state.now)
-  const days = Array.from({ length: 30 }, (_, index) => dayOffset(today, index - 29))
+  const days = Array.from({ length: chartDays }, (_, index) => dayOffset(today, index - (chartDays - 1)))
   const usageTools = tools.filter(hasUsage)
-  const totals = days.map((day) =>
-    usageTools.map((tool) => summarize(state.usage?.entries ?? [], { tool, from: day, to: day }).tokens),
+  const shown = new Set(usageTools)
+  const entries = (state.usage?.entries ?? []).filter((entry) => shown.has(entry.tool))
+  const dayOf = (index: number) => days[index] ?? today
+  drawChart(
+    frame,
+    rect,
+    "AI tokens · per day",
+    {
+      series: usageTools.map((tool) => ({
+        name: providerFor(tool).name,
+        color: toolColors[tool],
+        values: days.map((day) => summarize(entries, { tool, from: day, to: day }).tokens),
+      })),
+      format: compactTokens,
+      pointLabel: (index) => formatDay(dayOf(index)),
+      axis: [shortDay(dayOf(0)), shortDay(dayOf(chartDays / 2)), "today"],
+      extra: (index) => {
+        const total = summarize(entries, { from: dayOf(index), to: dayOf(index) })
+        return [{ label: "total", value: `${compactTokens(total.tokens)} · ${money(total.cost, total.unpriced)}` }]
+      },
+    },
+    look,
   )
-  const peak = Math.max(1, ...totals.map((values) => values.reduce((sum, value) => sum + value, 0)))
-  const legend = usageTools.map((tool) => ({ tool, name: providerFor(tool).name }))
-  let x = inner.x
-  for (const entry of legend) {
-    x = text(frame, x, inner.y, "■ ", colorInk(frame, toolColors[entry.tool]), inner)
-    x = text(frame, x, inner.y, `${entry.name}  `, look.muted, inner)
-  }
-  const peakLabel = `peak ${compactTokens(peak)}/day`
-  text(frame, inner.x + inner.columns - peakLabel.length, inner.y, peakLabel, look.faint, inner)
-  const chart = { x: inner.x, y: inner.y + 1, columns: inner.columns, rows: inner.rows - 2 }
-  if (chart.rows < 1) return
-  fillCells(chart, PANEL)
-  const step = Math.max(1, Math.floor(chart.columns / days.length))
-  const barWidth = Math.max(1, step - 1)
-  const left = chart.x + chart.columns - step * days.length + (step - barWidth)
-  const bottom = (chart.y + chart.rows) * 2
-  const pixelsTall = chart.rows * 2
-  totals.forEach((values, dayIndex) => {
-    let top = bottom
-    values.forEach((value, toolIndex) => {
-      const tool = usageTools[toolIndex]
-      if (!tool) return
-      const height = Math.round((value / peak) * pixelsTall)
-      const barLeft = left + dayIndex * step
-      if (barLeft >= chart.x) block(barLeft, top - height, barLeft + barWidth, top, toolColors[tool])
-      top -= height
-    })
-  })
-  flush(frame, chart)
-  const labelY = inner.y + inner.rows - 1
-  const firstDay = days[0] ?? today
-  text(frame, Math.max(inner.x, left), labelY, formatDay(firstDay).replace(/ \d{4}$/, ""), look.faint, inner)
-  text(frame, inner.x + inner.columns - 5, labelY, "today", look.faint, inner)
 }
 
 export function drawAi(frame: Frame, rect: Rect, state: State, look: Inks): void {
@@ -150,5 +139,5 @@ export function drawAi(frame: Frame, rect: Rect, state: State, look: Inks): void
     y += height
   })
   if (modelsArea && modelsArea.rows >= 3) drawModels(frame, modelsArea, state, tools, look)
-  if (chartArea && chartArea.rows >= 5) drawDailyChart(frame, chartArea, state, tools, look)
+  if (chartArea && chartArea.rows >= 6) drawTokenChart(frame, chartArea, state, tools, look)
 }
