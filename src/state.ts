@@ -6,6 +6,7 @@ import { type Config, defaultConfig } from "./core/config.ts"
 import type { Owner } from "./core/greeting.ts"
 import type { Limits, ToolId } from "./core/types.ts"
 import type { UsageSnapshot } from "./logs/messages.ts"
+import { menuKey } from "./menu.ts"
 import { providers } from "./providers/index.ts"
 import { boxIds, tabs } from "./tabs.ts"
 import { clickAt } from "./view/clicks.ts"
@@ -40,7 +41,6 @@ export type State = {
 }
 
 export const historyLength = 120
-export const sampleEveryMs = 2_000
 const recentMs = 30 * 24 * 60 * 60 * 1000
 
 export function initialState(now: number, owner: Owner = { override: null, account: "" }, config = defaultConfig(false)): State {
@@ -124,18 +124,13 @@ export function cycleSort(state: State, step: number): true {
 
 const tabLetters = tabs.map((tab) => tab.label.charAt(0).toLowerCase())
 
-function handleMenuKey(state: State, key: Key): boolean {
-  if (matchesShortcut(key, "escape")) state.menu = null
-  return true
-}
-
 export function handleKey(state: State, key: Key): boolean {
   if (key.name === "mouse") {
     if (isPointerMove(key)) return true
     if (key.mouse?.action !== "press") return false
     return clickAt(key.mouse.x, key.mouse.y)
   }
-  if (state.menu) return handleMenuKey(state, key)
+  if (state.menu) return menuKey(state, key)
   if (matchesShortcut(key, "shift+tab")) return setTab(state, state.tab - 1)
   if (matchesShortcut(key, "tab")) return setTab(state, state.tab + 1)
   if (matchesShortcut(key, "escape") || matchesShortcut(key, "m")) return openMenu(state)

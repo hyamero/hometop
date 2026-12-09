@@ -7,6 +7,7 @@ import { type BoxView, layoutBoxes } from "./boxes.ts"
 import { beginClicks } from "./clicks.ts"
 import { drawHeader } from "./header.ts"
 import { drawHintBar } from "./hints.ts"
+import { drawMenu } from "./menu.ts"
 import { beginHover, drawTip } from "./hover.ts"
 import { overviewBoxes } from "./overview.ts"
 import { type Inks, inksFor } from "./palette.ts"
@@ -55,5 +56,6 @@ export function drawApp(frame: Frame, state: State): void {
   drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, state.now, name, look, select)
   const dropped = drawBoxes(frame, { x: 1, y: 1, columns: columns - 2, rows: rows - 2 }, state, look)
   drawHintBar(frame, { x: 0, y: rows - 1, columns, rows: 1 }, state, dropped, look)
+  drawMenu(frame, state, look)
   drawTip(frame, look)
 }

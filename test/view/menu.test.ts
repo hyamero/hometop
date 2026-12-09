@@ -1,0 +1,98 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { fixtureState } from "./fixture-state.ts"
+import { open, screenText } from "./helpers.ts"
+
+test("m opens the menu and o opens its options", () => {
+  const state = fixtureState()
+  const app = open(state)
+  app.press("m")
+  const menu = screenText(app)
+  for (const item of ["Options", "Help", "Quit"]) assert.match(menu, new RegExp(item))
+  app.press("o")
+  assert.equal(state.menu?.page, "options")
+  assert.match(screenText(app), /Codex/)
+  assert.match(screenText(app), /Update interval/)
+})
+
+test("unticking a tool hides it everywhere once the menu closes", () => {
+  const state = fixtureState()
+  const app = open(state, 120, 40)
+  assert.match(screenText(app), /Codex/)
+  app.press("m")
+  app.press("o")
+  const codexRow = state.detected.indexOf("codex")
+  for (let step = 0; step < codexRow; step++) app.press("down")
+  app.press("enter")
+  assert.deepEqual(state.config.untickedTools, ["codex"])
+  assert.match(screenText(app), /☐ Codex/)
+  app.press("escape")
+  app.press("escape")
+  assert.equal(state.menu, null)
+  assert.doesNotMatch(screenText(app), /Codex/)
+})
+
+test("? opens the help page with every key", () => {
+  const state = fixtureState()
+  const app = open(state)
+  app.press("?")
+  const screen = screenText(app)
+  assert.match(screen, /Hide or show a box/)
+  assert.match(screen, /Change the process sort/)
+  assert.match(screen, /⋯/)
+})
+
+test("keys go to the menu, not the boxes beneath it", () => {
+  const state = fixtureState()
+  const app = open(state)
+  app.press("m")
+  app.press("2")
+  app.press("tab")
+  assert.deepEqual(state.config.hidden.overview, [])
+  assert.equal(state.tab, 0)
+})
+
+test("the interval row cycles with left and right", () => {
+  const state = fixtureState()
+  const app = open(state)
+  app.press("m")
+  app.press("o")
+  for (let step = 0; step < state.detected.length + 1; step++) app.press("down")
+  assert.match(screenText(app), /Update interval/)
+  app.press("right")
+  assert.equal(state.config.intervalMs, 5000)
+  app.press("right")
+  assert.equal(state.config.intervalMs, 1000)
+  app.press("left")
+  assert.equal(state.config.intervalMs, 5000)
+})
+
+test("q in the menu quits", () => {
+  const state = fixtureState()
+  const app = open(state)
+  app.press("m")
+  app.press("q")
+  assert.equal(state.quitting, true)
+})
+
+test("escape steps back from a page to the menu, then closes it", () => {
+  const state = fixtureState()
+  const app = open(state)
+  app.press("m")
+  app.press("h")
+  assert.equal(state.menu?.page, "help")
+  app.press("escape")
+  assert.equal(state.menu?.page, "main")
+  app.press("escape")
+  assert.equal(state.menu, null)
+})
+
+test("space ticks a tool again", () => {
+  const state = fixtureState()
+  state.config.untickedTools = ["claude"]
+  const app = open(state)
+  app.press("m")
+  app.press("o")
+  app.press("space")
+  assert.deepEqual(state.config.untickedTools, [])
+})
