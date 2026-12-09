@@ -214,3 +214,10 @@ test("the mood steps auto, day, night, rain", () => {
   })
   assert.deepEqual(seen, ["day", "night", "rain", "auto"])
 })
+
+test("a short terminal scrolls the options to keep the chosen row in view", () => {
+  const state = fixtureState()
+  const app = open(state, 60, 16)
+  openWallpaperRow(app, state, "Mood")
+  assert.match(screenText(app), /Mood +◂ Auto ▸/)
+})
