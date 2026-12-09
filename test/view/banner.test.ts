@@ -70,3 +70,11 @@ test("the wide banner is a borderless 8-bit title with a drop shadow and a highl
   assert.ok([...colors].some((color) => near(color, bannerColors.shadow)), "shadow")
   assert.ok([...colors].some((color) => near(color, bannerColors.highlight)), "highlight")
 })
+
+test("the banner stacks today's stats when they do not fit on one line", () => {
+  const state = fixtureState()
+  state.owner = { override: "hyamero", account: "" }
+  const lines = open(state, 160, 50).screen().slice(1, 8).join("\n")
+  assert.match(lines, /2-day streak/)
+  assert.match(lines, /2\.0M tokens today/)
+})

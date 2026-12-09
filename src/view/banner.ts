@@ -130,7 +130,7 @@ function fittingName(name: string, columns: number, scale: number): string {
   return shown
 }
 
-function todayLine(state: State): string {
+function todayParts(state: State): string[] {
   const today = localDay(state.now)
   const parts: string[] = []
   const calendar = state.github.calendar
@@ -139,10 +139,10 @@ function todayLine(state: State): string {
   const entries = (state.usage?.entries ?? []).filter((entry) => shown.has(entry.tool))
   const tokens = summarize(entries, { from: today, to: today }).tokens
   if (tokens > 0) parts.push(`${compactTokens(tokens)} tokens today`)
-  return parts.join(" · ")
+  return parts
 }
 
-const sparkleGap = 7
+const sparkleGap = 6
 const twinkleMs = 60_000
 
 export function drawBanner(frame: Frame, rect: Rect, state: State, name: string, _look: Inks): void {
@@ -160,9 +160,14 @@ export function drawBanner(frame: Frame, rect: Rect, state: State, name: string,
   sparkle(right + 4, top + pixelHeight(scale) - 2, phase === 1)
   flush(frame, area)
   const textX = right + sparkleGap
+  const room = area.x + area.columns - textX
+  const today = todayParts(state)
+  const joined = today.join(" · ")
+  const faint = ink(frame, FAINT, BACKGROUND)
+  const todayLines = widthOf(joined) <= room || area.rows < 3 ? [joined] : today
   const lines = [
     { text: `${greeting(state.now)},`, style: ink(frame, WHITE, BACKGROUND, true) },
-    { text: todayLine(state), style: ink(frame, FAINT, BACKGROUND) },
+    ...todayLines.map((line) => ({ text: line, style: faint })),
   ].filter((line) => line.text !== "")
   const firstY = area.y + Math.max(0, Math.floor((area.rows - lines.length) / 2))
   lines.forEach((line, index) => {

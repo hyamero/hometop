@@ -128,7 +128,7 @@ function drawTop(frame: Frame, rect: Rect, state: State, name: string | null, lo
     drawMachine(frame, rect, state, look)
     return
   }
-  const machineWidth = Math.max(machineColumns.least, Math.min(machineColumns.most, Math.floor(rect.columns * 0.4)))
+  const machineWidth = Math.max(machineColumns.least, Math.min(machineColumns.most, Math.floor(rect.columns * 0.38)))
   const [bannerRect, machineRect] = split(rect, "columns", [-1, machineWidth], 1)
   if (bannerRect) drawBanner(frame, bannerRect, state, name, look)
   if (machineRect) drawMachine(frame, machineRect, state, look)
