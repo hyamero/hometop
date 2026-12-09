@@ -5,6 +5,7 @@ import { cycleSort, type State } from "../state.ts"
 import type { BoxSize, BoxView } from "./boxes.ts"
 import { drawBraille } from "./braille.ts"
 import { drawChart, drawLegend, plotChart } from "./chart.ts"
+import { degrees } from "./machine.ts"
 import { drawBoxFrame, menuButton } from "./frame.ts"
 import { AMBER, BLUE, colorInk, type Inks, PURPLE, TEAL } from "./palette.ts"
 import { thinBar, toneInk } from "./widgets.ts"
@@ -46,7 +47,9 @@ function cpuSeries(state: State, sample: SystemSample) {
 
 function drawCpu(frame: Frame, rect: Rect, number: number, state: State, sample: SystemSample, look: Inks) {
   const series = cpuSeries(state, sample)
-  const inner = drawBoxFrame(frame, rect, { number, name: "cpu", buttons: [menuButton(state)] }, look)
+  const cpuTemps = state.temps?.cpu
+  const tempButton = cpuTemps ? [{ label: `${degrees(cpuTemps.mean)} max ${degrees(cpuTemps.max)}` }] : []
+  const inner = drawBoxFrame(frame, rect, { number, name: "cpu", buttons: [menuButton(state), ...tempButton] }, look)
   drawLegend(frame, rect, inner.titleEnd, series, look)
   if (inner.columns < chartBesideColumns) {
     drawCores(frame, inner, sample, coreColumns(inner.columns), look)
@@ -130,8 +133,9 @@ function drawNetwork(frame: Frame, rect: Rect, number: number, state: State, sam
 
 export const volumeName = (mount: string) => (mount === dataVolume ? "/" : mount.replace(/^\/Volumes\//, ""))
 
-function drawDisks(frame: Frame, rect: Rect, number: number, sample: SystemSample, look: Inks) {
-  const inner = drawBoxFrame(frame, rect, { number, name: "disks" }, look)
+function drawDisks(frame: Frame, rect: Rect, number: number, state: State, sample: SystemSample, look: Inks) {
+  const ssd = state.temps?.ssd
+  const inner = drawBoxFrame(frame, rect, { number, name: "disks", ...(ssd == null ? {} : { buttons: [{ label: `ssd ${degrees(ssd)}` }] }) }, look)
   const nameWidth = Math.min(14, Math.max(...sample.volumes.map((volume) => volumeName(volume.mount).length), 4))
   sample.volumes.forEach((volume, index) => {
     if (index >= inner.rows) return
@@ -142,7 +146,8 @@ function drawDisks(frame: Frame, rect: Rect, number: number, sample: SystemSampl
   const battery = sample.battery
   const row = inner.y + sample.volumes.length
   if (battery && row < inner.y + inner.rows) {
-    text(frame, inner.x, row, `battery ${battery.percent}% ${battery.charging ? "charging" : "on battery"}`, look.muted, inner)
+    const heat = state.temps?.battery == null ? "" : ` · ${degrees(state.temps.battery)}`
+    text(frame, inner.x, row, `battery ${battery.percent}% ${battery.charging ? "charging" : "on battery"}${heat}`, look.muted, inner)
   }
 }
 
@@ -184,7 +189,7 @@ export function systemBoxes(frame: Frame, state: State, look: Inks): Record<stri
     cpu: view("cpu", (columns) => ({ minRows: 5, minColumns: 40, rows: cpuRows(state, columns) }), (rect, number, s) => drawCpu(frame, rect, number, state, s, look)),
     mem: view("mem", () => ({ minRows: 5, minColumns: 30, rows: memoryRows + 2 }), (rect, number, s) => drawMemory(frame, rect, number, state, s, look)),
     net: view("net", () => ({ minRows: minChartHeight, minColumns: 30, rows: memoryRows + 2 }), (rect, number, s) => drawNetwork(frame, rect, number, state, s, look)),
-    disks: view("disks", () => ({ minRows: Math.min(4, volumes + 3), minColumns: 26, rows: "grow", weight: 2 }), (rect, number, s) => drawDisks(frame, rect, number, s, look)),
+    disks: view("disks", () => ({ minRows: Math.min(4, volumes + 3), minColumns: 26, rows: "grow", weight: 2 }), (rect, number, s) => drawDisks(frame, rect, number, state, s, look)),
     proc: { size: () => ({ minRows: 5, minColumns: 40, rows: "grow", weight: 3 }), draw: (rect, number) => drawProcesses(frame, rect, number, state, look) },
   }
 }

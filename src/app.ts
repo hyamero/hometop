@@ -1,6 +1,7 @@
 import { type Key, matchesShortcut, runApp } from "tui"
 import { fetchCalendar, loadCalendarCache, saveCalendarCache } from "./collectors/github.ts"
 import { createSystemSampler } from "./collectors/system.ts"
+import { canReadTemps, startTemps } from "./collectors/temps.ts"
 import { configPath, defaultConfig, loadConfig, saveConfig } from "./core/config.ts"
 import { cacheDir, currentEnv, type Env } from "./core/paths.ts"
 import { createPoller, type Poller } from "./core/poller.ts"
@@ -19,7 +20,8 @@ const afterResetMs = 5_000
 const env = currentEnv()
 const settingsPath = configPath(env)
 const owner = { override: env.vars.HOMETOP_NAME ?? null, account: env.vars.USER ?? "" }
-const state = initialState(Date.now(), owner, loadConfig(settingsPath, defaultConfig(false)))
+const tempsReadable = canReadTemps()
+const state = initialState(Date.now(), owner, loadConfig(settingsPath, defaultConfig(tempsReadable)))
 state.detected = detectTools(env)
 
 const app = runApp({ mouse: true, view: (frame) => drawApp(frame, state), keys: onKey })
@@ -138,6 +140,19 @@ const pollers = [systemPoller(), githubPoller(), ...limitProbes.map((probe) => p
 const worker = startUsageWorker(env, onUsage)
 for (const poller of pollers) poller.start()
 
+let temps: { stop(): void } | null = null
+function syncTemps() {
+  temps?.stop()
+  temps = null
+  state.temps = null
+  if (!state.config.temps || !tempsReadable) return
+  temps = startTemps(state.config.intervalMs, (reading) => {
+    state.temps = reading
+    redraw()
+  })
+}
+syncTemps()
+
 let clockTimer: ReturnType<typeof setTimeout> | undefined
 function tickClock() {
   redraw()
@@ -147,6 +162,7 @@ tickClock()
 
 async function quit() {
   for (const poller of pollers) poller.stop()
+  temps?.stop()
   clearTimeout(clockTimer)
   await worker.stop()
   app.exit(0)
@@ -167,7 +183,7 @@ function onKey(key: Key): boolean {
   }
   const previousTab = state.tab
   const previousConfig = JSON.stringify(state.config)
-  const previouslyUnticked = state.config.untickedTools
+  const { untickedTools: previouslyUnticked, temps: hadTemps, intervalMs: previousInterval } = state.config
   const handled = handleKey(state, key)
   if (state.quitting) void quit()
   if (state.tab !== previousTab) pollers[0]?.now()
@@ -175,6 +191,7 @@ function onKey(key: Key): boolean {
     saveSettings()
     const reticked = previouslyUnticked.filter((tool) => !state.config.untickedTools.includes(tool))
     for (const probe of limitProbes) if (reticked.includes(probe.tool)) probe.poller.now()
+    if (state.config.temps !== hadTemps || state.config.intervalMs !== previousInterval) syncTemps()
   }
   return handled
 }

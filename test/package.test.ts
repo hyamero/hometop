@@ -16,6 +16,7 @@ test("the build produces a runnable bin and a lean package", { timeout: 120_000 
   const files: string[] = pack.files.map((file: { path: string }) => file.path)
   assert.ok(files.includes("dist/main.js"))
   assert.ok(files.includes("NOTICE"))
+  assert.ok(files.includes("helpers/temps.swift"))
   assert.ok(files.includes("LICENSE"))
   for (const file of files) assert.doesNotMatch(file, /^(src|test|docs|scripts)\//)
 })
