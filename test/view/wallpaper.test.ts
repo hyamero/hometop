@@ -220,3 +220,14 @@ test("moving the pointer across the pond leaves a trail of ripples", () => {
   assert.equal(wallpaperRippling(), true)
 })
 
+
+test("clicking the bank leaves the pond still; clicking the water ripples it", () => {
+  const state = fixtureState()
+  state.config.wallpaper.scene = "garden"
+  const app = open(state, 200, 60)
+  const top = rowOf(app.screen(), /stone garden · koi├/)
+  app.click(100, top + 1)
+  assert.equal(wallpaperRippling(), false, "the top bank")
+  app.click(100, top + 8)
+  assert.equal(wallpaperRippling(), true, "the middle of the pond")
+})

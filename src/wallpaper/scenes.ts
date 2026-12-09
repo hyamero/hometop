@@ -15,6 +15,8 @@ export type Scene = {
   draw(canvas: Canvas, seconds: number, mood: Mood): void
   /** Lanterns and other lights, drawn after grading so night does not dim them. */
   lights?(canvas: Canvas, seconds: number, mood: Mood): void
+  /** Where ripples can run, once the scene has drawn at this size. Left out, they run everywhere. */
+  wet?(x: number, y: number): boolean
 }
 
 export const noScene = { id: "none", name: "None" }

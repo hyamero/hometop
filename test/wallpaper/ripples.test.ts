@@ -57,3 +57,30 @@ test("a long pause does not run the water ahead in one burst", () => {
   ripples.advance(60_000)
   assert.equal(ripples.moving, true, "a stall of a minute still shows the ripple")
 })
+
+const leftHalfWet = (x: number) => x < 30
+
+test("a drop on the bank makes no ripple", () => {
+  const ripples = createRipples(60, 40)
+  ripples.shore(leftHalfWet)
+  ripples.drop(45, 20, 3)
+  assert.equal(ripples.moving, false)
+})
+
+test("ripples stop at the shore and leave the bank still", () => {
+  const ripples = createRipples(60, 40)
+  ripples.shore(leftHalfWet)
+  ripples.drop(25, 20, 3)
+  frames(ripples, 12)
+  const spots = changed(60, 40, ripples.refract)
+  assert.ok(spots.length > 0, "the water bends")
+  assert.deepEqual(spots.filter(({ x }) => x >= 30), [], "the bank does not")
+})
+
+test("a pond whose shore changes takes the new shore", () => {
+  const ripples = createRipples(60, 40)
+  ripples.shore(leftHalfWet)
+  ripples.shore(null)
+  ripples.drop(45, 20, 3)
+  assert.equal(ripples.moving, true)
+})
