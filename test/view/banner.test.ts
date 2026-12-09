@@ -38,3 +38,8 @@ test("the 80×24 overview has no banner", () => {
   const lines = open(fixtureState(), 80, 24).screen()
   assert.match(lines[2] ?? "", /Claude/)
 })
+
+test("a narrow header still shows the name beside the clock", () => {
+  const header = open(fixtureState(), 80, 24).screen()[0] ?? ""
+  assert.match(header, /octo · Wed 9 Dec 18:42/)
+})

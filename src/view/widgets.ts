@@ -31,7 +31,7 @@ export function drawPanel(frame: Frame, rect: Rect, title: string, look: Inks, r
 }
 
 const percentWidth = 4
-const resetWidth = 7
+const resetWidth = 8
 
 const hasReset = (window: LimitWindow, now: number) => window.resetsAt !== null && window.resetsAt <= now
 
