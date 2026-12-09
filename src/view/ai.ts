@@ -7,7 +7,9 @@ import { providerFor } from "../providers/index.ts"
 import { type State, visibleTools } from "../state.ts"
 import { drawChart } from "./chart.ts"
 import { colorInk, type Inks, toolColors } from "./palette.ts"
-import { cardTitle, hasUsage, limitsFor, meterRow, drawPanel } from "./widgets.ts"
+import type { BoxView } from "./boxes.ts"
+import { drawBoxFrame, menuButton } from "./frame.ts"
+import { hasUsage, limitsFor, meterRow, toolHeading } from "./widgets.ts"
 
 const periods = [
   { label: "today", days: 1 },
@@ -17,27 +19,63 @@ const periods = [
 
 function limitLines(tool: ToolId, state: State): number {
   const { limits } = limitsFor(tool, state)
-  if (!limits) return providerFor(tool).limits ? 1 : 0
+  if (!limits) return 1
   return limits.windows.length + limits.notes.length
 }
 
-function drawLimits(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks) {
-  const resolved = limitsFor(tool, state)
-  const inner = drawPanel(frame, rect, cardTitle(tool, resolved), look)
-  const limits = resolved.limits
+function drawToolLimits(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks) {
+  toolHeading(frame, rect.x, rect.y, tool, state, look, rect)
+  const body = { ...rect, y: rect.y + 1, rows: rect.rows - 1 }
+  const limits = limitsFor(tool, state).limits
   if (!limits) {
     const note = !providerFor(tool).limits ? "no plan limits" : state.limits[tool] ? "limits unavailable" : "checking limits…"
-    text(frame, inner.x, inner.y, note, look.faint, inner)
+    if (body.rows > 0) text(frame, body.x, body.y, note, look.faint, body)
     return
   }
   const labelWidth = Math.max(6, ...limits.windows.map((window) => window.label.length + 1))
   limits.windows.forEach((window, index) => {
-    if (index < inner.rows) meterRow(frame, { ...inner, y: inner.y + index, rows: 1 }, window, state.now, look, labelWidth)
+    if (index < body.rows) meterRow(frame, { ...body, y: body.y + index, rows: 1 }, window, state.now, look, labelWidth)
   })
   limits.notes.forEach((note, index) => {
-    const y = inner.y + limits.windows.length + index
-    if (y < inner.y + inner.rows) text(frame, inner.x, y, note, look.faint, inner)
+    const y = body.y + limits.windows.length + index
+    if (y < body.y + body.rows) text(frame, body.x, y, note, look.faint, body)
   })
+}
+
+const limitColumnWidth = 40
+const limitGap = 3
+
+function limitGroups(tools: ToolId[], columns: number): ToolId[][] {
+  const perRow = Math.max(1, Math.floor((columns + limitGap) / (limitColumnWidth + limitGap)))
+  const groups: ToolId[][] = []
+  for (let index = 0; index < tools.length; index += perRow) groups.push(tools.slice(index, index + perRow))
+  return groups
+}
+
+const groupRows = (group: ToolId[], state: State) => 1 + Math.max(1, ...group.map((tool) => limitLines(tool, state)))
+
+function limitsRows(tools: ToolId[], state: State, columns: number): number {
+  const groups = limitGroups(tools, columns - 4)
+  return 2 + groups.reduce((sum, group) => sum + groupRows(group, state), 0) + Math.max(0, groups.length - 1)
+}
+
+function drawLimitsBox(frame: Frame, rect: Rect, number: number, state: State, tools: ToolId[], look: Inks) {
+  const inner = drawBoxFrame(frame, rect, { number, name: "limits", buttons: [menuButton(state)] }, look)
+  if (tools.length === 0) {
+    text(frame, inner.x, inner.y, "No AI coding tools found (Claude Code, Codex, OpenCode, Gemini CLI, Copilot).", look.faint, inner)
+    return
+  }
+  let y = inner.y
+  for (const group of limitGroups(tools, inner.columns)) {
+    const height = Math.min(groupRows(group, state), inner.y + inner.rows - y)
+    if (height <= 0) return
+    const slots = split({ ...inner, y, rows: height }, "columns", group.map(() => -1), limitGap)
+    group.forEach((tool, index) => {
+      const slot = slots[index]
+      if (slot) drawToolLimits(frame, slot, tool, state, look)
+    })
+    y += height + 1
+  }
 }
 
 type PeriodCell = { tokens: string; cost: string } | null
@@ -63,8 +101,8 @@ function modelRows(state: State, tools: ToolId[]): ModelRow[] {
   })
 }
 
-function drawModels(frame: Frame, rect: Rect, state: State, tools: ToolId[], look: Inks) {
-  const inner = drawPanel(frame, rect, "Tokens and API-equivalent cost", look)
+function drawModels(frame: Frame, rect: Rect, number: number, state: State, tools: ToolId[], look: Inks) {
+  const inner = drawBoxFrame(frame, rect, { number, name: "models", right: "tokens and API-equivalent cost" }, look)
   const rows = modelRows(state, tools)
   const toolWidth = 9
   const cellWidth = Math.min(18, Math.floor((inner.columns - toolWidth) / 4))
@@ -86,17 +124,22 @@ function drawModels(frame: Frame, rect: Rect, state: State, tools: ToolId[], loo
 const chartDays = 30
 const shortDay = (day: string) => formatDay(day).replace(/ \d{4}$/, "")
 
-export function drawTokenChart(frame: Frame, rect: Rect, state: State, tools: ToolId[], look: Inks): void {
+export function drawTokenChart(frame: Frame, rect: Rect, number: number, name: string, state: State, tools: ToolId[], look: Inks): void {
   const today = localDay(state.now)
   const days = Array.from({ length: chartDays }, (_, index) => dayOffset(today, index - (chartDays - 1)))
   const usageTools = tools.filter(hasUsage)
+  if (usageTools.length === 0) {
+    const inner = drawBoxFrame(frame, rect, { number, name }, look)
+    text(frame, inner.x, inner.y, state.indexing ? "indexing…" : "no token usage yet", look.faint, inner)
+    return
+  }
   const shown = new Set(usageTools)
   const entries = (state.usage?.entries ?? []).filter((entry) => shown.has(entry.tool))
   const dayOf = (index: number) => days[index] ?? today
   drawChart(
     frame,
     rect,
-    "AI tokens · per day",
+    { number, name: `${name} · per day` },
     {
       series: usageTools.map((tool) => ({
         name: providerFor(tool).name,
@@ -115,29 +158,21 @@ export function drawTokenChart(frame: Frame, rect: Rect, state: State, tools: To
   )
 }
 
-export function drawAi(frame: Frame, rect: Rect, state: State, look: Inks): void {
-  const body = { x: rect.x + 1, y: rect.y, columns: rect.columns - 2, rows: rect.rows }
+export function aiBoxes(frame: Frame, state: State, look: Inks): Record<string, BoxView> {
   const tools = visibleTools(state)
-  if (tools.length === 0) {
-    text(frame, body.x, body.y + 1, "No AI coding tools found (Claude Code, Codex, OpenCode, Gemini CLI, Copilot).", look.screen, body)
-    return
+  const usageTools = tools.filter(hasUsage)
+  return {
+    limits: {
+      size: (columns) => ({ minRows: 4, minColumns: limitColumnWidth, rows: Math.max(4, limitsRows(tools, state, columns)), weight: 3 }),
+      draw: (rect, number) => drawLimitsBox(frame, rect, number, state, tools, look),
+    },
+    chart: {
+      size: () => ({ minRows: 6, minColumns: 30, rows: "grow", weight: 2 }),
+      draw: (rect, number) => drawTokenChart(frame, rect, number, "chart", state, usageTools, look),
+    },
+    models: {
+      size: () => ({ minRows: 4, minColumns: 50, rows: 3 + Math.max(1, modelRows(state, tools).length) }),
+      draw: (rect, number) => drawModels(frame, rect, number, state, tools, look),
+    },
   }
-  const perRow = body.columns < 120 ? 2 : Math.max(2, Math.floor(body.columns / 50))
-  const groups: ToolId[][] = []
-  for (let index = 0; index < tools.length; index += perRow) groups.push(tools.slice(index, index + perRow))
-  const groupHeights = groups.map((group) => 2 + Math.max(1, ...group.map((tool) => limitLines(tool, state))))
-  const modelsHeight = Math.min(2 + 1 + modelRows(state, tools).length, Math.max(4, Math.floor(body.rows / 3)))
-  const [limitsArea, modelsArea, chartArea] = split(body, "rows", [groupHeights.reduce((a, b) => a + b, 0), modelsHeight, -1])
-  let y = limitsArea?.y ?? body.y
-  groups.forEach((group, index) => {
-    const height = groupHeights[index] ?? 3
-    const slots = split({ ...body, y, rows: height }, "columns", Array(perRow).fill(-1), 1)
-    group.forEach((tool, slotIndex) => {
-      const slot = slots[slotIndex]
-      if (slot && slot.y + slot.rows <= body.y + body.rows) drawLimits(frame, slot, tool, state, look)
-    })
-    y += height
-  })
-  if (modelsArea && modelsArea.rows >= 3) drawModels(frame, modelsArea, state, tools, look)
-  if (chartArea && chartArea.rows >= 6) drawTokenChart(frame, chartArea, state, tools, look)
 }

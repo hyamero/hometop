@@ -3,13 +3,13 @@ import { test } from "node:test"
 import { fixtureState } from "./fixture-state.ts"
 import { hover, open, screenText } from "./helpers.ts"
 
-const rowOf = (lines: string[], label: string) => lines.find((line) => new RegExp(`│ ${label} `).test(line)) ?? ""
+const rowOf = (lines: string[], label: string) => lines.find((line) => new RegExp(`(│ |  )${label} +[━─╸↓]`).test(line)) ?? ""
 
 test("the overview shows cpu, gpu, memory, network and disk in one compact panel", () => {
   const lines = open(fixtureState(), 120, 40).screen()
   const screen = lines.join("\n")
-  assert.match(screen, /This Mac/)
-  assert.match(screen, /up 7d 4h/)
+  assert.match(screen, /¹mac/)
+  assert.match(screen, /BAT▾ 84% · up 7d 4h/)
   assert.match(rowOf(lines, "CPU"), /23%/)
   assert.match(rowOf(lines, "GPU"), /62%/)
   assert.match(rowOf(lines, "MEM"), /14\.2\/32G.*● normal/)
@@ -19,8 +19,7 @@ test("the overview shows cpu, gpu, memory, network and disk in one compact panel
 
 test("the compact panel replaces the big cpu and network graphs", () => {
   const screen = screenText(open(fixtureState(), 120, 40))
-  assert.doesNotMatch(screen, /╭ CPU/)
-  assert.doesNotMatch(screen, /╭ Network/)
+  assert.doesNotMatch(screen, /¹cpu|³net/)
 })
 
 test("the panel has no gpu row when the gpu is unknown", () => {
@@ -41,5 +40,7 @@ test("machine rows show no hover tip and draw their history in braille dots", ()
   assert.ok(at)
   hover(app, at.x + 10, at.y)
   assert.equal(screenText(app), before)
-  assert.match(rowOf(app.screen(), "CPU"), /[\u2801-\u28ff]/)
+  const lines = app.screen()
+  const macBox = lines.slice(1, lines.findIndex((line) => line.includes("²ai")))
+  assert.match(macBox.join("\n"), /[\u2801-\u28ff]/)
 })

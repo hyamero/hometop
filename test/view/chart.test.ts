@@ -29,7 +29,7 @@ function chartPlot(app: ReturnType<typeof open>, title: string) {
 test("spare overview rows hold a daily token chart with axes and a legend", () => {
   const app = open(fixtureState(), 160, 50)
   const screen = screenText(app)
-  assert.match(screen, /AI tokens · per day/)
+  assert.match(screen, /tokens · per day/)
   assert.match(screen, /● Claude +● Codex/)
   assert.match(screen, /today/)
   assert.match(screen, /\d+(\.\d+)?M ┤|\d+(\.\d+)?M │|\d+(\.\d+)?M /)
@@ -37,7 +37,7 @@ test("spare overview rows hold a daily token chart with axes and a legend", () =
 
 test("hovering the token chart shows that day's tokens per tool", () => {
   const app = open(fixtureState(), 160, 50)
-  const { top, right } = chartPlot(app, "AI tokens · per day")
+  const { top, right } = chartPlot(app, "tokens · per day")
   hover(app, right - 2, top + 4)
   const screen = screenText(app)
   assert.match(screen, /9 Dec 2026/)
@@ -47,7 +47,7 @@ test("hovering the token chart shows that day's tokens per tool", () => {
 
 test("charts draw their series in braille dots", () => {
   const lines = open(fixtureState(), 160, 50).screen()
-  const top = lines.findIndex((line) => line.includes("AI tokens · per day"))
+  const top = lines.findIndex((line) => line.includes("tokens · per day"))
   assert.match(lines.slice(top, top + 20).join("\n"), /[\u2801-\u28ff]/)
 })
 
@@ -61,7 +61,7 @@ test("hovering the cpu chart shows the sample's time and value", () => {
   const state = fixtureState()
   state.tab = 1
   const app = open(state, 120, 40)
-  const at = app.find("History")
+  const at = app.find("¹cpu")
   assert.ok(at)
   hover(app, at.x + 30, at.y + 2)
   assert.match(screenText(app), /\d\d:\d\d:\d\d[\s\S]*● CPU\s+\d+%/)
@@ -70,7 +70,7 @@ test("hovering the cpu chart shows the sample's time and value", () => {
 test("a short chart labels each axis row once", () => {
   const state = fixtureState()
   state.tab = 1
-  const screen = screenText(open(state))
+  const screen = screenText(open(state, 100, 24))
   assert.doesNotMatch(screen, /175%/)
   assert.match(screen, /100%/)
 })
@@ -81,14 +81,15 @@ test("a shorter series lines up with the others at the newest sample", () => {
   state.gpuHistory = Array(110).fill(60)
   const app = open(state, 120, 40)
   const lines = app.screen()
-  const top = lines.findIndex((line) => line.includes("History"))
-  const right = (lines[top] ?? "").indexOf("╮")
-  hover(app, right - 2, top + 4)
+  const top = lines.findIndex((line) => line.includes("¹cpu"))
+  const plotRow = lines[top + 4] ?? ""
+  const newest = plotRow.search(/[\u2801-\u28ff](?=[^\u2801-\u28ff]*$)/)
+  hover(app, newest, top + 4)
   assert.match(screenText(app), /● GPU\s+60%/)
 })
 
 test("the legend never covers a chart's title", () => {
   const state = fixtureState()
   state.tab = 1
-  assert.match(screenText(open(state, 60, 18)), /History/)
+  assert.match(screenText(open(state, 90, 18)), /¹cpu/)
 })

@@ -13,7 +13,7 @@ test("overview at 200×50", (t) => {
 })
 
 test("a card shows the time until its window resets", () => {
-  assert.match(screenText(open(fixtureState())), /5h .*5% +↻ 2h13m/)
+  assert.match(screenText(open(fixtureState(), 120, 40)), /5h .*5% +↻ 2h13m/)
 })
 
 test("a window above 90% is drawn in red", () => {
@@ -30,7 +30,7 @@ test("a window above 90% is drawn in red", () => {
 test("a failed probe keeps the usage lines", () => {
   const state = fixtureState()
   state.limits.claude = { value: null, error: "timed out", at: state.now }
-  const screen = screenText(open(state))
+  const screen = screenText(open(state, 120, 40))
   assert.match(screen, /limits unavailable/)
   assert.match(screen, /today/)
 })
@@ -53,7 +53,7 @@ test("cards show indexing progress before the first usage", () => {
   const state = fixtureState()
   state.usage = null
   state.indexing = { done: 37, total: 100 }
-  assert.match(screenText(open(state)), /indexing… 37%/)
+  assert.match(screenText(open(state, 120, 40)), /indexing… 37%/)
 })
 
 test("codex falls back to limits from its logs", () => {
@@ -61,7 +61,7 @@ test("codex falls back to limits from its logs", () => {
   state.limits.codex = { value: null, error: "codex exited", at: state.now }
   const fallback = { plan: "team", windows: [{ id: "5h", label: "5h", usedPercent: 44, resetsAt: null }], notes: [] }
   if (state.usage) state.usage.codexLimits = { at: state.now - 60_000, limits: fallback }
-  const screen = screenText(open(state))
+  const screen = screenText(open(state, 120, 40))
   assert.match(screen, /Codex · Team · from logs/)
   assert.match(screen, /44%/)
 })
@@ -81,7 +81,7 @@ test("a wide overview fits the whole year and its stats", () => {
 test("a card says it is checking limits before the first probe returns", () => {
   const state = fixtureState()
   delete state.limits.claude
-  const screen = screenText(open(state))
+  const screen = screenText(open(state, 120, 40))
   assert.match(screen, /checking limits…/)
   assert.doesNotMatch(screen, /limits unavailable/)
 })
@@ -91,7 +91,7 @@ test("a usage error replaces the indexing note on cards", () => {
   state.usage = null
   state.indexing = null
   state.usageError = "cache not saved: ENOTDIR"
-  const screen = screenText(open(state))
+  const screen = screenText(open(state, 120, 40))
   assert.match(screen, /usage unavailable/)
   assert.doesNotMatch(screen, /indexing…/)
 })
@@ -105,8 +105,8 @@ test("a kept limit whose window has reset shows no percentage and is marked stal
   fiveHour.usedPercent = 95
   fiveHour.resetsAt = state.now - 60_000
   state.limits.claude = { value: kept, error: "timed out", at: state.now }
-  const lines = open(state).screen()
-  const title = lines.find((line) => line.includes("Claude"))
+  const lines = open(state, 120, 40).screen()
+  const title = lines.find((line) => line.includes("Claude ·"))
   assert.match(title ?? "", /stale/)
   const row = lines.find((line) => line.includes("5h")) ?? ""
   assert.doesNotMatch(row, /95%/)
@@ -120,6 +120,6 @@ test("a reset ten or more hours away fits inside the card", () => {
   const week = kept.windows.find((window) => window.id === "week")
   assert.ok(week)
   week.resetsAt = state.now + (14 * 60 + 55) * 60_000
-  const row = open(state).screen().find((line) => line.includes("↻ 14h55m")) ?? ""
-  assert.match(row, /↻ 14h55m │/)
+  const row = open(state, 120, 40).screen().find((line) => line.includes("↻ 14h55m")) ?? ""
+  assert.match(row, /↻ 14h55m\s*│/)
 })
