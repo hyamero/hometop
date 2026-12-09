@@ -40,7 +40,8 @@ function drawLimits(frame: Frame, rect: Rect, tool: ToolId, state: State, look: 
   })
 }
 
-type ModelRow = { tool: ToolId; model: string; cells: string[] }
+type PeriodCell = { tokens: string; cost: string } | null
+type ModelRow = { tool: ToolId; model: string; cells: PeriodCell[] }
 
 function modelRows(state: State, tools: ToolId[]): ModelRow[] {
   const today = localDay(state.now)
@@ -56,7 +57,7 @@ function modelRows(state: State, tools: ToolId[]): ModelRow[] {
         model,
         cells: periods.map(({ days }) => {
           const summary = summarize(entries, { tool, model, from: dayOffset(today, 1 - days), to: today })
-          return summary.tokens > 0 ? `${compactTokens(summary.tokens)} ${money(summary.cost, summary.unpriced)}` : "—"
+          return summary.tokens > 0 ? { tokens: compactTokens(summary.tokens), cost: money(summary.cost, summary.unpriced) } : null
         }),
       }))
   })
@@ -68,13 +69,16 @@ function drawModels(frame: Frame, rect: Rect, state: State, tools: ToolId[], loo
   const toolWidth = 9
   const cellWidth = Math.min(18, Math.floor((inner.columns - toolWidth) / 4))
   const modelWidth = inner.columns - toolWidth - cellWidth * periods.length
+  const fullCell = (cell: PeriodCell) => (cell ? `${cell.tokens} ${cell.cost}` : "—")
+  const fullFits = rows.every((row) => row.cells.every((cell) => fullCell(cell).length < cellWidth))
+  const cellText = (cell: PeriodCell) => (fullFits ? fullCell(cell) : (cell?.tokens ?? "—"))
   const line = (tool: string, model: string, cells: string[]) =>
     tool.padEnd(toolWidth) + truncate(model, modelWidth - 1).padEnd(modelWidth) + cells.map((cell) => cell.padStart(cellWidth)).join("")
   text(frame, inner.x, inner.y, line("tool", "model", periods.map((period) => period.label)), look.faint, inner)
-  if (rows.length === 0) text(frame, inner.x, inner.y + 1, state.indexing ? "indexing…" : "no usage in the last 30 days", look.faint, inner)
+  if (rows.length === 0) text(frame, inner.x, inner.y + 1, state.indexing ? "indexing…" : state.usageError ? `usage unavailable: ${state.usageError}` : "no usage in the last 30 days", look.faint, inner)
   rows.slice(0, inner.rows - 1).forEach((row, index) => {
     const first = index === 0 || rows[index - 1]?.tool !== row.tool
-    text(frame, inner.x, inner.y + 1 + index, line(first ? providerFor(row.tool).name : "", row.model, row.cells), look.plain, inner)
+    text(frame, inner.x, inner.y + 1 + index, line(first ? providerFor(row.tool).name : "", row.model, row.cells.map(cellText)), look.plain, inner)
     if (first) text(frame, inner.x, inner.y + 1 + index, providerFor(row.tool).name, colorInk(frame, toolColors[row.tool]), inner)
   })
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import type { CpuInfo } from "node:os"
 import { test } from "node:test"
-import { cpuUsage, parseDf, parseNetstat, parsePmset, parsePs, parseSwap, parseVmStat } from "../../src/collectors/system.ts"
+import { cpuUsage, createSystemSampler, parseDf, parseNetstat, parsePmset, parsePs, parseSwap, parseVmStat } from "../../src/collectors/system.ts"
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/system/${name}.txt`, import.meta.url), "utf8")
 const gib16 = 17179869184
@@ -65,4 +65,26 @@ const cpu = (user: number, sys: number, idle: number): CpuInfo => ({
 test("cpuUsage compares two readings", () => {
   const usage = cpuUsage([cpu(100, 100, 800), cpu(0, 0, 1000)], [cpu(150, 150, 900), cpu(0, 0, 1200)])
   assert.deepEqual(usage, { total: 25, cores: [50, 0] })
+})
+
+test("the sampler reads slow-changing sources every 30 seconds", async () => {
+  const calls: string[] = []
+  let clock = 0
+  const sampler = createSystemSampler({
+    run: async (command) => {
+      calls.push(command)
+      return ""
+    },
+    now: () => clock,
+  })
+  for (const at of [0, 2_000, 4_000, 31_000]) {
+    clock = at
+    await sampler.sample()
+  }
+  const count = (command: string) => calls.filter((call) => call === command).length
+  assert.equal(count("vm_stat"), 4)
+  assert.equal(count("netstat"), 4)
+  assert.equal(count("pmset"), 2)
+  assert.equal(count("df"), 2)
+  assert.equal(count("sysctl"), 2)
 })

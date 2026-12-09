@@ -22,10 +22,18 @@ export function emptyCache(): IndexCache {
   return { version: 1, files: {}, sqlite: {}, seen: [], entries: [], lastActivity: {}, codexLimits: null }
 }
 
+const isRecord = (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value)
+
+function hasCacheShape(parsed: Partial<IndexCache> | null): boolean {
+  if (parsed?.version !== 1) return false
+  const { files = {}, sqlite = {}, seen = [], entries = [], lastActivity = {} } = parsed
+  return isRecord(files) && isRecord(sqlite) && Array.isArray(seen) && Array.isArray(entries) && isRecord(lastActivity)
+}
+
 export function loadCache(dir: string): IndexCache {
   try {
     const parsed = JSON.parse(readFileSync(join(dir, fileName), "utf8")) as Partial<IndexCache> | null
-    if (parsed?.version !== 1) return emptyCache()
+    if (!hasCacheShape(parsed)) return emptyCache()
     return { ...emptyCache(), ...parsed }
   } catch {
     return emptyCache()

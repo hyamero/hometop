@@ -30,3 +30,9 @@ test("saveCache round-trips atomically", () => {
   assert.deepEqual(loadCache(dir), cache)
   assert.deepEqual(readdirSync(dir), ["index-v1.json"])
 })
+
+test("loadCache discards a version 1 file with the wrong shape", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hometop-cache-"))
+  writeFileSync(join(dir, "index-v1.json"), JSON.stringify({ version: 1, seen: {}, entries: "x", files: [], sqlite: null }))
+  assert.deepEqual(loadCache(dir), emptyCache())
+})

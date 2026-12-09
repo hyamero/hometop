@@ -32,15 +32,30 @@ function progressReporter(): (done: number, total: number) => void {
   }
 }
 
-async function scanForever() {
-  let firstScan = true
-  for (;;) {
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+function saveCacheOrReport() {
+  try {
+    saveCache(dir, cache)
+  } catch (error) {
+    post({ type: "error", message: `cache not saved: ${errorText(error)}` })
+  }
+}
+
+async function scanOnce(firstScan: boolean) {
+  try {
     const { changed } = await scanAll(env, cache, rollup, firstScan ? progressReporter() : ignoreProgress)
-    if (changed || firstScan) {
-      saveCache(dir, cache)
-      postUsage()
-    }
-    firstScan = false
+    if (!changed && !firstScan) return
+    saveCacheOrReport()
+    postUsage()
+  } catch (error) {
+    post({ type: "error", message: `scan failed: ${errorText(error)}` })
+  }
+}
+
+async function scanForever() {
+  for (let firstScan = true; ; firstScan = false) {
+    await scanOnce(firstScan)
     await new Promise((resolve) => setTimeout(resolve, rescanMs))
   }
 }

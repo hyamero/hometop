@@ -54,3 +54,11 @@ test("the github tab shows the streaks", () => {
   assert.match(screen, /Current streak +2 days/)
   assert.match(screen, /Mon/)
 })
+
+test("token table cells stay separate at the minimum width", () => {
+  const lines = openTab(2, 60, 24).app.screen()
+  const row = lines.find((line) => line.includes("Claude   ")) ?? ""
+  const cells = row.replace(/│/g, "").trim().split(/\s+/).slice(2)
+  assert.ok(cells.length >= 3, row)
+  for (const cell of cells) assert.match(cell, /^(—|\d+(\.\d)?[KMB]?|\$\d+(\.\d+)?[K]?)$/, row)
+})

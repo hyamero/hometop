@@ -33,6 +33,12 @@ export function drawPanel(frame: Frame, rect: Rect, title: string, look: Inks, r
 const percentWidth = 4
 const resetWidth = 7
 
+const hasReset = (window: LimitWindow, now: number) => window.resetsAt !== null && window.resetsAt <= now
+
+function percentText(window: LimitWindow, now: number): string {
+  return (hasReset(window, now) ? "—" : `${Math.round(window.usedPercent)}%`).padStart(percentWidth)
+}
+
 export function meterRow(
   frame: Frame,
   rect: Rect,
@@ -46,25 +52,25 @@ export function meterRow(
   text(frame, rect.x, rect.y, truncate(label, labelWidth - 1), look.muted)
   const meterX = rect.x + labelWidth
   const meterWidth = Math.max(0, end - meterX - percentWidth - resetWidth - 3)
-  const tone = toneInk(frame, window.usedPercent)
-  drawMeter(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, Math.min(1, window.usedPercent / 100), {
+  const reset = hasReset(window, now)
+  const tone = reset ? look.faint : toneInk(frame, window.usedPercent)
+  drawMeter(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, reset ? 0 : Math.min(1, window.usedPercent / 100), {
     style: tone,
     track: look.track,
   })
-  const percent = `${Math.round(window.usedPercent)}%`.padStart(percentWidth)
-  text(frame, meterX + meterWidth + 1, rect.y, percent, tone)
-  const reset = formatReset(now, window.resetsAt)
-  if (reset) text(frame, end - resetWidth, rect.y, `↻ ${reset}`, look.faint)
+  text(frame, meterX + meterWidth + 1, rect.y, percentText(window, now), tone)
+  const resetText = formatReset(now, window.resetsAt)
+  if (resetText) text(frame, end - resetWidth, rect.y, `↻ ${resetText}`, look.faint)
 }
 
-type ResolvedLimits = { limits: Limits | null; fromLogs: boolean; error: string | null }
+type ResolvedLimits = { limits: Limits | null; fromLogs: boolean; stale: boolean; error: string | null }
 
 export function limitsFor(tool: ToolId, state: State): ResolvedLimits {
   const probed = state.limits[tool]
-  if (probed?.value) return { limits: probed.value, fromLogs: false, error: probed.error }
+  if (probed?.value) return { limits: probed.value, fromLogs: false, stale: probed.error !== null, error: probed.error }
   const logged = tool === "codex" ? state.usage?.codexLimits : null
-  if (logged) return { limits: logged.limits, fromLogs: true, error: probed?.error ?? null }
-  return { limits: null, fromLogs: false, error: probed?.error ?? null }
+  if (logged) return { limits: logged.limits, fromLogs: true, stale: false, error: probed?.error ?? null }
+  return { limits: null, fromLogs: false, stale: false, error: probed?.error ?? null }
 }
 
 export function overviewWindows(limits: Limits): LimitWindow[] {
@@ -80,6 +86,7 @@ export function cardTitle(tool: ToolId, resolved: ResolvedLimits): string {
   const parts = [providerFor(tool).name]
   if (resolved.limits?.plan) parts.push(capitalize(resolved.limits.plan))
   if (resolved.fromLogs) parts.push("from logs")
+  if (resolved.stale) parts.push("stale")
   return parts.join(" · ")
 }
 
@@ -115,6 +122,7 @@ export function cardRows(tool: ToolId, state: State): CardRow[] {
   const hasEntries = state.usage?.entries.some((entry) => entry.tool === tool) ?? false
   const indexing = indexingNote(state)
   if (!hasEntries && indexing) rows.push({ kind: "note", text: indexing })
+  else if (!hasEntries && state.usageError) rows.push({ kind: "note", text: "usage unavailable" })
   else if (state.usage) {
     rows.push({ kind: "usage", label: "today", summary: toolSummary(state, tool, 1) })
     rows.push({ kind: "usage", label: "week", summary: toolSummary(state, tool, 7) })
@@ -150,7 +158,8 @@ export function toolLine(frame: Frame, rect: Rect, tool: ToolId, state: State, l
   const tightest = tightestWindow(limitsFor(tool, state).limits)
   if (tightest) {
     x = text(frame, x, rect.y, `${tightest.label} `, look.muted, rect)
-    x = text(frame, x, rect.y, `${Math.round(tightest.usedPercent)}%`.padStart(4), toneInk(frame, tightest.usedPercent), rect)
+    const tone = hasReset(tightest, state.now) ? look.faint : toneInk(frame, tightest.usedPercent)
+    x = text(frame, x, rect.y, percentText(tightest, state.now), tone, rect)
     const reset = formatReset(state.now, tightest.resetsAt)
     if (reset) x = text(frame, x + 2, rect.y, `↻ ${reset}`, look.faint, rect)
   }

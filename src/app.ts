@@ -112,11 +112,15 @@ const limitProbes = providers
 
 function onUsage(message: WorkerMessage) {
   if (message.type === "progress") state.indexing = { done: message.done, total: message.total }
-  if (message.type === "error") state.usageError = message.message
+  if (message.type === "error") {
+    state.usageError = message.message
+    state.indexing = null
+  }
   if (message.type === "usage") {
     const { entries, lastActivity, codexLimits } = message
     state.usage = { entries, lastActivity, codexLimits }
     state.indexing = null
+    if (entries.length > 0) state.usageError = null
     for (const probe of limitProbes) {
       const active = (lastActivity[probe.tool] ?? 0) > probe.lastProbeAt()
       if (active && Date.now() - probe.lastProbeAt() >= activeProbeMs) probe.poller.now()

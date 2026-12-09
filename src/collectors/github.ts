@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { runCommand } from "../core/exec.ts"
+import { CommandError, runCommand } from "../core/exec.ts"
 import { writeAtomic } from "../core/files.ts"
 import { asArray, asNumber, asObject, asString } from "../core/json.ts"
 import { dayOffset } from "../core/time.ts"
@@ -62,8 +62,22 @@ export function calendarStats(calendar: Calendar, today: string): CalendarStats 
   return { current: currentStreak(calendar.days, today), longest, busiest }
 }
 
-export async function fetchCalendar(): Promise<Calendar> {
-  return parseCalendar(JSON.parse(await runCommand("gh", ["api", "graphql", "-f", `query=${query}`])))
+function ghFailure(error: unknown): Error {
+  if (!(error instanceof CommandError)) return error instanceof Error ? error : new Error(String(error))
+  if (error.code === "ENOENT") return new Error("gh not installed")
+  if (/gh auth login/.test(error.stderr)) return new Error("gh not signed in (run gh auth login)")
+  const firstLine = error.stderr.split("\n").find((line) => line.trim() !== "")
+  return new Error(firstLine?.trim() ?? `gh exited with ${error.code}`)
+}
+
+export async function fetchCalendar(gh = "gh"): Promise<Calendar> {
+  let output: string
+  try {
+    output = await runCommand(gh, ["api", "graphql", "-f", `query=${query}`])
+  } catch (error) {
+    throw ghFailure(error)
+  }
+  return parseCalendar(JSON.parse(output))
 }
 
 const cacheFile = "github-v1.json"

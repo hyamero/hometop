@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { calendarStats, loadCalendarCache, parseCalendar, saveCalendarCache } from "../../src/collectors/github.ts"
+import { calendarStats, fetchCalendar, loadCalendarCache, parseCalendar, saveCalendarCache } from "../../src/collectors/github.ts"
 
 const body = JSON.parse(readFileSync(new URL("../fixtures/github/calendar.json", import.meta.url), "utf8"))
 
@@ -34,4 +34,25 @@ test("the calendar cache round-trips and ignores corrupt files", () => {
   writeFileSync(join(dir, "github-v1.json"), "{oops")
   assert.equal(loadCalendarCache(dir), null)
   assert.equal(loadCalendarCache(join(dir, "missing")), null)
+})
+
+function fakeCommand(script: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "hometop-gh-"))
+  const path = join(dir, "gh")
+  writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  return path
+}
+
+test("a signed-out gh says how to sign in", async () => {
+  const gh = fakeCommand('echo "To get started with GitHub CLI, please run:  gh auth login" >&2\nexit 4')
+  await assert.rejects(fetchCalendar(gh), { message: "gh not signed in (run gh auth login)" })
+})
+
+test("a missing gh says it is not installed", async () => {
+  await assert.rejects(fetchCalendar("/nonexistent/gh"), { message: "gh not installed" })
+})
+
+test("other gh failures show the first line of stderr", async () => {
+  const gh = fakeCommand('echo "HTTP 502: Bad Gateway" >&2\necho "second line" >&2\nexit 1')
+  await assert.rejects(fetchCalendar(gh), { message: "HTTP 502: Bad Gateway" })
 })

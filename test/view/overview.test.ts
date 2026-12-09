@@ -85,3 +85,30 @@ test("a card says it is checking limits before the first probe returns", () => {
   assert.match(screen, /checking limits…/)
   assert.doesNotMatch(screen, /limits unavailable/)
 })
+
+test("a usage error replaces the indexing note on cards", () => {
+  const state = fixtureState()
+  state.usage = null
+  state.indexing = null
+  state.usageError = "cache not saved: ENOTDIR"
+  const screen = screenText(open(state))
+  assert.match(screen, /usage unavailable/)
+  assert.doesNotMatch(screen, /indexing…/)
+})
+
+test("a kept limit whose window has reset shows no percentage and is marked stale", () => {
+  const state = fixtureState()
+  const kept = state.limits.claude?.value
+  assert.ok(kept)
+  const fiveHour = kept.windows.find((window) => window.id === "5h")
+  assert.ok(fiveHour)
+  fiveHour.usedPercent = 95
+  fiveHour.resetsAt = state.now - 60_000
+  state.limits.claude = { value: kept, error: "timed out", at: state.now }
+  const lines = open(state).screen()
+  const title = lines.find((line) => line.includes("Claude"))
+  assert.match(title ?? "", /stale/)
+  const row = lines.find((line) => line.includes("5h")) ?? ""
+  assert.doesNotMatch(row, /95%/)
+  assert.match(row, /—/)
+})
