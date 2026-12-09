@@ -1,0 +1,79 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { RED } from "../../src/view/palette.ts"
+import { fixtureState } from "./fixture-state.ts"
+import { open, screenText } from "./helpers.ts"
+
+test("overview at 80×24", (t) => {
+  t.assert.snapshot(screenText(open(fixtureState())))
+})
+
+test("overview at 200×50", (t) => {
+  t.assert.snapshot(screenText(open(fixtureState(), 200, 50)))
+})
+
+test("a card shows the time until its window resets", () => {
+  assert.match(screenText(open(fixtureState())), /5h .*5% +↻ 2h13m/)
+})
+
+test("a window above 90% is drawn in red", () => {
+  const state = fixtureState()
+  const claude = state.limits.claude?.value?.windows[0]
+  assert.ok(claude)
+  claude.usedPercent = 95
+  const app = open(state)
+  const at = app.find("95%")
+  assert.ok(at)
+  assert.equal(app.cell(at.x, at.y).fg, `#${RED.toString(16)}`)
+})
+
+test("a failed probe keeps the usage lines", () => {
+  const state = fixtureState()
+  state.limits.claude = { value: null, error: "timed out", at: state.now }
+  const screen = screenText(open(state))
+  assert.match(screen, /limits unavailable/)
+  assert.match(screen, /today/)
+})
+
+test("tools beyond two cards get one line each at 80 columns", () => {
+  const lines = open(fixtureState()).screen()
+  const copilot = lines.find((line) => line.includes("Copilot"))
+  assert.ok(copilot)
+  assert.match(copilot, /chat +12%/)
+  assert.doesNotMatch(copilot, /[╭╮]/)
+})
+
+test("without AI tools there are no usage lines", () => {
+  const state = fixtureState()
+  state.detected = []
+  assert.doesNotMatch(screenText(open(state)), /today/)
+})
+
+test("cards show indexing progress before the first usage", () => {
+  const state = fixtureState()
+  state.usage = null
+  state.indexing = { done: 37, total: 100 }
+  assert.match(screenText(open(state)), /indexing… 37%/)
+})
+
+test("codex falls back to limits from its logs", () => {
+  const state = fixtureState()
+  state.limits.codex = { value: null, error: "codex exited", at: state.now }
+  const fallback = { plan: "team", windows: [{ id: "5h", label: "5h", usedPercent: 44, resetsAt: null }], notes: [] }
+  if (state.usage) state.usage.codexLimits = { at: state.now - 60_000, limits: fallback }
+  const screen = screenText(open(state))
+  assert.match(screen, /Codex · Team · from logs/)
+  assert.match(screen, /44%/)
+})
+
+test("github unavailable is one line", () => {
+  const state = fixtureState()
+  state.github = { calendar: null, at: 0, error: "gh not found" }
+  assert.match(screenText(open(state)), /GitHub unavailable: gh not found/)
+})
+
+test("a wide overview fits the whole year and its stats", () => {
+  const screen = screenText(open(fixtureState(), 200, 50))
+  assert.match(screen, /longest streak/)
+  assert.match(screen, /██ ██/)
+})

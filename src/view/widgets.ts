@@ -1,0 +1,189 @@
+import { drawBox, drawMeter, type Frame, paint, type Rect, text, truncate, widthOf } from "tui"
+import type { Calendar } from "../collectors/github.ts"
+import { type Summary, summarize } from "../core/cost.ts"
+import { compactTokens, meterTone, money } from "../core/format.ts"
+import { dayOffset, formatReset, localDay } from "../core/time.ts"
+import type { LimitWindow, Limits, ToolId } from "../core/types.ts"
+import { providerFor } from "../providers/index.ts"
+import type { State } from "../state.ts"
+import { contributionGreens, type Inks, ink, PANEL, toneColors } from "./palette.ts"
+
+export function toneInk(frame: Frame, usedPercent: number, background = PANEL): number {
+  return ink(frame, toneColors[meterTone(usedPercent)], background)
+}
+
+/** Draws a rounded panel and returns the area inside its border, one column in from each side. */
+export function panel(frame: Frame, rect: Rect, title: string, look: Inks, right = ""): Rect {
+  paint(frame, rect, look.plain)
+  const inner = drawBox(frame.cells, rect, { border: "rounded", style: look.border, title, titleStyle: look.bold })
+  if (right) {
+    const label = ` ${right} `
+    const x = rect.x + rect.columns - 2 - widthOf(label)
+    if (x > rect.x + widthOf(title) + 5) text(frame, x, rect.y, label, look.muted)
+  }
+  return { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows }
+}
+
+const percentWidth = 4
+const resetWidth = 7
+
+export function meterRow(
+  frame: Frame,
+  rect: Rect,
+  label: string,
+  window: LimitWindow,
+  now: number,
+  look: Inks,
+  labelWidth = 6,
+): void {
+  const end = rect.x + rect.columns
+  text(frame, rect.x, rect.y, truncate(label, labelWidth - 1), look.muted)
+  const meterX = rect.x + labelWidth
+  const meterWidth = Math.max(0, end - meterX - percentWidth - resetWidth - 3)
+  const tone = toneInk(frame, window.usedPercent)
+  drawMeter(frame, { x: meterX, y: rect.y, columns: meterWidth, rows: 1 }, Math.min(1, window.usedPercent / 100), {
+    style: tone,
+    track: look.track,
+  })
+  const percent = `${Math.round(window.usedPercent)}%`.padStart(percentWidth)
+  text(frame, meterX + meterWidth + 1, rect.y, percent, tone)
+  const reset = formatReset(now, window.resetsAt)
+  if (reset) text(frame, end - resetWidth, rect.y, `↻ ${reset}`, look.faint)
+}
+
+type ResolvedLimits = { limits: Limits | null; fromLogs: boolean; error: string | null }
+
+export function limitsFor(tool: ToolId, state: State): ResolvedLimits {
+  const probed = state.limits[tool]
+  if (probed?.value) return { limits: probed.value, fromLogs: false, error: probed.error }
+  const logged = tool === "codex" ? state.usage?.codexLimits : null
+  if (logged) return { limits: logged.limits, fromLogs: true, error: probed?.error ?? null }
+  return { limits: null, fromLogs: false, error: probed?.error ?? null }
+}
+
+export function overviewWindows(limits: Limits): LimitWindow[] {
+  const timed = limits.windows.filter((window) => window.id === "5h" || window.id === "week")
+  if (timed.length > 0) return timed
+  const first = limits.windows.find((window) => window.id === "premium") ?? limits.windows[0]
+  return first ? [first] : []
+}
+
+export const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1)
+
+export function cardTitle(tool: ToolId, resolved: ResolvedLimits): string {
+  const parts = [providerFor(tool).name]
+  if (resolved.limits?.plan) parts.push(capitalize(resolved.limits.plan))
+  if (resolved.fromLogs) parts.push("from logs")
+  return parts.join(" · ")
+}
+
+export function hasUsage(tool: ToolId): boolean {
+  return Boolean(providerFor(tool).usage)
+}
+
+export function toolSummary(state: State, tool: ToolId, days: number): Summary {
+  const today = localDay(state.now)
+  return summarize(state.usage?.entries ?? [], { tool, from: dayOffset(today, 1 - days), to: today })
+}
+
+type CardRow =
+  | { kind: "window"; window: LimitWindow }
+  | { kind: "usage"; label: string; summary: Summary }
+  | { kind: "note"; text: string }
+
+function indexingNote(state: State): string | null {
+  if (!state.indexing) return null
+  const share = state.indexing.total > 0 ? state.indexing.done / state.indexing.total : 0
+  return `indexing… ${Math.floor(share * 100)}%`
+}
+
+export function cardRows(tool: ToolId, state: State): CardRow[] {
+  const rows: CardRow[] = []
+  const resolved = limitsFor(tool, state)
+  if (resolved.limits) {
+    for (const window of overviewWindows(resolved.limits)) rows.push({ kind: "window", window })
+  } else if (providerFor(tool).limits) {
+    rows.push({ kind: "note", text: "limits unavailable" })
+  }
+  if (!hasUsage(tool)) return rows
+  const hasEntries = state.usage?.entries.some((entry) => entry.tool === tool) ?? false
+  const indexing = indexingNote(state)
+  if (!hasEntries && indexing) rows.push({ kind: "note", text: indexing })
+  else if (state.usage) {
+    rows.push({ kind: "usage", label: "today", summary: toolSummary(state, tool, 1) })
+    rows.push({ kind: "usage", label: "week", summary: toolSummary(state, tool, 7) })
+  }
+  return rows
+}
+
+export function usageText(summary: Summary): string {
+  return `${compactTokens(summary.tokens).padStart(6)} tok  ${money(summary.cost, summary.unpriced)}`
+}
+
+export function toolCard(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks): void {
+  const inner = panel(frame, rect, cardTitle(tool, limitsFor(tool, state)), look)
+  cardRows(tool, state).forEach((row, index) => {
+    if (index >= inner.rows) return
+    const line = { ...inner, y: inner.y + index, rows: 1 }
+    if (row.kind === "window") meterRow(frame, line, row.window.label, row.window, state.now, look)
+    if (row.kind === "usage") {
+      text(frame, line.x, line.y, row.label, look.muted)
+      text(frame, line.x + 6, line.y, truncate(usageText(row.summary), Math.max(0, line.columns - 6)), look.plain)
+    }
+    if (row.kind === "note") text(frame, line.x, line.y, truncate(row.text, line.columns), look.faint)
+  })
+}
+
+function tightestWindow(limits: Limits | null): LimitWindow | null {
+  if (!limits) return null
+  return limits.windows.reduce<LimitWindow | null>((top, window) => (!top || window.usedPercent > top.usedPercent ? window : top), null)
+}
+
+export function toolLine(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks): void {
+  let x = text(frame, rect.x, rect.y, providerFor(tool).name.padEnd(10), look.bold, rect)
+  const tightest = tightestWindow(limitsFor(tool, state).limits)
+  if (tightest) {
+    x = text(frame, x, rect.y, `${tightest.label} `, look.muted, rect)
+    x = text(frame, x, rect.y, `${Math.round(tightest.usedPercent)}%`.padStart(4), toneInk(frame, tightest.usedPercent), rect)
+    const reset = formatReset(state.now, tightest.resetsAt)
+    if (reset) x = text(frame, x + 2, rect.y, `↻ ${reset}`, look.faint, rect)
+  }
+  if (hasUsage(tool) && state.usage) {
+    x = text(frame, x + 3, rect.y, "today ", look.muted, rect)
+    text(frame, x, rect.y, usageText(toolSummary(state, tool, 1)).trim(), look.plain, rect)
+  }
+}
+
+export type GridLayout = { leading: number; weekCount: number; shown: number; weekWidth: number; width: number }
+
+function weekdayOf(date: string): number {
+  const [year, month, day] = date.split("-").map(Number)
+  return new Date(year ?? 0, (month ?? 1) - 1, day ?? 1).getDay()
+}
+
+/** Weeks are two cells wide (`■ `), or three (`██ `, closer to square) when the whole year fits that way. */
+export function gridLayout(calendar: Calendar, columns: number): GridLayout {
+  const first = calendar.days[0]
+  const leading = first ? weekdayOf(first.date) : 0
+  const weekCount = Math.ceil((leading + calendar.days.length) / 7)
+  const weekWidth = columns >= weekCount * 3 ? 3 : 2
+  const shown = Math.min(weekCount, Math.floor(columns / weekWidth))
+  return { leading, weekCount, shown, weekWidth, width: shown * weekWidth - 1 }
+}
+
+/** Sunday at the top, the newest week at the right edge of `rect`. */
+export function contributionGrid(frame: Frame, rect: Rect, calendar: Calendar, look: Inks): GridLayout {
+  const layout = gridLayout(calendar, rect.columns)
+  const glyph = layout.weekWidth === 3 ? "██" : "■"
+  const left = rect.x + rect.columns - layout.width
+  const firstShown = layout.weekCount - layout.shown
+  const styles = contributionGreens.map((color) => ink(frame, color, PANEL))
+  calendar.days.forEach((entry, index) => {
+    const slot = layout.leading + index
+    const week = Math.floor(slot / 7) - firstShown
+    const weekday = slot % 7
+    if (week < 0 || weekday >= rect.rows) return
+    text(frame, left + week * layout.weekWidth, rect.y + weekday, glyph, styles[entry.level] ?? look.faint)
+  })
+  return layout
+}

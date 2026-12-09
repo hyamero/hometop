@@ -1,19 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createTestApp } from "tui"
-import { handleKey, type State } from "../../src/state.ts"
-import { drawApp } from "../../src/view/root.ts"
 import { fixtureState } from "./fixture-state.ts"
-
-function open(state: State, columns = 80, rows = 24) {
-  return createTestApp({
-    columns,
-    rows,
-    mouse: true,
-    view: (frame) => drawApp(frame, state),
-    keys: (key) => handleKey(state, key),
-  })
-}
+import { open } from "./helpers.ts"
 
 test("the header shows the tabs and the clock", () => {
   const app = open(fixtureState())

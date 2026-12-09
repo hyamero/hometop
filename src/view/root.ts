@@ -1,6 +1,7 @@
 import { center, type Frame, paint, type Rect, text } from "tui"
 import type { State } from "../state.ts"
 import { drawHeader } from "./header.ts"
+import { drawOverview } from "./overview.ts"
 import { type Inks, inksFor } from "./palette.ts"
 import { beginPixels } from "./pixels.ts"
 
@@ -15,7 +16,7 @@ const placeholder =
   (frame, rect, _state, look) =>
     text(frame, rect.x + 1, rect.y, name, look.muted)
 
-export const tabViews: TabView[] = [placeholder("Overview"), placeholder("System"), placeholder("AI"), placeholder("GitHub")]
+export const tabViews: TabView[] = [drawOverview, placeholder("System"), placeholder("AI"), placeholder("GitHub")]
 
 export function drawApp(frame: Frame, state: State): void {
   const look = inksFor(frame)
