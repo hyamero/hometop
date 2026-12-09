@@ -1,0 +1,11 @@
+Filesystem     1024-blocks      Used Available Capacity  iused     ifree %iused  Mounted on
+/dev/disk3s1s1   482797652  13340880  72792552    16%   484019 727925520    0%   /
+/dev/disk3s6     482797652   3145820  72792552     5%        3 727925520    0%   /System/Volumes/VM
+/dev/disk3s2     482797652  10635688  72792552    13%     1043 727925520    0%   /System/Volumes/Preboot
+/dev/disk3s4     482797652     82296  72792552     1%      101 727925520    0%   /System/Volumes/Update
+/dev/disk1s2        512000      6164    492736     2%        1   4927360    0%   /System/Volumes/xarts
+/dev/disk1s1        512000      6128    492736     2%       32   4927360    0%   /System/Volumes/iSCPreboot
+/dev/disk1s3        512000      2112    492736     1%       99   4927360    0%   /System/Volumes/Hardware
+/dev/disk3s5     482797652 381136980  72792552    84% 11614396 727925520    2%   /System/Volumes/Data
+/dev/disk3s3     482797652   1506828  72792552     3%       67 727925520    0%   /Volumes/Recovery
+/dev/disk5s1      17659904  17159516    455144    98%   627124   4551440   12%   /Library/Developer/CoreSimulator/Volumes/iOS_23F77
