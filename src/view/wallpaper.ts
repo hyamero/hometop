@@ -1,4 +1,4 @@
-import { drawShader, type Frame, type Rect } from "tui"
+import { drawShader, type Frame, type Rect, text } from "tui"
 import type { State } from "../state.ts"
 import { type Canvas, createCanvas, grade, rain } from "../wallpaper/canvas.ts"
 import { easeMood, type Mood, moodName, targetMood } from "../wallpaper/mood.ts"
@@ -37,6 +37,11 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
   startedAt ??= state.now
   const seconds = (state.now - startedAt) / 1000
   scene.draw(canvas, seconds, mood)
+  const failure = "failure" in scene && typeof scene.failure === "string" ? scene.failure : null
+  if (failure) {
+    text(frame, inner.x, inner.y, failure, look.faint, inner)
+    return
+  }
   grade(canvas, mood)
   rain(canvas, seconds, mood, scene.surface === "water")
   const { pixels, width } = canvas
