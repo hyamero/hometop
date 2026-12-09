@@ -68,6 +68,7 @@ HOMETOP_NAME=dale npx hometop
 | `?`, `h` | Help |
 | `w` | Turn the wallpaper off or on |
 | `W` / `n` | Next wallpaper scene / next mood |
+| click, move the mouse | Ripple the pond |
 | `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Scroll processes (System tab) |
 | `q`, `Ctrl-C` | Quit |

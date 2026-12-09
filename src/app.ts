@@ -12,7 +12,7 @@ import type { Provider } from "./providers/types.ts"
 import { handleKey, hiddenBoxes, historyLength, initialState, showsTemps } from "./state.ts"
 import { drawApp } from "./view/root.ts"
 import { invalidateStill, requestWallpaperFrame } from "./view/still.ts"
-import { wallpaperShown } from "./view/wallpaper.ts"
+import { wallpaperRippling, wallpaperShown } from "./view/wallpaper.ts"
 import { guardScene, loadCustomScenes } from "./wallpaper/custom.ts"
 import { setCustomScenes } from "./wallpaper/scenes.ts"
 
@@ -21,6 +21,7 @@ const activeProbeMs = 60_000
 const idleProbeMs = 600_000
 const afterResetMs = 5_000
 const wallpaperFps = 8
+const rippleFps = 30
 
 const env = currentEnv()
 const settingsPath = configPath(env)
@@ -178,12 +179,16 @@ async function scanWallpapers() {
 }
 void scanWallpapers()
 
+let wallpaperAt = 0
 const wallpaperTimer = setInterval(() => {
   if (!wallpaperShown()) return
-  state.now = Date.now()
+  const now = Date.now()
+  if (!wallpaperRippling() && now - wallpaperAt < 1000 / wallpaperFps) return
+  wallpaperAt = now
+  state.now = now
   requestWallpaperFrame()
   app.redraw()
-}, 1000 / wallpaperFps)
+}, 1000 / rippleFps)
 
 async function quit() {
   clearInterval(wallpaperTimer)
