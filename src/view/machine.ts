@@ -68,32 +68,31 @@ function rowsThatFit(rows: Row[], count: number): Row[] {
 }
 
 export const machineRowsShown = { least: 3, most: 5 }
-export const maxRowHeight = 2
 
 export function machineRowCount(state: State): number {
   return state.system ? allRows(state, state.system).length : 1
 }
 
 const labelWidth = 5
-const valueWidth = 9
 const degreesWidth = 5
 const gap = 2
 
-type Columns = { meter: number; aside: number; degrees: number }
+type Columns = { meter: number; value: number; aside: number; degrees: number }
 
 function columnsFor(rows: Row[], columns: number): Columns {
+  const value = Math.max(0, ...rows.map((row) => widthOf(row.value)))
   const aside = Math.max(0, ...rows.map((row) => widthOf(row.aside)))
   const degrees = rows.some((row) => row.degrees !== null) ? degreesWidth : 0
-  const meter = Math.max(4, columns - labelWidth - 1 - valueWidth - (aside > 0 ? gap + aside : 0) - (degrees > 0 ? gap + degrees : 0))
-  return { meter, aside, degrees }
+  const meter = Math.max(4, columns - labelWidth - 1 - value - (aside > 0 ? gap + aside : 0) - (degrees > 0 ? gap + degrees : 0))
+  return { meter, value, aside, degrees }
 }
 
 function drawRow(frame: Frame, line: Rect, row: Row, layout: Columns, look: Inks): void {
   text(frame, line.x, line.y, row.label, look.muted)
   const meterX = line.x + labelWidth
   if (row.share !== null) dotMeter(frame, { x: meterX, y: line.y, columns: layout.meter, rows: 1 }, row.share, look)
-  else text(frame, meterX, line.y, truncate(row.inline, layout.meter + 1 + valueWidth), look.plain)
-  const valueEnd = meterX + layout.meter + 1 + valueWidth
+  else text(frame, meterX, line.y, truncate(row.inline, layout.meter + 1 + layout.value), look.plain)
+  const valueEnd = meterX + layout.meter + 1 + layout.value
   text(frame, valueEnd - widthOf(row.value), line.y, row.value, row.valueColor === null ? look.plain : colorInk(frame, row.valueColor))
   if (layout.aside > 0) text(frame, valueEnd + gap, line.y, row.aside, look.faint)
   if (layout.degrees > 0 && row.degrees !== null) {
@@ -117,9 +116,9 @@ export function drawMachineRows(frame: Frame, rect: Rect, state: State, look: In
     return
   }
   const rows = rowsThatFit(allRows(state, sample), rect.rows)
-  const height = Math.max(1, Math.min(maxRowHeight, Math.floor(rect.rows / Math.max(1, rows.length))))
+  const top = rect.y + Math.max(0, Math.floor((rect.rows - rows.length) / 2))
   const layout = columnsFor(rows, rect.columns)
   rows.forEach((row, index) => {
-    drawRow(frame, { ...rect, y: rect.y + index * height, rows: 1 }, row, layout, look)
+    drawRow(frame, { ...rect, y: top + index, rows: 1 }, row, layout, look)
   })
 }

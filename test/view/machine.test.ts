@@ -78,3 +78,19 @@ test("mac rows end with the value and temperature, with no history beside them",
     assert.doesNotMatch(afterLabel.replace(/^[⠶]+/, ""), /[⠁-⣿]/, `${label} has no history dots`)
   }
 })
+
+test("mac rows sit on consecutive lines, centred in the box beside the name", () => {
+  const lines = open(fixtureState(), 200, 50).screen()
+  const at = ["CPU", "GPU", "MEM", "NET", "DISK"].map((label) => lines.indexOf(rowOf(lines, label)))
+  assert.deepEqual(at, at.map((_, index) => (at[0] ?? 0) + index), `rows at ${at.join(", ")}`)
+  const top = lines.findIndex((line) => line.includes("┤¹mac├"))
+  const bottom = lines.findIndex((line, index) => index > top && line.startsWith(" ╰"))
+  const above = (at[0] ?? 0) - top - 1
+  const below = bottom - (at[4] ?? 0) - 1
+  assert.ok(Math.abs(above - below) <= 1, `${above} lines above the rows, ${below} below`)
+})
+
+test("each value sits one space after its meter", () => {
+  const lines = open(fixtureState(), 120, 40).screen()
+  assert.match(rowOf(lines, "MEM"), /⠶ 14\.2\/32G/)
+})
