@@ -163,14 +163,15 @@ function openWallpaperRow(app: ReturnType<typeof open>, state: ReturnType<typeof
   for (let step = 0; step < index; step++) app.press("down")
 }
 
-test("the options list the wallpaper scene and mood", () => {
+test("the options list the wallpaper scene, fish and mood", () => {
   const state = fixtureState()
   const app = open(state, 100, 40)
   app.press("m")
   app.press("o")
   const screen = screenText(app)
   assert.match(screen, /Wallpaper/)
-  assert.match(screen, /Scene +◂ Koi pond ▸/)
+  assert.match(screen, /Scene +◂ Lily cover ▸/)
+  assert.match(screen, /Fish +◂ Auto · koi ▸/)
   assert.match(screen, /Mood +◂ Auto ▸/)
 })
 
@@ -179,14 +180,28 @@ test("left and right step through the scenes and wrap", () => {
   const app = open(state, 100, 40)
   openWallpaperRow(app, state, "Scene")
   app.press("right")
-  assert.equal(state.config.wallpaper.scene, "axolotl")
-  app.press("right")
-  assert.equal(state.config.wallpaper.scene, "none")
-  assert.match(screenText(app), /◂ None ▸/)
-  app.press("right")
-  assert.equal(state.config.wallpaper.scene, "koi")
+  assert.equal(state.config.wallpaper.scene, "garden")
+  app.press("left")
   app.press("left")
   assert.equal(state.config.wallpaper.scene, "none")
+  assert.match(screenText(app), /◂ None ▸/)
+  app.press("left")
+  assert.equal(state.config.wallpaper.scene, "zen")
+})
+
+test("the fish row steps through every fish, auto included", () => {
+  const state = fixtureState()
+  const app = open(state, 100, 40)
+  openWallpaperRow(app, state, "Fish")
+  app.press("right")
+  assert.equal(state.config.wallpaper.fish, "koi")
+  assert.match(screenText(app), /Fish +◂ Koi ▸/)
+  app.press("right")
+  assert.equal(state.config.wallpaper.fish, "goldfish")
+  app.press("left")
+  app.press("left")
+  app.press("left")
+  assert.equal(state.config.wallpaper.fish, "mixed")
 })
 
 test("the mood steps auto, day, night, rain", () => {

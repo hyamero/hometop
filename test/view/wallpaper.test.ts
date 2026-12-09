@@ -9,8 +9,8 @@ const rowOf = (lines: string[], pattern: RegExp) => lines.findIndex((line) => pa
 test("a tall overview fills its leftover rows with the pond, above github", () => {
   const app = open(fixtureState(), 200, 60)
   const lines = app.screen()
-  const pond = rowOf(lines, /koi pond├/)
-  assert.ok(pond > 0, "the koi pond box is drawn")
+  const pond = rowOf(lines, /lily cover · koi├/)
+  assert.ok(pond > 0, "the lily pond box is drawn")
   assert.ok(pond < rowOf(lines, /github/), "github stays at the bottom")
   assert.match(lines[pond] ?? "", /auto · /)
   assert.equal(wallpaperShown(), true)
@@ -18,20 +18,27 @@ test("a tall overview fills its leftover rows with the pond, above github", () =
 
 test("no leftover rows means no pond and nothing to animate", () => {
   const app = open(fixtureState(), 100, 30)
-  assert.equal(rowOf(app.screen(), /koi pond/), -1)
+  assert.equal(rowOf(app.screen(), /lily cover/), -1)
   assert.equal(wallpaperShown(), false)
 })
 
-test("the axolotl scene and the none scene", () => {
+test("another place, and the none scene", () => {
   const state = fixtureState()
-  state.config.wallpaper = { scene: "axolotl", mood: "rain" }
+  state.config.wallpaper = { scene: "zen", fish: "auto", mood: "rain" }
   const app = open(state, 200, 60)
-  assert.ok(rowOf(app.screen(), /axolotl pond├.*rain/) > 0)
-  state.config.wallpaper = { scene: "none", mood: "auto" }
+  assert.ok(rowOf(app.screen(), /raked courtyard · axolotls├.*rain/) > 0)
+  state.config.wallpaper = { scene: "none", fish: "auto", mood: "auto" }
   app.press("tab")
   app.press("shift+tab")
   assert.equal(rowOf(app.screen(), /pond/), -1)
   assert.equal(wallpaperShown(), false)
+})
+
+test("rain falls as snow on the frozen pond, and the border says so", () => {
+  const state = fixtureState()
+  state.config.wallpaper = { scene: "frozen", fish: "auto", mood: "rain" }
+  const app = open(state, 200, 60)
+  assert.ok(rowOf(app.screen(), /frozen pond · koi├.*snow├/) > 0)
 })
 
 test("every scene paints its whole canvas at any size and hour", async () => {
@@ -59,7 +66,7 @@ test("a wallpaper tick repaints only the pond and keeps the rest of the last fra
   requestWallpaperFrame()
   drawApp(app.frame, state)
   assert.match(screen(), /23%/, "the boxes come from the last full frame")
-  assert.match(screen(), /koi pond/)
+  assert.match(screen(), /lily cover/)
   assert.equal(wallpaperShown(), true)
   invalidateStill()
   requestWallpaperFrame()
@@ -70,7 +77,7 @@ test("a wallpaper tick repaints only the pond and keeps the rest of the last fra
 test("the pond holds still while the menu is open", () => {
   const app = open(fixtureState(), 200, 60)
   app.press("m")
-  assert.ok(rowOf(app.screen(), /koi pond/) > 0)
+  assert.ok(rowOf(app.screen(), /lily cover/) > 0)
   assert.equal(wallpaperShown(), false)
 })
 
@@ -108,30 +115,67 @@ test("the menu freezes the pond without asking the scene to draw", async () => {
 test("the pond is box 5 on the overview: its number hides it and shows it again", () => {
   const state = fixtureState()
   const app = open(state, 200, 60)
-  assert.ok(rowOf(app.screen(), /┤⁵koi pond├/) > 0)
+  assert.ok(rowOf(app.screen(), /┤⁵lily cover · koi├/) > 0)
   app.press("5")
   assert.deepEqual(state.config.hidden.overview, ["wallpaper"])
-  assert.equal(rowOf(app.screen(), /koi pond/), -1)
+  assert.equal(rowOf(app.screen(), /lily cover/), -1)
   assert.match(app.screen().at(-1) ?? "", /⁵wallpaper/)
   app.press("5")
-  assert.ok(rowOf(app.screen(), /┤⁵koi pond├/) > 0)
-  assert.equal(state.config.wallpaper.scene, "koi", "hiding keeps the scene")
+  assert.ok(rowOf(app.screen(), /┤⁵lily cover · koi├/) > 0)
+  assert.equal(state.config.wallpaper.scene, "lily", "hiding keeps the scene")
 })
 
-test("c steps through the scenes and d through the moods, and the pond border shows both", () => {
+test("c steps through the places and d through the moods, and the pond border shows them with the fish", () => {
   const state = fixtureState()
   const app = open(state, 200, 60)
-  const border = () => app.screen()[rowOf(app.screen(), /pond├/)] ?? ""
-  assert.match(border(), /┤scene├─┤mood├/)
+  const border = () => app.screen()[rowOf(app.screen(), /· [a-z]+├/)] ?? ""
+  assert.match(border(), /┤scene├─┤fish├─┤mood├/)
   app.press("c")
-  assert.equal(state.config.wallpaper.scene, "axolotl")
-  app.press("c")
-  assert.equal(state.config.wallpaper.scene, "koi", "none is left to hiding the box")
+  assert.equal(state.config.wallpaper.scene, "garden")
+  for (let step = 0; step < 7; step++) app.press("c")
+  assert.equal(state.config.wallpaper.scene, "lily", "none is left to hiding the box")
   app.press("d")
   assert.equal(state.config.wallpaper.mood, "day")
   assert.match(border(), /day├/)
-  app.click(border().indexOf("scene") + 1, rowOf(app.screen(), /pond├/))
-  assert.equal(state.config.wallpaper.scene, "axolotl")
+  app.click(border().indexOf("scene") + 1, rowOf(app.screen(), /· [a-z]+├/))
+  assert.equal(state.config.wallpaper.scene, "garden")
+})
+
+test("f steps the fish, and every press changes what swims", () => {
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  const shown = () => /lily cover · ([a-z]+)├/.exec(app.screen().join("\n"))?.[1]
+  const seen = Array.from({ length: 9 }, () => {
+    app.press("f")
+    return shown()
+  })
+  assert.deepEqual(seen, ["goldfish", "medaka", "turtles", "frogs", "catfish", "ducks", "axolotls", "mixed", "koi"])
+  assert.equal(state.config.wallpaper.fish, "auto", "the place's own fish comes back as auto")
+})
+
+test("a chosen fish follows the pond from place to place; auto lets each place pick", () => {
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  app.press("c")
+  app.press("c")
+  app.press("c")
+  assert.ok(rowOf(app.screen(), /maple bridge · ducks├/) > 0)
+  app.press("f")
+  app.press("c")
+  assert.ok(rowOf(app.screen(), /lantern float · koi├/) > 0)
+})
+
+test("a wallpaper script has no fish to step", async () => {
+  const { setCustomScenes } = await import("../../src/wallpaper/scenes.ts")
+  setCustomScenes([{ id: "custom:plain", name: "plain", draw: (canvas) => canvas.fill(0x336699) }])
+  const state = fixtureState()
+  state.config.wallpaper.scene = "custom:plain"
+  const app = open(state, 200, 60)
+  const border = app.screen()[rowOf(app.screen(), /plain├/)] ?? ""
+  assert.match(border, /┤⁵plain├─┤scene├─┤mood├/)
+  app.press("f")
+  assert.equal(state.config.wallpaper.fish, "auto")
+  setCustomScenes([])
 })
 
 test("with no scene there is no wallpaper number in the hint bar", () => {
@@ -157,7 +201,7 @@ test("the pointer over other boxes leaves the pond still", () => {
 test("clicking the pond drops a ripple that bends the water and speeds up the frames", () => {
   const state = fixtureState()
   const app = open(state, 200, 60)
-  const top = rowOf(app.screen(), /koi pond├/)
+  const top = rowOf(app.screen(), /lily cover · koi├/)
   const calm = pondColors(app, top)
   assert.equal(wallpaperRippling(), false)
   app.click(100, top + 6)
@@ -170,7 +214,7 @@ test("clicking the pond drops a ripple that bends the water and speeds up the fr
 test("moving the pointer across the pond leaves a trail of ripples", () => {
   const state = fixtureState()
   const app = open(state, 200, 60)
-  const top = rowOf(app.screen(), /koi pond├/)
+  const top = rowOf(app.screen(), /lily cover · koi├/)
   hover(app, 90, top + 5)
   hover(app, 96, top + 5)
   assert.equal(wallpaperRippling(), true)

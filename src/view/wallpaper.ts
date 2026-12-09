@@ -1,10 +1,10 @@
 import { drawShader, type Frame, type Rect, text } from "tui"
 import { stepMood } from "../menu.ts"
-import { nextScene, type State } from "../state.ts"
-import { type Canvas, createCanvas, grade, rain } from "../wallpaper/canvas.ts"
+import { nextFish, nextScene, type State } from "../state.ts"
+import { type Canvas, createCanvas, grade, rain, snow } from "../wallpaper/canvas.ts"
 import { easeMood, type Mood, moodName, targetMood } from "../wallpaper/mood.ts"
 import { createRipples, type Ripples } from "../wallpaper/ripples.ts"
-import { findScene } from "../wallpaper/scenes.ts"
+import { findScene, type Scene, shownFish, wallpaperScene } from "../wallpaper/scenes.ts"
 import { onClick } from "./clicks.ts"
 import { boxInner, drawBoxFrame } from "./frame.ts"
 import type { Inks } from "./palette.ts"
@@ -37,13 +37,13 @@ export const wantsWallpaper = (state: State) => findScene(state.config.wallpaper
  * a still pass keeps the border already restored from the last full frame, buttons and their click targets included.
  */
 export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks, pass: "live" | "frozen" | "still", number?: number): boolean {
-  const scene = findScene(state.config.wallpaper.scene)
+  const scene = wallpaperScene(state.config.wallpaper)
   if (!scene) return false
   const date = new Date(state.now)
   const target = targetMood(state.config.wallpaper.mood, date)
   mood = mood ? easeMood(mood, target, state.now - moodAt) : target
   moodAt = state.now
-  const inner = pass === "still" ? boxInner(rect) : drawPondFrame(frame, rect, state, scene.name, look, number)
+  const inner = pass === "still" ? boxInner(rect) : drawPondFrame(frame, rect, state, scene, look, number)
   if (inner.columns <= 0 || inner.rows <= 0) return false
   const fits = canvas !== null && canvas.width === inner.columns && canvas.height === inner.rows * 2
   if (pass === "frozen" && fits && canvas) {
@@ -69,7 +69,9 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
     return false
   }
   grade(canvas, mood)
-  rain(canvas, seconds, mood, scene.surface === "water")
+  scene.lights?.(canvas, seconds, mood)
+  if (scene.weather === "snow") snow(canvas, seconds, mood)
+  else rain(canvas, seconds, mood, water)
   const { pixels, width } = canvas
   drawShader(frame, inner, (x, y) => pixels[y * width + x] ?? 0)
   return pass !== "frozen"
@@ -92,10 +94,13 @@ function stirWithPointer(frame: Frame, inner: Rect): void {
   pointerAt = over ? { x, y } : null
 }
 
-function drawPondFrame(frame: Frame, rect: Rect, state: State, name: string, look: Inks, number: number | undefined): Rect {
-  const right = mood ? moodName(state.config.wallpaper.mood, mood, new Date(state.now).getHours()) : ""
+function drawPondFrame(frame: Frame, rect: Rect, state: State, scene: Scene, look: Inks, number: number | undefined): Rect {
+  const right = mood ? moodName(state.config.wallpaper.mood, mood, new Date(state.now).getHours(), scene.weather) : ""
+  const fish = shownFish(state.config.wallpaper)
+  const name = fish ? `${scene.name} · ${fish}` : scene.name
   const buttons = [
     { label: "scene", hotkey: "c", onPress: () => nextScene(state) },
+    ...(fish ? [{ label: "fish", hotkey: "f", onPress: () => nextFish(state) }] : []),
     { label: "mood", hotkey: "d", onPress: () => stepMood(state, 1) },
   ]
   return drawBoxFrame(frame, rect, { ...(number === undefined ? {} : { number }), name: name.toLowerCase(), buttons, right }, look)

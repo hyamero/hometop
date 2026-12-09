@@ -3,8 +3,9 @@ import { intervals } from "./core/config.ts"
 import type { ToolId } from "./core/types.ts"
 import { providerFor } from "./providers/index.ts"
 import { type MenuPage, type State, showsTemps } from "./state.ts"
+import { fishSettings } from "./wallpaper/fish.ts"
 import { moodSettings } from "./wallpaper/mood.ts"
-import { sceneChoices } from "./wallpaper/scenes.ts"
+import { sceneChoices, shownFish } from "./wallpaper/scenes.ts"
 
 export const mainItems: { page: MenuPage | "quit"; label: string; hotkey: string }[] = [
   { page: "options", label: "Options", hotkey: "o" },
@@ -40,6 +41,17 @@ export const stepped = <T>(list: readonly T[], current: T, direction: number): T
 function stepScene(state: State, direction: number): void {
   const ids = sceneChoices().map((scene) => scene.id)
   state.config.wallpaper.scene = stepped(ids, state.config.wallpaper.scene, direction)
+}
+
+function stepFish(state: State, direction: number): void {
+  state.config.wallpaper.fish = stepped(fishSettings, state.config.wallpaper.fish, direction)
+}
+
+function fishName(state: State): string {
+  const { wallpaper } = state.config
+  const shown = shownFish(wallpaper)
+  if (wallpaper.fish !== "auto") return capitalize(wallpaper.fish)
+  return shown ? `Auto · ${shown}` : "Auto"
 }
 
 export function stepMood(state: State, direction: number): void {
@@ -87,7 +99,7 @@ export function optionRows(state: State): OptionRow[] {
       label: "Scene",
       value: choice(sceneChoices().find((scene) => scene.id === state.config.wallpaper.scene)?.name ?? state.config.wallpaper.scene),
       description: [
-        "What swims in the spare rows.",
+        "The place the pond shows in the spare rows.",
         "The wallpaper fills rows no box needs, above github on the Overview. Your own scripts in ~/.config/hometop/wallpapers appear here too.",
       ],
       press: () => stepScene(state, 1),
@@ -95,11 +107,22 @@ export function optionRows(state: State): OptionRow[] {
     },
     {
       section: "Wallpaper",
+      label: "Fish",
+      value: choice(fishName(state)),
+      description: [
+        "What swims in the pond.",
+        "Auto lets each place keep its own: koi under the lilies, ducks by the maple bridge, axolotls in the courtyard. Any other choice follows the pond from place to place.",
+      ],
+      press: () => stepFish(state, 1),
+      step: (direction) => stepFish(state, direction),
+    },
+    {
+      section: "Wallpaper",
       label: "Mood",
       value: choice(capitalize(state.config.wallpaper.mood)),
       description: [
         "The light and weather over the wallpaper.",
-        "Auto follows your clock, fading through dawn and dusk. Day and night hold the light; rain keeps the clock's light and adds rain.",
+        "Auto follows your clock, fading through dawn and dusk. Day and night hold the light; rain keeps the clock's light and adds rain, or snow on the frozen pond.",
       ],
       press: () => stepMood(state, 1),
       step: (direction) => stepMood(state, direction),

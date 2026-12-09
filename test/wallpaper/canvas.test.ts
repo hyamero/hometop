@@ -36,3 +36,15 @@ test("daylight with no rain leaves pixels as drawn", () => {
   grade(canvas, { daylight: 1, rain: 0, warmth: 0 })
   assert.equal(canvas.get(0, 0), 0x336699)
 })
+
+test("snow falls only when the mood brings weather", async () => {
+  const { snow } = await import("../../src/wallpaper/canvas.ts")
+  const canvas = createCanvas(40, 20)
+  canvas.fill(0x203040)
+  snow(canvas, 3, { daylight: 1, rain: 0, warmth: 0 })
+  assert.equal(canvas.pixels.filter((pixel) => pixel !== 0x203040).length, 0)
+  snow(canvas, 3, { daylight: 1, rain: 1, warmth: 0 })
+  const flakes = canvas.pixels.filter((pixel) => pixel !== 0x203040)
+  assert.ok(flakes.length > 5)
+  assert.ok(flakes.every((pixel) => channels(pixel)[2] > 0x40), "flakes are pale")
+})
