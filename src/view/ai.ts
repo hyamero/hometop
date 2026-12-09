@@ -7,7 +7,7 @@ import { providerFor } from "../providers/index.ts"
 import { type State, visibleTools } from "../state.ts"
 import { colorInk, type Inks, PANEL, toolColors } from "./palette.ts"
 import { block, fillCells, flush } from "./pixels.ts"
-import { cardTitle, hasUsage, limitsFor, meterRow, panel } from "./widgets.ts"
+import { cardTitle, hasUsage, limitsFor, meterRow, drawPanel } from "./widgets.ts"
 
 const periods = [
   { label: "today", days: 1 },
@@ -23,7 +23,7 @@ function limitLines(tool: ToolId, state: State): number {
 
 function drawLimits(frame: Frame, rect: Rect, tool: ToolId, state: State, look: Inks) {
   const resolved = limitsFor(tool, state)
-  const inner = panel(frame, rect, cardTitle(tool, resolved), look)
+  const inner = drawPanel(frame, rect, cardTitle(tool, resolved), look)
   const limits = resolved.limits
   if (!limits) {
     const note = !providerFor(tool).limits ? "no plan limits" : state.limits[tool] ? "limits unavailable" : "checking limits…"
@@ -63,7 +63,7 @@ function modelRows(state: State, tools: ToolId[]): ModelRow[] {
 }
 
 function drawModels(frame: Frame, rect: Rect, state: State, tools: ToolId[], look: Inks) {
-  const inner = panel(frame, rect, "Tokens and API-equivalent cost", look)
+  const inner = drawPanel(frame, rect, "Tokens and API-equivalent cost", look)
   const rows = modelRows(state, tools)
   const toolWidth = 9
   const cellWidth = Math.min(18, Math.floor((inner.columns - toolWidth) / 4))
@@ -80,7 +80,7 @@ function drawModels(frame: Frame, rect: Rect, state: State, tools: ToolId[], loo
 }
 
 function drawDailyChart(frame: Frame, rect: Rect, state: State, tools: ToolId[], look: Inks) {
-  const inner = panel(frame, rect, "Last 30 days", look)
+  const inner = drawPanel(frame, rect, "Last 30 days", look)
   const today = localDay(state.now)
   const days = Array.from({ length: 30 }, (_, index) => dayOffset(today, index - 29))
   const usageTools = tools.filter(hasUsage)

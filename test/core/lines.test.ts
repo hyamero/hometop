@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { runLines } from "../../src/core/lines.ts"
+import { firstJsonReply } from "../../src/core/lines.ts"
 
 const node = process.execPath
 
@@ -16,29 +16,29 @@ function isAlive(pid: number): boolean {
   }
 }
 
-test("runLines resolves with the first picked message", async () => {
+test("firstJsonReply resolves with the first picked message", async () => {
   const script = `
     process.stdout.write("starting up\\n")
     process.stdout.write(JSON.stringify({ method: "x" }) + "\\n")
     process.stdin.once("data", () => process.stdout.write(JSON.stringify({ id: 2, ok: true }) + "\\n"))
     setInterval(() => {}, 1000)
   `
-  const result = await runLines({
+  const result = await firstJsonReply({
     command: node,
     args: ["-e", script],
-    send: ["hello"],
+    stdinLines: ["hello"],
     pick: (message) => ((message as { id?: number }).id === 2 ? message : undefined),
   })
   assert.deepEqual(result, { id: 2, ok: true })
 })
 
-test("runLines rejects on timeout and kills the child", async () => {
+test("firstJsonReply rejects on timeout and kills the child", async () => {
   const pidFile = join(mkdtempSync(join(tmpdir(), "hometop-lines-")), "pid")
   await assert.rejects(
-    runLines({
+    firstJsonReply({
       command: node,
       args: ["-e", `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`],
-      send: [],
+      stdinLines: [],
       pick: () => undefined,
       timeoutMs: 300,
     }),
@@ -48,15 +48,15 @@ test("runLines rejects on timeout and kills the child", async () => {
   assert.equal(isAlive(Number(readFileSync(pidFile, "utf8"))), false)
 })
 
-test("runLines rejects when the child exits before a match", async () => {
+test("firstJsonReply rejects when the child exits before a match", async () => {
   await assert.rejects(
-    runLines({ command: node, args: ["-e", "process.exit(1)"], send: [], pick: () => undefined }),
+    firstJsonReply({ command: node, args: ["-e", "process.exit(1)"], stdinLines: [], pick: () => undefined }),
     /exited/,
   )
 })
 
-test("runLines rejects when the command is missing", async () => {
+test("firstJsonReply rejects when the command is missing", async () => {
   await assert.rejects(
-    runLines({ command: "hometop-no-such-command", args: [], send: [], pick: () => undefined }),
+    firstJsonReply({ command: "hometop-no-such-command", args: [], stdinLines: [], pick: () => undefined }),
   )
 })

@@ -1,6 +1,6 @@
 import { basename, join } from "node:path"
 import { asNumber, asObject, asString, parseJsonObject, type Json } from "../core/json.ts"
-import { runLines } from "../core/lines.ts"
+import { firstJsonReply } from "../core/lines.ts"
 import { type Env, exists, which } from "../core/paths.ts"
 import type { LimitWindow, Limits, UsageRecord } from "../core/types.ts"
 import { version } from "../core/version.ts"
@@ -93,11 +93,11 @@ async function probe(env: Env): Promise<Limits> {
     { method: "initialized" },
     { id: 2, method: "account/rateLimits/read", params: {} },
   ]
-  return runLines({
+  return firstJsonReply({
     command: "codex",
     args: ["-c", "features.plugins=false", "app-server"],
     env: env.vars,
-    send: requests.map((request) => JSON.stringify(request)),
+    stdinLines: requests.map((request) => JSON.stringify(request)),
     pick: (message) => {
       const reply = message as RpcReply
       if (reply.method !== undefined || reply.id !== 2) return undefined

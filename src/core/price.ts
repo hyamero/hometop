@@ -1,2 +1,3 @@
-/** USD per token. */
-export type Price = { input: number; output: number; cacheWrite: number; cacheRead: number }
+export type UsdPerToken = number
+
+export type Price = { input: UsdPerToken; output: UsdPerToken; cacheWrite: UsdPerToken; cacheRead: UsdPerToken }

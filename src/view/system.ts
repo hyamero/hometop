@@ -4,7 +4,7 @@ import { compactBytes } from "../core/format.ts"
 import type { State } from "../state.ts"
 import { AMBER, BLUE, colorInk, type Inks, PANEL, PURPLE, TEAL } from "./palette.ts"
 import { curve, fillCells, flush } from "./pixels.ts"
-import { panel, toneInk } from "./widgets.ts"
+import { drawPanel, toneInk } from "./widgets.ts"
 
 const share = (used: number, size: number) => (size > 0 ? (used / size) * 100 : 0)
 const gib = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)}G`
@@ -20,7 +20,7 @@ function percentMeter(frame: Frame, rect: Rect, label: string, used: number, loo
 }
 
 function drawCpu(frame: Frame, rect: Rect, state: State, sample: SystemSample, look: Inks) {
-  const inner = panel(frame, rect, `CPU ${Math.round(sample.cpuTotal)}%`, look, `${sample.cpuCores.length} cores`)
+  const inner = drawPanel(frame, rect, `CPU ${Math.round(sample.cpuTotal)}%`, look, `${sample.cpuCores.length} cores`)
   const columns = inner.columns >= 60 ? 3 : 2
   const coreRows = Math.ceil(sample.cpuCores.length / columns)
   const slots = split({ ...inner, rows: 1 }, "columns", Array(columns).fill(-1), 2)
@@ -47,7 +47,7 @@ const memoryParts = [
 
 function drawMemory(frame: Frame, rect: Rect, sample: SystemSample, look: Inks) {
   const memory = sample.memory
-  const inner = panel(frame, rect, `Memory ${gib(memory.used)}/${Math.round(memory.total / 1024 ** 3)}G`, look)
+  const inner = drawPanel(frame, rect, `Memory ${gib(memory.used)}/${Math.round(memory.total / 1024 ** 3)}G`, look)
   let x = inner.x
   for (const part of memoryParts) {
     const width = Math.round((memory[part.key] / Math.max(1, memory.total)) * inner.columns)
@@ -73,7 +73,7 @@ function drawMemory(frame: Frame, rect: Rect, sample: SystemSample, look: Inks) 
 }
 
 function drawNetwork(frame: Frame, rect: Rect, state: State, sample: SystemSample, look: Inks) {
-  const inner = panel(frame, rect, "Network", look, `↓${compactBytes(sample.netIn)}/s ↑${compactBytes(sample.netOut)}/s`)
+  const inner = drawPanel(frame, rect, "Network", look, `↓${compactBytes(sample.netIn)}/s ↑${compactBytes(sample.netOut)}/s`)
   const peak = Math.max(1, ...state.netHistory.map((point) => Math.max(point.in, point.out)))
   fillCells(inner, PANEL)
   curve(inner, state.netHistory.map((point) => point.in), peak, BLUE)
@@ -84,7 +84,7 @@ function drawNetwork(frame: Frame, rect: Rect, state: State, sample: SystemSampl
 const volumeName = (mount: string) => (mount === dataVolume ? "/" : mount.replace(/^\/Volumes\//, ""))
 
 function drawDisks(frame: Frame, rect: Rect, sample: SystemSample, look: Inks) {
-  const inner = panel(frame, rect, "Disks", look)
+  const inner = drawPanel(frame, rect, "Disks", look)
   const nameWidth = Math.min(14, Math.max(...sample.volumes.map((volume) => volumeName(volume.mount).length), 4))
   sample.volumes.forEach((volume, index) => {
     if (index >= inner.rows) return
@@ -104,7 +104,7 @@ export function sortedProcesses(processes: Proc[], sort: "cpu" | "mem"): Proc[] 
 }
 
 function drawProcesses(frame: Frame, rect: Rect, state: State, look: Inks) {
-  const inner = panel(frame, rect, "Processes", look, `sort: ${state.procSort} · c/m ↑↓`)
+  const inner = drawPanel(frame, rect, "Processes", look, `sort: ${state.procSort} · c/m ↑↓`)
   const nameWidth = Math.max(8, inner.columns - 7 - 7 - 8)
   const row = (pid: string, name: string, cpu: string, mem: string) =>
     `${pid.padStart(6)} ${truncate(name, nameWidth).padEnd(nameWidth)}${cpu.padStart(7)}${mem.padStart(8)}`

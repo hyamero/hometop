@@ -4,7 +4,7 @@ import { ageText } from "../core/format.ts"
 import { formatDay, localDay, monthName } from "../core/time.ts"
 import type { State } from "../state.ts"
 import { contributionGreens, ink, type Inks, PANEL } from "./palette.ts"
-import { contributionGrid, gridLayout, panel } from "./widgets.ts"
+import { contributionGrid, gridLayout, drawPanel } from "./widgets.ts"
 
 const dayLabels = ["", "Mon", "", "Wed", "", "Fri", ""]
 const dayLabelWidth = 4
@@ -23,7 +23,7 @@ function drawMonthLabels(frame: Frame, rect: Rect, state: State, look: Inks, gri
   calendar.days.forEach((day, index) => {
     if (!day.date.endsWith("-01")) return
     const week = Math.floor((layout.leading + index) / 7) - firstShown
-    const x = gridLeft + week * layout.weekWidth
+    const x = gridLeft + week * layout.week.width
     if (week < 0 || x < nextFree) return
     const label = monthName(parseDay(day.date).getTime())
     text(frame, x, rect.y, label, look.faint, rect)
@@ -35,14 +35,14 @@ export function drawGithub(frame: Frame, rect: Rect, state: State, look: Inks): 
   const body = { x: rect.x + 1, y: rect.y, columns: rect.columns - 2, rows: rect.rows }
   const { calendar, error, at } = state.github
   if (!calendar) {
-    const inner = panel(frame, { ...body, rows: 3 }, "GitHub", look)
+    const inner = drawPanel(frame, { ...body, rows: 3 }, "GitHub", look)
     text(frame, inner.x, inner.y, error ? `GitHub unavailable: ${error}` : "loading contributions…", look.faint, inner)
     return
   }
   const stats = calendarStats(calendar, localDay(state.now))
   const age = state.now - at
   const updated = error ? `refresh failed: ${error}` : `updated ${ageText(age)}`
-  const inner = panel(frame, body, `GitHub · ${calendar.login}`, look, updated)
+  const inner = drawPanel(frame, body, `GitHub · ${calendar.login}`, look, updated)
   const gridRect = { x: inner.x + dayLabelWidth, y: inner.y + 1, columns: inner.columns - dayLabelWidth, rows: 7 }
   const layout = contributionGrid(frame, gridRect, calendar, look)
   const gridLeft = gridRect.x + gridRect.columns - layout.width
@@ -52,7 +52,7 @@ export function drawGithub(frame: Frame, rect: Rect, state: State, look: Inks): 
   })
   const legendY = gridRect.y + 8
   let x = text(frame, gridLeft, legendY, "less ", look.faint, inner)
-  for (const color of contributionGreens) x = text(frame, x, legendY, layout.weekWidth === 3 ? "██ " : "■ ", ink(frame, color, PANEL), inner)
+  for (const color of contributionGreens) x = text(frame, x, legendY, `${layout.week.glyph} `, ink(frame, color, PANEL), inner)
   text(frame, x, legendY, "more", look.faint, inner)
   const rows = [
     ["Total", `${calendar.total.toLocaleString("en-US")} contributions in the last year`],
