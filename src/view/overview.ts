@@ -5,10 +5,11 @@ import { formatDay, localDay } from "../core/time.ts"
 import type { ToolId } from "../core/types.ts"
 import { displayName } from "../core/greeting.ts"
 import { type State, visibleTools } from "../state.ts"
+import { drawTokenChart } from "./ai.ts"
 import { bannerRows, drawBanner } from "./banner.ts"
 import { drawMachine, machineHeight } from "./machine.ts"
 import { BACKGROUND, BLUE, ink, type Inks, MUTED, TEXT } from "./palette.ts"
-import { cardRows, contributionGrid, gridLayout, drawPanel, toneInk, toolCard, toolLine } from "./widgets.ts"
+import { cardRows, contributionGrid, drawPanel, gridLayout, hasUsage, toneInk, toolCard, toolLine } from "./widgets.ts"
 
 const wideColumns = 120
 const cardMinWidth = 40
@@ -116,6 +117,7 @@ function bannerHeight(spare: number): number {
 }
 
 const roomyRows = 10
+const minChartRows = 8
 
 function drawTop(frame: Frame, rect: Rect, state: State, name: string | null, look: Inks): void {
   if (rect.rows < 3) {
@@ -145,7 +147,9 @@ export function drawOverview(frame: Frame, rect: Rect, state: State, look: Inks)
   const top = machineHeight(state, spare) || 1
   spare -= top
   const banner = name && body.columns < wideColumns ? bannerHeight(spare) : 0
-  const [bannerRect, topRect, cards, lines, githubRect] = split(body, "rows", [banner, top, cardHeight, lined.length, -1])
+  spare -= banner
+  const chart = spare >= minChartRows && tools.some(hasUsage) ? spare : 0
+  const [bannerRect, topRect, cards, lines, chartRect, githubRect] = split(body, "rows", [banner, top, cardHeight, lined.length, chart, -1])
   if (bannerRect && name && banner > 0) drawBanner(frame, bannerRect, state, name, look)
   if (topRect) drawTop(frame, topRect, state, name, look)
   if (cards && carded.length > 0) {
@@ -156,6 +160,7 @@ export function drawOverview(frame: Frame, rect: Rect, state: State, look: Inks)
     })
   }
   if (lines) drawToolLines(frame, lines, lined, state, look)
+  if (chartRect && chart > 0) drawTokenChart(frame, chartRect, state, tools, look)
   if (githubRect && githubRect.rows >= 3) drawGithub(frame, githubRect, state, look)
 }
 

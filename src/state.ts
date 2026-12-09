@@ -31,6 +31,7 @@ export type State = {
 }
 
 export const historyLength = 120
+export const sampleEveryMs = 2_000
 const recentMs = 30 * 24 * 60 * 60 * 1000
 
 export function initialState(now: number, owner: Owner = { override: null, account: "" }): State {

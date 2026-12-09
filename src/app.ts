@@ -7,10 +7,9 @@ import type { Limits, ToolId } from "./core/types.ts"
 import { startUsageWorker, type WorkerMessage } from "./logs/client.ts"
 import { detectTools, providers } from "./providers/index.ts"
 import type { Provider } from "./providers/types.ts"
-import { handleKey, historyLength, initialState, type State } from "./state.ts"
+import { handleKey, historyLength, initialState, sampleEveryMs } from "./state.ts"
 import { drawApp } from "./view/root.ts"
 
-const systemEveryMs = 2_000
 const githubEveryMs = 600_000
 const activeProbeMs = 60_000
 const idleProbeMs = 600_000
@@ -37,7 +36,7 @@ function pushHistory<T>(history: T[], value: T) {
 function systemPoller(): Poller {
   const sampler = createSystemSampler()
   return createPoller({
-    delay: () => systemEveryMs,
+    delay: () => sampleEveryMs,
     run: async () => {
       const sample = await sampler.sample()
       state.system = sample
