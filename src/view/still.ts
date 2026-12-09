@@ -10,7 +10,6 @@ export function requestWallpaperFrame(): void {
   wallpaperTick = true
 }
 
-/** New data, a key or the mouse: the next frame draws everything. */
 export function invalidateStill(): void {
   still = null
 }

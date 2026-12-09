@@ -167,8 +167,13 @@ function tickClock() {
 }
 tickClock()
 
+const wallpaperFailures = new Map<string, string>()
+let latestScan = 0
 async function scanWallpapers() {
-  setCustomScenes((await loadCustomScenes(wallpapersDir(env))).map((scene) => guardScene(scene)))
+  const scan = ++latestScan
+  const scenes = await loadCustomScenes(wallpapersDir(env))
+  if (scan !== latestScan) return
+  setCustomScenes(scenes.map((scene) => guardScene(scene, { failures: wallpaperFailures })))
   redraw()
 }
 void scanWallpapers()

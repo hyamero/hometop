@@ -88,3 +88,19 @@ test("a wallpaper that failed says why and stops animating", async () => {
   assert.equal(wallpaperShown(), false)
   setCustomScenes([])
 })
+
+test("the menu freezes the pond without asking the scene to draw", async () => {
+  const { setCustomScenes } = await import("../../src/wallpaper/scenes.ts")
+  let draws = 0
+  setCustomScenes([{ id: "custom:count", name: "count", draw: (canvas) => { draws++; canvas.fill(0x336699) } }])
+  const state = fixtureState()
+  state.config.wallpaper.scene = "custom:count"
+  const app = open(state, 200, 60)
+  app.press("m")
+  const before = draws
+  app.press("down")
+  app.press("down")
+  assert.equal(draws, before)
+  assert.ok(rowOf(app.screen(), /┤count├/) > 0, "the frozen pond is still drawn under the menu")
+  setCustomScenes([])
+})

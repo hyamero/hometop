@@ -116,8 +116,10 @@ export function draw(canvas, seconds, mood) {
 }
 ```
 
-A wallpaper that throws, or takes more than 25 ms a frame on average, is turned
-off and its box says why.
+`draw` must be synchronous. A wallpaper that throws, returns a promise, takes
+more than 25 ms a frame on average, or 250 ms in a single frame is turned off
+until you edit the file, and its box says why. A script that hasn't finished
+loading after 2 seconds is skipped.
 
 To have an agent write one, give it this prompt:
 

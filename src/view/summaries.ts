@@ -3,7 +3,7 @@ import type { RollupEntry, ToolId } from "../core/types.ts"
 
 const byEntries = new WeakMap<readonly RollupEntry[], Map<string, Summary>>()
 
-/** The wallpaper redraws the dashboard several times a second; usage only changes when the worker sends new entries. */
+/** Usage only changes when the worker sends new entries, but the dashboard redraws on every sample, key and mouse move. */
 export function summaryOf(entries: readonly RollupEntry[], filter: SummaryFilter): Summary {
   let cached = byEntries.get(entries)
   if (!cached) {
