@@ -1,10 +1,9 @@
-import { drawSparkline, type Frame, type Rect, text, truncate, widthOf } from "tui"
+import { type Frame, type Rect, text, truncate, widthOf } from "tui"
 import type { Pressure, SystemSample } from "../collectors/system.ts"
 import { compactBytes, uptimeText } from "../core/format.ts"
 import type { State } from "../state.ts"
-import { pointerIn, showTip, type Tip } from "./hover.ts"
+import { drawBraille } from "./braille.ts"
 import { AMBER, BLUE, colorInk, GREEN, type Inks, MUTED, PURPLE, RED, TEAL } from "./palette.ts"
-import { volumeName } from "./system.ts"
 import { drawPanel, thinBar, toneInk } from "./widgets.ts"
 
 type Note = { text: string; color: number }
@@ -18,18 +17,14 @@ type Row = {
   ceiling: number
   color: number
   fill: number | null
-  tip: () => Tip
 }
 
 const pressureColors: Record<Pressure, number> = { normal: GREEN, warn: AMBER, critical: RED }
-const gib = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)}G`
 const percent = (value: number) => `${Math.round(value)}%`
-const average = (values: readonly number[]) => (values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0)
 const peak = (values: readonly number[]) => Math.max(0, ...values)
-const historySpan = "4 min"
+const percentCeiling = 100
 
 function cpuRow(state: State, sample: SystemSample): Row {
-  const busiest = Math.max(0, ...sample.cpuCores)
   return {
     label: "CPU",
     share: sample.cpuTotal / 100,
@@ -40,15 +35,6 @@ function cpuRow(state: State, sample: SystemSample): Row {
     ceiling: 100,
     color: BLUE,
     fill: null,
-    tip: () => ({
-      title: `CPU ${percent(sample.cpuTotal)}`,
-      lines: [
-        { label: "cores", value: String(sample.cpuCores.length) },
-        { label: "busiest core", value: percent(busiest) },
-        { label: `average ${historySpan}`, value: percent(average(state.cpuHistory)) },
-        { label: `peak ${historySpan}`, value: percent(peak(state.cpuHistory)) },
-      ],
-    }),
   }
 }
 
@@ -63,13 +49,6 @@ function gpuRow(state: State, gpu: number): Row {
     ceiling: 100,
     color: PURPLE,
     fill: null,
-    tip: () => ({
-      title: `GPU ${percent(gpu)}`,
-      lines: [
-        { label: `average ${historySpan}`, value: percent(average(state.gpuHistory)) },
-        { label: `peak ${historySpan}`, value: percent(peak(state.gpuHistory)) },
-      ],
-    }),
   }
 }
 
@@ -86,24 +65,11 @@ function memoryRow(state: State, sample: SystemSample): Row {
     ceiling: 100,
     color: TEAL,
     fill: pressure ? pressureColors[pressure] : null,
-    tip: () => ({
-      title: `Memory ${gib(memory.used)} of ${gib(memory.total)}`,
-      lines: [
-        { label: "app", value: gib(memory.app), color: BLUE },
-        { label: "wired", value: gib(memory.wired), color: AMBER },
-        { label: "compressed", value: gib(memory.compressed), color: PURPLE },
-        { label: "cached files", value: gib(memory.cached), color: TEAL },
-        { label: "free", value: gib(memory.free) },
-        { label: "swap used", value: `${gib(memory.swapUsed)} of ${gib(memory.swapTotal)}` },
-        { label: "pressure", value: pressure ?? "unknown" },
-      ],
-    }),
   }
 }
 
 function networkRow(state: State, sample: SystemSample): Row {
   const incoming = state.netHistory.map((point) => point.in)
-  const outgoing = state.netHistory.map((point) => point.out)
   return {
     label: "NET",
     share: null,
@@ -114,15 +80,6 @@ function networkRow(state: State, sample: SystemSample): Row {
     ceiling: Math.max(1, peak(incoming)),
     color: BLUE,
     fill: null,
-    tip: () => ({
-      title: "Network",
-      lines: [
-        { label: "download", value: `${compactBytes(sample.netIn)}/s`, color: BLUE },
-        { label: "upload", value: `${compactBytes(sample.netOut)}/s`, color: TEAL },
-        { label: `peak down ${historySpan}`, value: `${compactBytes(peak(incoming))}/s` },
-        { label: `peak up ${historySpan}`, value: `${compactBytes(peak(outgoing))}/s` },
-      ],
-    }),
   }
 }
 
@@ -139,13 +96,6 @@ function diskRow(sample: SystemSample): Row {
     ceiling: 100,
     color: BLUE,
     fill: null,
-    tip: () => ({
-      title: "Disks",
-      lines: sample.volumes.map((volume) => ({
-        label: volumeName(volume.mount),
-        value: `${compactBytes(volume.used)} of ${compactBytes(volume.size)}`,
-      })),
-    }),
   }
 }
 
@@ -195,13 +145,9 @@ function drawRow(frame: Frame, line: Rect, row: Row, look: Inks): void {
   text(frame, valueEnd - widthOf(row.value), line.y, row.value, look.plain)
   if (row.note) text(frame, valueEnd + 2, line.y, truncate(row.note.text, noteWidth - 1), colorInk(frame, row.note.color))
   if (spark > 0 && row.history.length > 0) {
-    drawSparkline(frame, { x: end - spark, y: line.y, columns: spark, rows: 1 }, row.history.slice(-spark), {
-      min: 0,
-      max: row.ceiling,
-      style: colorInk(frame, row.color),
-    })
+    const color = row.ceiling === percentCeiling ? undefined : row.color
+    drawBraille(frame, { x: end - spark, y: line.y, columns: spark, rows: 1 }, row.history, { ceiling: row.ceiling, ...(color === undefined ? {} : { color }) })
   }
-  if (pointerIn(frame, line)) showTip(row.tip())
 }
 
 function titleRight(sample: SystemSample): string {

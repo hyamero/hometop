@@ -33,3 +33,14 @@ test("drawing right-aligns the newest values in braille cells", () => {
   const line = app.screen()[0] ?? ""
   assert.match(line, /^ {2}[⠀-⣿]{2}$/)
 })
+
+test("a one-row strip takes its colour from the value, not the row", () => {
+  const colors: number[] = []
+  const app = createTestApp({
+    columns: 2,
+    rows: 1,
+    view: (frame) => drawBraille(frame, frame.rect, [1, 1, 4, 4], { ceiling: 4 }),
+  })
+  colors.push(...[0, 1].map((x) => Number.parseInt(String(app.cell(x, 0).fg).replace("#", ""), 16)))
+  assert.notEqual(colors[0], colors[1])
+})

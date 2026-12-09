@@ -1,7 +1,10 @@
 import { type Frame, type Rect, text, widthOf } from "tui"
 import { pointerIn, showTip, type TipLine } from "./hover.ts"
-import { colorInk, GRID, type Inks, MUTED, PANEL, WHITE } from "./palette.ts"
-import { block, curve, fillCells, flush, mix } from "./pixels.ts"
+import { drawBraille } from "./braille.ts"
+import { colorInk, type Inks, WHITE } from "./palette.ts"
+import { mix } from "./pixels.ts"
+
+const GRID_DOTS = 0x333333
 import { drawPanel } from "./widgets.ts"
 
 export type Series = { name: string; color: number; values: readonly number[]; legend?: string }
@@ -45,20 +48,22 @@ function indexAt(x: number, points: number, plot: Rect): number {
   return Math.max(0, Math.min(points - 1, Math.round(((x - plot.x) * (points - 1)) / Math.max(1, plot.columns - 1))))
 }
 
-function drawGrid(plot: Rect): void {
-  const bottom = (plot.y + plot.rows) * 2
-  const height = plot.rows * 2
+function tickRow(plot: Rect, share: number): number {
+  return Math.floor(plot.y + plot.rows - share * plot.rows)
+}
+
+function drawGrid(frame: Frame, plot: Rect): void {
+  const style = colorInk(frame, GRID_DOTS)
   for (const share of tickShares) {
-    const y = Math.min(bottom - 1, Math.round(bottom - share * height))
-    for (let x = plot.x; x < plot.x + plot.columns; x += 2) block(x, y, x + 1, y + 1, GRID)
+    const y = Math.max(plot.y, tickRow(plot, share))
+    for (let x = plot.x; x < plot.x + plot.columns; x += 2) text(frame, x, y, "·", style)
   }
 }
 
 function drawAxes(frame: Frame, area: Rect, plot: Rect, ceiling: number, spec: ChartSpec, look: Inks): void {
-  const bottom = (plot.y + plot.rows) * 2
   const labelled = new Set<number>()
   for (const share of tickShares) {
-    const row = Math.floor((bottom - share * plot.rows * 2) / 2)
+    const row = tickRow(plot, share)
     const label = spec.format(ceiling * share)
     if (row < plot.y || row >= plot.y + plot.rows || labelled.has(row)) continue
     labelled.add(row)
@@ -74,13 +79,28 @@ function drawAxes(frame: Frame, area: Rect, plot: Rect, ceiling: number, spec: C
   })
 }
 
-function drawCrosshair(plot: Rect, x: number, markers: { value: number; color: number }[], ceiling: number): void {
-  const top = plot.y * 2
-  const bottom = (plot.y + plot.rows) * 2
-  block(x, top, x + 1, bottom, mix(MUTED, PANEL, 0.55))
+function rowOfValue(plot: Rect, value: number, ceiling: number): number {
+  const dots = Math.round((Math.max(0, value) / ceiling) * plot.rows * 4)
+  return plot.y + plot.rows - 1 - Math.max(0, Math.ceil(dots / 4) - 1)
+}
+
+type Marker = { value: number; color: number }
+
+function drawCrosshair(frame: Frame, plot: Rect, x: number, markers: Marker[], ceiling: number, look: Inks): void {
+  const tallest = Math.max(0, ...markers.map((marker) => marker.value))
+  const dataTop = tallest > 0 ? rowOfValue(plot, tallest, ceiling) : plot.y + plot.rows
+  for (let y = plot.y; y < dataTop; y++) text(frame, x, y, "│", look.faint)
   for (const marker of markers) {
-    const y = Math.max(top, Math.min(bottom - 1, Math.round(bottom - (marker.value / ceiling) * (bottom - top))))
-    block(x, y, x + 1, y + 1, mix(marker.color, WHITE, 0.5))
+    if (marker.value > 0) text(frame, x, rowOfValue(plot, marker.value, ceiling), "●", colorInk(frame, mix(marker.color, WHITE, 0.4)))
+  }
+}
+
+function drawSeries(frame: Frame, plot: Rect, spec: ChartSpec, points: number, ceiling: number): void {
+  const peakOf = (series: Series) => Math.max(0, ...series.values)
+  const tallestFirst = [...spec.series].sort((a, b) => peakOf(b) - peakOf(a))
+  for (const series of tallestFirst) {
+    const columns = Math.max(1, Math.round((plot.columns * series.values.length) / points))
+    drawBraille(frame, plot, resample(series.values, columns * 2), { ceiling, color: series.color })
   }
 }
 
@@ -91,12 +111,8 @@ export function plotChart(frame: Frame, area: Rect, spec: ChartSpec, look: Inks)
   const labelWidth = Math.max(...tickShares.map((share) => widthOf(spec.format(ceiling * share)))) + 1
   const plot = { x: area.x + labelWidth, y: area.y, columns: area.columns - labelWidth, rows: area.rows - 1 }
   if (plot.columns < 4 || plot.rows < 1 || points === 0) return
-  fillCells(plot, PANEL)
-  drawGrid(plot)
-  for (const series of spec.series) {
-    const columns = Math.max(1, Math.round((plot.columns * series.values.length) / points))
-    curve(plot, resample(series.values, columns), ceiling, series.color)
-  }
+  drawGrid(frame, plot)
+  drawSeries(frame, plot, spec, points, ceiling)
   const pointer = pointerIn(frame, { ...plot, rows: plot.rows + 1 })
   const index = pointer ? indexAt(pointer.x, points, plot) : -1
   const shown = spec.series
@@ -104,9 +120,8 @@ export function plotChart(frame: Frame, area: Rect, spec: ChartSpec, look: Inks)
     .filter((entry): entry is { series: Series; value: number } => entry.value !== undefined)
   if (pointer) {
     const markers = shown.map((entry) => ({ value: entry.value, color: entry.series.color }))
-    drawCrosshair(plot, columnOf(index, points, plot), markers, ceiling)
+    drawCrosshair(frame, plot, columnOf(index, points, plot), markers, ceiling, look)
   }
-  flush(frame, plot)
   drawAxes(frame, area, plot, ceiling, spec, look)
   if (pointer) {
     showTip({
