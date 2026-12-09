@@ -1,0 +1,59 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createCanvas } from "../../src/wallpaper/canvas.ts"
+import { createRipples } from "../../src/wallpaper/ripples.ts"
+
+const stepMs = 1000 / 30
+
+function frames(ripples: { advance(ms: number): void }, count: number) {
+  for (let index = 0; index < count; index++) ripples.advance(stepMs)
+}
+
+function striped(width: number, height: number) {
+  const canvas = createCanvas(width, height)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) canvas.set(x, y, (x + y) % 4 < 2 ? 0x204060 : 0x406080)
+  return canvas
+}
+
+function changed(width: number, height: number, refract: (canvas: ReturnType<typeof createCanvas>) => void) {
+  const before = striped(width, height)
+  const after = striped(width, height)
+  refract(after)
+  const spots: { x: number; y: number }[] = []
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (before.get(x, y) !== after.get(x, y)) spots.push({ x, y })
+  return spots
+}
+
+test("still water bends nothing and asks for no frames", () => {
+  const ripples = createRipples(40, 30)
+  assert.equal(ripples.moving, false)
+  assert.deepEqual(changed(40, 30, ripples.refract), [])
+})
+
+test("a drop spreads out in a ring and bends the pond under it", () => {
+  const ripples = createRipples(60, 40)
+  ripples.drop(30, 20, 3)
+  assert.equal(ripples.moving, true)
+  frames(ripples, 4)
+  const early = changed(60, 40, ripples.refract)
+  frames(ripples, 8)
+  const later = changed(60, 40, ripples.refract)
+  const reach = (spots: { x: number; y: number }[]) => Math.max(...spots.map(({ x, y }) => Math.hypot(x - 30, y - 20)))
+  assert.ok(early.length > 0, "the pond bends near the drop")
+  assert.ok(reach(later) > reach(early) + 3, `the ring grows: ${reach(early)} → ${reach(later)}`)
+})
+
+test("ripples settle back to still water", () => {
+  const ripples = createRipples(60, 40)
+  ripples.drop(30, 20, 3)
+  frames(ripples, 30 * 15)
+  assert.equal(ripples.moving, false)
+  assert.deepEqual(changed(60, 40, ripples.refract), [])
+})
+
+test("a long pause does not run the water ahead in one burst", () => {
+  const ripples = createRipples(60, 40)
+  ripples.drop(30, 20, 3)
+  ripples.advance(60_000)
+  assert.equal(ripples.moving, true, "a stall of a minute still shows the ripple")
+})

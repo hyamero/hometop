@@ -3,7 +3,9 @@ import { stepMood } from "../menu.ts"
 import { nextScene, type State, toggleWallpaper } from "../state.ts"
 import { type Canvas, createCanvas, grade, rain } from "../wallpaper/canvas.ts"
 import { easeMood, type Mood, moodName, targetMood } from "../wallpaper/mood.ts"
+import { createRipples, type Ripples } from "../wallpaper/ripples.ts"
 import { findScene } from "../wallpaper/scenes.ts"
+import { onClick } from "./clicks.ts"
 import { boxInner, drawBoxFrame } from "./frame.ts"
 import type { Inks } from "./palette.ts"
 
@@ -14,8 +16,15 @@ let canvas: Canvas | null = null
 let mood: Mood | null = null
 let moodAt = 0
 let startedAt: number | null = null
+let ripples: Ripples | null = null
+let rippledAt = 0
+let pointerAt: { x: number; y: number } | null = null
 
 export const wallpaperShown = () => animating
+export const wallpaperRippling = () => ripples?.moving ?? false
+
+const clickStrength = 4
+const trailStrength = 1.4
 
 export function setWallpaperAnimating(on: boolean): void {
   animating = on
@@ -42,10 +51,18 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
     drawShader(frame, inner, (x, y) => pixels[y * width + x] ?? 0)
     return false
   }
-  if (!canvas || !fits) canvas = createCanvas(inner.columns, inner.rows * 2)
+  if (!canvas || !fits) {
+    canvas = createCanvas(inner.columns, inner.rows * 2)
+    ripples = createRipples(canvas.width, canvas.height)
+  }
+  const water = scene.surface === "water"
+  if (water && pass === "live") stirWithPointer(frame, inner)
+  ripples?.advance(state.now - rippledAt)
+  rippledAt = state.now
   startedAt ??= state.now
   const seconds = (state.now - startedAt) / 1000
   scene.draw(canvas, seconds, mood)
+  if (water) ripples?.refract(canvas)
   const failure = "failure" in scene && typeof scene.failure === "string" ? scene.failure : null
   if (failure) {
     text(frame, inner.x, inner.y, failure, look.faint, inner)
@@ -56,6 +73,23 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
   const { pixels, width } = canvas
   drawShader(frame, inner, (x, y) => pixels[y * width + x] ?? 0)
   return pass !== "frozen"
+}
+
+/** Pixel coordinates of a cell inside the pond, at the middle of its two half-block pixels. */
+const pondPixel = (inner: Rect, x: number, y: number) => ({ x: x - inner.x + 0.5, y: (y - inner.y) * 2 + 1 })
+
+function stirWithPointer(frame: Frame, inner: Rect): void {
+  onClick(inner, (x, y) => {
+    const at = pondPixel(inner, x, y)
+    ripples?.drop(at.x, at.y, clickStrength)
+  })
+  const { x, y } = frame.pointer
+  const over = x >= inner.x && x < inner.x + inner.columns && y >= inner.y && y < inner.y + inner.rows
+  if (over && pointerAt && (pointerAt.x !== x || pointerAt.y !== y)) {
+    const at = pondPixel(inner, x, y)
+    ripples?.drop(at.x, at.y, trailStrength)
+  }
+  pointerAt = over ? { x, y } : null
 }
 
 function drawPondFrame(frame: Frame, rect: Rect, state: State, name: string, look: Inks): Rect {

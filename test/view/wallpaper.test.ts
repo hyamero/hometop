@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { wallpaperShown } from "../../src/view/wallpaper.ts"
+import { wallpaperRippling, wallpaperShown } from "../../src/view/wallpaper.ts"
 import { fixtureState } from "./fixture-state.ts"
-import { open } from "./helpers.ts"
+import { hover, open } from "./helpers.ts"
 
 const rowOf = (lines: string[], pattern: RegExp) => lines.findIndex((line) => pattern.test(line))
 
@@ -152,3 +152,40 @@ test("the hint bar names the wallpaper key, so a hidden pond can come back", () 
   const lines = open(state, 200, 60).screen()
   assert.match(lines.at(-1) ?? "", /w wallpaper/)
 })
+
+function pondColors(app: ReturnType<typeof open>, top: number) {
+  const colors: string[] = []
+  for (let y = top + 2; y < top + 12; y++) for (let x = 60; x < 140; x++) colors.push(`${String(app.cell(x, y).fg)}/${String(app.cell(x, y).bg)}`)
+  return colors.join(" ")
+}
+
+test("the pointer over other boxes leaves the pond still", () => {
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  hover(app, 10, 3)
+  hover(app, 20, 3)
+  assert.equal(wallpaperRippling(), false)
+})
+
+test("clicking the pond drops a ripple that bends the water and speeds up the frames", () => {
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  const top = rowOf(app.screen(), /┤koi pond├/)
+  const calm = pondColors(app, top)
+  assert.equal(wallpaperRippling(), false)
+  app.click(100, top + 6)
+  state.now += 150
+  hover(app, 10, 3)
+  assert.equal(wallpaperRippling(), true)
+  assert.notEqual(pondColors(app, top), calm)
+})
+
+test("moving the pointer across the pond leaves a trail of ripples", () => {
+  const state = fixtureState()
+  const app = open(state, 200, 60)
+  const top = rowOf(app.screen(), /┤koi pond├/)
+  hover(app, 90, top + 5)
+  hover(app, 96, top + 5)
+  assert.equal(wallpaperRippling(), true)
+})
+
