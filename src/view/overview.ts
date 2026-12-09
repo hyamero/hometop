@@ -9,7 +9,7 @@ import { drawTokenChart } from "./ai.ts"
 import { bannerRows, drawBanner } from "./banner.ts"
 import type { BoxSize, BoxView } from "./boxes.ts"
 import { drawBoxFrame, menuButton } from "./frame.ts"
-import { drawMachineRows, machineRowCount, machineRowsShown, machineTitle, maxRowHeight } from "./machine.ts"
+import { drawMachineRows, machineRowCount, machineRowsShown, machineTitle } from "./machine.ts"
 import { type Inks, PANEL } from "./palette.ts"
 import { cardRows, contributionGrid, gridLayout, hasUsage, toolLine, toolSection } from "./widgets.ts"
 
@@ -28,7 +28,7 @@ function bannerBeside(state: State, innerColumns: number): boolean {
 
 function macSize(state: State, columns: number): BoxSize {
   const rows = machineRowCount(state)
-  const tallest = Math.max(rows * maxRowHeight, bannerBeside(state, columns - 4) ? bannerRows.large : 0)
+  const tallest = Math.max(rows, bannerBeside(state, columns - 4) ? bannerRows.large : 0)
   return { minRows: frameRows + Math.min(rows, machineRowsShown.least), minColumns: 40, rows: "grow", maxRows: frameRows + tallest }
 }
 
