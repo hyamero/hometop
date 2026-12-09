@@ -18,8 +18,9 @@ test("bannerBitmap draws unknown characters as a box", () => {
   assert.deepEqual(bannerBitmap("é"), ["###", "#.#", "#.#", "#.#", "###"])
 })
 
-test("the header greets the user by name when there is room", () => {
+test("the header greets the user by name when no name box is shown", () => {
   const state = fixtureState()
+  state.tab = 1
   const wide = open(state, 120, 40).screen()[0] ?? ""
   assert.match(wide, /good evening, octo · Wed 9 Dec 18:42/)
   const narrow = open(state, 60, 24).screen()[0] ?? ""
@@ -32,6 +33,12 @@ test("a tall overview shows the name banner above the cards", () => {
   const bannerRows = lines.slice(2, 9).join("\n")
   assert.match(bannerRows, /[█▀▄]{2}/)
   assert.match(bannerRows, /good evening/)
+})
+
+test("with the name box shown, the greeting and clock live only in it", () => {
+  const lines = open(fixtureState(), 200, 50).screen()
+  assert.doesNotMatch(lines[0] ?? "", /good evening|octo|18:42/)
+  assert.match(lines.slice(2, 9).join("\n"), /Wed 9 Dec 18:42/)
 })
 
 test("the 80×24 overview has no banner", () => {
