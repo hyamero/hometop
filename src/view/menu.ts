@@ -73,16 +73,22 @@ function drawMain(frame: Frame, state: State, look: Inks): void {
 
 function drawOptions(frame: Frame, state: State, look: Inks): void {
   const rows = optionRows(state)
-  const inner = overlay(frame, 76, rows.length + 6, "options", footers.options, look)
-  const listWidth = Math.min(32, Math.floor(inner.columns / 2))
+  const sections = new Set(rows.map((row) => row.section)).size
+  const inner = overlay(frame, 76, rows.length + sections * 2 + 1, "options", footers.options, look)
+  const listWidth = Math.min(34, Math.floor(inner.columns / 2))
   const selected = state.menu?.index ?? 0
-  text(frame, inner.x, inner.y, "AI tools", look.muted, inner)
+  let y = inner.y - 1
   rows.forEach((row, index) => {
-    const y = inner.y + 1 + index + (index >= state.detected.length ? 1 : 0)
+    if (row.section !== rows[index - 1]?.section) {
+      y += index === 0 ? 1 : 2
+      if (y < inner.y + inner.rows) text(frame, inner.x, y, row.section, look.muted, inner)
+    }
+    y++
     if (y >= inner.y + inner.rows) return
     const active = index === selected
-    const line = `${row.label}${row.value ? `  ${row.value}` : ""}`
-    text(frame, inner.x, y, truncate(` ${line}`.padEnd(listWidth), listWidth), active ? look.selected : look.plain)
+    const value = row.value ? row.value.padStart(listWidth - widthOf(row.label) - 3) : ""
+    const line = ` ${row.label} ${value}`
+    text(frame, inner.x, y, truncate(line.padEnd(listWidth), listWidth), active ? look.selected : look.plain)
     onClick({ x: inner.x, y, columns: listWidth, rows: 1 }, () => {
       if (state.menu) state.menu.index = index
       row.press()
@@ -90,10 +96,10 @@ function drawOptions(frame: Frame, state: State, look: Inks): void {
   })
   const description = rows[selected]?.description ?? []
   const pane = { x: inner.x + listWidth + 3, y: inner.y, columns: inner.columns - listWidth - 3, rows: inner.rows }
-  let y = pane.y
+  let line = pane.y
   description.forEach((paragraph, index) => {
-    for (const line of wrap(paragraph, pane.columns)) text(frame, pane.x, y++, line, index === 0 ? look.bold : look.muted, pane)
-    y++
+    for (const wrapped of wrap(paragraph, pane.columns)) text(frame, pane.x, line++, wrapped, index === 0 ? look.bold : look.muted, pane)
+    line++
   })
 }
 

@@ -2,7 +2,7 @@ import { type Key, matchesShortcut, runApp } from "tui"
 import { fetchCalendar, loadCalendarCache, saveCalendarCache } from "./collectors/github.ts"
 import { createSystemSampler } from "./collectors/system.ts"
 import { canReadTemps, startTemps } from "./collectors/temps.ts"
-import { configPath, defaultConfig, loadConfig, saveConfig } from "./core/config.ts"
+import { configPath, defaultConfig, loadConfig, saveConfig, wallpapersDir } from "./core/config.ts"
 import { cacheDir, currentEnv, type Env } from "./core/paths.ts"
 import { createPoller, type Poller } from "./core/poller.ts"
 import type { Limits, ToolId } from "./core/types.ts"
@@ -13,6 +13,8 @@ import { handleKey, hiddenBoxes, historyLength, initialState, showsTemps } from 
 import { drawApp } from "./view/root.ts"
 import { invalidateStill, requestWallpaperFrame } from "./view/still.ts"
 import { wallpaperShown } from "./view/wallpaper.ts"
+import { guardScene, loadCustomScenes } from "./wallpaper/custom.ts"
+import { setCustomScenes } from "./wallpaper/scenes.ts"
 
 const githubEveryMs = 600_000
 const activeProbeMs = 60_000
@@ -165,6 +167,12 @@ function tickClock() {
 }
 tickClock()
 
+async function scanWallpapers() {
+  setCustomScenes((await loadCustomScenes(wallpapersDir(env))).map((scene) => guardScene(scene)))
+  redraw()
+}
+void scanWallpapers()
+
 const wallpaperTimer = setInterval(() => {
   if (!wallpaperShown()) return
   state.now = Date.now()
@@ -196,11 +204,13 @@ function onKey(key: Key): boolean {
     return true
   }
   const previousTab = state.tab
+  const previousPage = state.menu?.page
   const previousConfig = JSON.stringify(state.config)
   const { untickedTools: previouslyUnticked, temps: hadTemps, intervalMs: previousInterval } = state.config
   const handled = handleKey(state, key)
   if (state.quitting) void quit()
   if (state.tab !== previousTab) pollers[0]?.now()
+  if (state.menu?.page === "options" && previousPage !== "options") void scanWallpapers()
   if (JSON.stringify(state.config) !== previousConfig) {
     saveSettings()
     const reticked = previouslyUnticked.filter((tool) => !state.config.untickedTools.includes(tool))

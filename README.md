@@ -76,11 +76,59 @@ Charts and contribution days show details when you hover them.
 
 The menu (`m`) has Options, Help and Quit. Options lets you untick AI tools you
 don't want to see: an unticked tool disappears from every tab and hometop stops
-checking its limits. You can also turn temperatures on or off and set how often
-system stats refresh (1, 2 or 5 seconds).
+checking its limits. You can also turn temperatures on or off, set how often
+system stats refresh (1, 2 or 5 seconds), and pick the wallpaper and its mood.
 
 Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 `$XDG_CONFIG_HOME/hometop/config.json`).
+
+## Wallpaper
+
+When a tab has rows no box needs, an animated pixel pond fills them: above
+github on the Overview, below the boxes elsewhere. Pick it under
+Options → Wallpaper:
+
+- **Scene:** Koi pond, Axolotl pond, None, or one of your own.
+- **Mood:** Auto follows your clock and fades through dawn and dusk. Day and
+  Night hold the light. Rain keeps the clock's light and adds rain.
+
+The pond pauses while the menu is open and costs nothing when there is no room
+for it.
+
+### Make your own
+
+A wallpaper is a JavaScript module in `~/.config/hometop/wallpapers/` (or
+`$XDG_CONFIG_HOME/hometop/wallpapers/`). It shows up under Scene the next time
+you open Options. It runs inside hometop with your permissions, like any
+script you run, so only add scripts you trust.
+
+```js
+export const name = "Lava lamp"          // optional: the name in Options
+export const surface = "water"           // optional: rain makes ripples on it
+
+// Called about eight times a second. Paint every pixel, in daylight colours:
+// hometop darkens them for night and adds rain afterwards.
+export function draw(canvas, seconds, mood) {
+  // canvas.width, canvas.height: pixels; each terminal cell is two pixels tall
+  // canvas.set(x, y, 0xrrggbb), canvas.get(x, y), canvas.fill(0xrrggbb)
+  // canvas.light(x, y, 0xrrggbb): a pixel that glows, so night leaves it bright
+  // mood.daylight, mood.rain, mood.warmth: 0 to 1, for scenes that react to them
+}
+```
+
+A wallpaper that throws, or takes more than 25 ms a frame on average, is turned
+off and its box says why.
+
+To have an agent write one, give it this prompt:
+
+> Write a hometop wallpaper: one ES module saved as
+> `~/.config/hometop/wallpapers/<name>.js` that exports `draw(canvas, seconds, mood)`
+> and optionally `name` and `surface = "water"`. `canvas` has `width`, `height`,
+> `set(x, y, color)`, `get(x, y)`, `fill(color)` and `light(x, y, color)`;
+> colours are `0xrrggbb` numbers and pixels are square (a terminal cell is two
+> pixels tall). Paint every pixel each call, in daylight colours, and animate
+> from `seconds`. Keep each call under 5 ms for a 200 × 60 canvas: no
+> allocation in the pixel loops, no imports, no I/O. The scene is: <describe it>.
 
 ## Temperatures
 

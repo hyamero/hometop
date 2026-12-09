@@ -65,6 +65,12 @@ export function saveConfig(path: string, config: Config): void {
   renameSync(temporary, path)
 }
 
+const configDir = (env: Env) => join(env.vars.XDG_CONFIG_HOME || join(env.home, ".config"), "hometop")
+
 export function configPath(env: Env): string {
-  return join(env.vars.XDG_CONFIG_HOME || join(env.home, ".config"), "hometop", "config.json")
+  return join(configDir(env), "config.json")
+}
+
+export function wallpapersDir(env: Env): string {
+  return join(configDir(env), "wallpapers")
 }

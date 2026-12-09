@@ -73,3 +73,18 @@ test("the pond holds still while the menu is open", () => {
   assert.ok(rowOf(app.screen(), /koi pond/) > 0)
   assert.equal(wallpaperShown(), false)
 })
+
+test("a wallpaper that failed says why and stops animating", async () => {
+  const { setCustomScenes } = await import("../../src/wallpaper/scenes.ts")
+  const { guardScene } = await import("../../src/wallpaper/custom.ts")
+  const guarded = guardScene({ id: "custom:bad", name: "bad", draw: () => { throw new Error("boom") } })
+  setCustomScenes([guarded])
+  const state = fixtureState()
+  state.config.wallpaper.scene = "custom:bad"
+  const app = open(state, 200, 60)
+  app.press("tab")
+  app.press("shift+tab")
+  assert.match(app.screen().join("\n"), /bad stopped: boom/)
+  assert.equal(wallpaperShown(), false)
+  setCustomScenes([])
+})

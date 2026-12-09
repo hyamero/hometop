@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { fixtureState } from "./fixture-state.ts"
+import { optionRows } from "../../src/menu.ts"
 import { styleColors } from "../../src/view/dim.ts"
 import { hover, open, screenText } from "./helpers.ts"
 
@@ -152,4 +153,49 @@ test("the menu dims the dashboard behind it", () => {
   const after = styleColors(app.frame.styles, app.frame.cells.styles[at] ?? 0)
   assert.ok(brightness(after.fg) < brightness(before.fg), "text behind the menu is darker")
   assert.ok(brightness(after.fg) > 0, "text behind the menu is still visible")
+})
+
+function openWallpaperRow(app: ReturnType<typeof open>, state: ReturnType<typeof fixtureState>, label: string) {
+  app.press("m")
+  app.press("o")
+  const rows = optionRows(state)
+  const index = rows.findIndex((row) => row.label === label)
+  for (let step = 0; step < index; step++) app.press("down")
+}
+
+test("the options list the wallpaper scene and mood", () => {
+  const state = fixtureState()
+  const app = open(state, 100, 40)
+  app.press("m")
+  app.press("o")
+  const screen = screenText(app)
+  assert.match(screen, /Wallpaper/)
+  assert.match(screen, /Scene +◂ Koi pond ▸/)
+  assert.match(screen, /Mood +◂ Auto ▸/)
+})
+
+test("left and right step through the scenes and wrap", () => {
+  const state = fixtureState()
+  const app = open(state, 100, 40)
+  openWallpaperRow(app, state, "Scene")
+  app.press("right")
+  assert.equal(state.config.wallpaper.scene, "axolotl")
+  app.press("right")
+  assert.equal(state.config.wallpaper.scene, "none")
+  assert.match(screenText(app), /◂ None ▸/)
+  app.press("right")
+  assert.equal(state.config.wallpaper.scene, "koi")
+  app.press("left")
+  assert.equal(state.config.wallpaper.scene, "none")
+})
+
+test("the mood steps auto, day, night, rain", () => {
+  const state = fixtureState()
+  const app = open(state, 100, 40)
+  openWallpaperRow(app, state, "Mood")
+  const seen = [1, 2, 3, 4].map(() => {
+    app.press("right")
+    return state.config.wallpaper.mood
+  })
+  assert.deepEqual(seen, ["day", "night", "rain", "auto"])
 })
