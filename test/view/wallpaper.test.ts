@@ -251,12 +251,6 @@ test("the wallpaper runs at 8 fps, 30 while a click plays out, and 1 after five 
   assert.equal(wallpaperDelayMs({ idleMs: 5 * minute, busy: false }), 1000)
 })
 
-test("a scene with its own pace keeps it, until a click or five idle minutes", () => {
-  assert.equal(Math.round(wallpaperDelayMs({ idleMs: 0, busy: false, calm: 3 })), 333)
-  assert.equal(Math.round(wallpaperDelayMs({ idleMs: 0, busy: true, calm: 3 })), 33)
-  assert.equal(wallpaperDelayMs({ idleMs: 5 * 60_000, busy: false, calm: 3 }), 1000)
-})
-
 test("clicking the nebula flares a star and speeds up the frames until it fades", () => {
   const state = fixtureState()
   const app = open(state, 200, 60)

@@ -67,7 +67,7 @@ HOMETOP_NAME=dale npx hometop
 | `m`, `Esc` | Open the menu |
 | `?`, `h` | Help |
 | `c` / `f` / `d` | Next wallpaper scene / fish / mood |
-| click | Play with the wallpaper: ripple a pond, flare a star, put up birds, scatter butterflies, swirl the ink |
+| click | Play with the wallpaper: ripple a pond, flare a star, put up birds, scatter butterflies, send glints along the planet's edge |
 | move the mouse | Ripple a pond |
 | `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Select a process (System tab) |
@@ -93,7 +93,7 @@ When a tab has rows no box needs, an animated pixel wallpaper fills them: above
 github on the Overview, below the boxes elsewhere. Pick it under
 Options → Wallpaper:
 
-- **Scene:** Nebula, Ridgeline, Meadow, Marble, three ponds (Lily cover, Clear
+- **Scene:** Nebula, Ridgeline, Meadow, Orbit, three ponds (Lily cover, Clear
   shallows, Maple bridge), None, or one of your own.
 - **Fish:** what swims in a pond. Koi, goldfish, medaka, turtles, frogs and
   tadpoles, catfish, ducks, axolotls, or a mix. Auto gives each pond its own:

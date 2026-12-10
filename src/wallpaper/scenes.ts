@@ -16,8 +16,6 @@ export type Scene = {
   lights?(canvas: Canvas, seconds: number, mood: Mood): void
   /** Where ripples can run, once the scene has drawn at this size. Left out, they run everywhere. */
   wet?(x: number, y: number): boolean
-  /** Frames a second while nothing is playing out; 8 when left out. */
-  fps?: number
   /** A click on a scene not on water, in canvas pixels. Water scenes ripple instead. */
   touch?(x: number, y: number): void
   /** True while a touch is still playing out, so the wallpaper draws at full speed. */
