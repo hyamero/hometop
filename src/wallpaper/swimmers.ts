@@ -18,41 +18,28 @@ export type Swimmers = {
   draw(canvas: Canvas, seconds: number, sink: Sink, layer: Layer, wet: Wet): void
 }
 
-/** `flow` is the current in pixels per unit of phase; swimmers face into it and hold their place. */
-export type Stocking = { big: boolean; flow: number; seed: number; count?: number }
+export type Stocking = { big: boolean; seed: number; count?: number }
 export type Species = { create(box: Box, stocking: Stocking): Swimmers }
 
-export type Path = { at(phase: number): Point; shift(phase: number): number }
+export type Path = { at(phase: number): Point }
 export type Part = Joint & { radius: number }
 export type Tone = (color: number) => number
 
-/**
- * A slow figure-of-eight through the box. In a current the path runs upstream at the current's speed and `shift`
- * carries it back, so a swimmer faces upstream while holding its place.
- */
-export function roamer(index: number, box: Box, flow: number, pace: number): Path {
+/** A slow figure-of-eight through the box. */
+export function roamer(index: number, box: Box, pace: number): Path {
   const speed = (0.09 + hash(index + 11) * 0.05) * pace
   const across = 1 + (index % 2) * 0.5
   const down = 1.3 + (index % 3) * 0.4
   const cy = box.y + box.height / 2
   const ry = Math.max(0, box.height / 2 - 4)
   const wander = (phase: number) => ry * Math.sin(phase * speed * down + index * 2.9)
-  if (!flow) {
-    const cx = box.x + box.width / 2
-    const rx = Math.max(0, box.width / 2 - 10)
-    return { at: (phase) => [cx + rx * Math.sin(phase * speed * across + index * 1.7), cy + wander(phase)], shift: () => 0 }
-  }
-  const lane = box.x + 8 + hash(index + 23) * Math.max(0, box.width - 16)
-  const rx = Math.min(8, box.width / 6)
-  return {
-    at: (phase) => [lane + rx * Math.sin(phase * speed * across + index * 1.7) - flow * phase, cy + wander(phase)],
-    shift: (phase) => flow * phase,
-  }
+  const cx = box.x + box.width / 2
+  const rx = Math.max(0, box.width / 2 - 10)
+  return { at: (phase) => [cx + rx * Math.sin(phase * speed * across + index * 1.7), cy + wander(phase)] }
 }
 
 export function track(path: Path, phase: number, joints: number): Joint[] {
-  const offset = path.shift(phase)
-  return spine(path.at, phase, joints).map((joint) => ({ ...joint, x: joint.x + offset }))
+  return spine(path.at, phase, joints)
 }
 
 export function swayed(path: Path, phase: number, radii: readonly number[], seconds: number, rate: number, amount: number, index: number): Part[] {
@@ -82,7 +69,7 @@ export function pose(path: Path, travel: number): Pose {
   const [x0, y0] = path.at(travel - 0.05)
   const [x1, y1] = path.at(travel)
   const length = Math.hypot(x1 - x0, y1 - y0) || 1
-  return { x: x1 + path.shift(travel), y: y1, ax: (x1 - x0) / length, ay: (y1 - y0) / length }
+  return { x: x1, y: y1, ax: (x1 - x0) / length, ay: (y1 - y0) / length }
 }
 
 /** Points in a swimmer's own frame: `along` toward its nose, `side` to its right. */
@@ -205,8 +192,8 @@ export type ShoalShape = {
   paint: (canvas: Canvas, darter: Darter, seconds: number, tone: Tone) => void
 }
 
-export function shoal(box: Box, { flow, seed }: Stocking, shape: ShoalShape): Swimmers {
-  const leaders = Array.from({ length: shape.shoals }, (_, at) => roamer(seed + at * 7 + 3, box, flow, shape.pace))
+export function shoal(box: Box, { seed }: Stocking, shape: ShoalShape): Swimmers {
+  const leaders = Array.from({ length: shape.shoals }, (_, at) => roamer(seed + at * 7 + 3, box, shape.pace))
   const fish: Shoaler[] = []
   for (let at = 0; at < shape.shoals; at++) {
     for (let one = 0; one < shape.size; one++) {
@@ -227,7 +214,7 @@ export function shoal(box: Box, { flow, seed }: Stocking, shape: ShoalShape): Sw
         const ay = (y1 - y0) / length
         const side = one.side + Math.sin(seconds * shape.jitter + one.index) * 0.8
         const surge = Math.sin(seconds * shape.jitter * 0.6 + one.index * 1.9) * 0.7
-        return [{ one, ax, ay, x: x1 + leader.shift(phase) - ay * side + ax * surge, y: y1 + ax * side + ay * surge }]
+        return [{ one, ax, ay, x: x1 - ay * side + ax * surge, y: y1 + ax * side + ay * surge }]
       })
     },
     shadows: (canvas, shade) => {

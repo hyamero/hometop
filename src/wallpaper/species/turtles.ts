@@ -45,10 +45,10 @@ function drawTurtle(canvas: Canvas, turtle: Turtle, where: Pose, seconds: number
 const round = ([x, y]: Point, radius: number) => ({ x, y, radius })
 
 export const turtles: Species = {
-  create: (box, { big, flow, seed, count }) => {
+  create: (box, { big, seed, count }) => {
     const members = Array.from({ length: count ?? (big ? 2 : 1) }, (_, at): Turtle => {
       const index = seed + 30 + at * 5
-      return { index, look: pick(looks, at), deep: 0.25, path: roamer(index, box, flow, 0.4) }
+      return { index, look: pick(looks, at), deep: 0.25, path: roamer(index, box, 0.4) }
     })
     return posed(
       members,

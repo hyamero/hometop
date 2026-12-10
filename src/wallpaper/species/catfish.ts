@@ -62,11 +62,11 @@ function drawCatfish(canvas: Canvas, fish: Catfish, parts: Part[], seconds: numb
 
 /** A small pond keeps only the albino: the dark one vanishes against the bottom at that size. */
 export const catfish: Species = {
-  create: (box, { big, flow, seed, count }) => {
+  create: (box, { big, seed, count }) => {
     const looks = big ? [dark, albino] : [albino]
     const members = looks.slice(0, count ?? looks.length).map((look, at): Catfish => {
       const index = seed + 60 + at * 3
-      return { index, look, deep: look === dark ? 0.6 : 0.35, path: roamer(index, box, flow, 0.45) }
+      return { index, look, deep: look === dark ? 0.6 : 0.35, path: roamer(index, box, 0.45) }
     })
     return spined(members, (fish, phase, seconds) => swayed(fish.path, phase, radii, seconds, 3.2, 0.9, fish.index), drawCatfish)
   },

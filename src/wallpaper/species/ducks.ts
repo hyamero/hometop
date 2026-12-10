@@ -62,9 +62,9 @@ function wake(ripple: (x: number, y: number, color: number, alpha: number) => vo
 }
 
 export const ducks: Species = {
-  create: (box, { big, flow, seed }) => {
-    const henPath = roamer(seed + 5, box, flow, 0.55)
-    const drakePath = big ? roamer(seed + 8, box, flow, 0.5) : null
+  create: (box, { big, seed }) => {
+    const henPath = roamer(seed + 5, box, 0.55)
+    const drakePath = big ? roamer(seed + 8, box, 0.5) : null
     const brood = big ? 4 : 3
     const spot = (duckling: number) => 9 + duckling * 6
     let henTrail: Joint[] = []

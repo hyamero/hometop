@@ -1,7 +1,7 @@
 import { mix } from "../core/color.ts"
 import type { Canvas } from "./canvas.ts"
 import type { Mood } from "./mood.ts"
-import { band, disc, ellipse, fbm, hash } from "./paint.ts"
+import { disc, fbm, hash } from "./paint.ts"
 import type { Box, Point } from "./swimmers.ts"
 
 export type Tones4 = readonly [dark: number, mid: number, base: number, light: number]
@@ -73,64 +73,4 @@ export function shoreline(width: number, height: number, seed: number, shape: { 
   const highest = Math.min(...top.slice(from, to))
   const lowest = Math.max(...bottom.slice(from, to))
   return { shoreAt, inWater, box: { x: 0, y: highest + 1, width, height: Math.max(8, lowest - highest - 2) } }
-}
-
-export type Stone = { x: number; y: number; rx: number; ry: number; seed: number }
-export type StoneFinish = {
-  moss?: Point
-  /** Where the stone stands in water: its lower half takes the water's tint and a ring of foam. */
-  wet?: (x: number, y: number) => boolean
-  tint?: number
-  foam?: number
-  shadow?: (x: number, y: number, color: number) => number
-}
-
-export function drawStone(canvas: Canvas, stone: Stone, tones: readonly [number, ...number[]], { moss, wet, tint, foam, shadow }: StoneFinish = {}): void {
-  if (shadow) ellipse(canvas, stone.x + 1.5, stone.y + 1.5, stone.rx, stone.ry, (x, y, color) => shadow(x, y, color))
-  ellipse(canvas, stone.x, stone.y, stone.rx, stone.ry, (x, y, _color, nx, ny) => {
-    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny))
-    const light = -0.55 * nx - 0.6 * ny + 0.58 * nz
-    const grain = (hash(x * 3.7 + y * 9.1 + stone.seed) - 0.5) * 0.18
-    let color = band(tones, light * 0.85 + 0.15 + grain, x, y, 0.6)
-    if (moss && ny < -0.2 && fbm(x * 0.5, y * 0.7, stone.seed) > 0.52) color = light > 0.45 ? moss[1] : moss[0]
-    if (wet && tint !== undefined && wet(x, y) && ny > 0.05) color = mix(color, tint, 0.55)
-    return color
-  })
-  if (foam === undefined || !wet) return
-  const steps = Math.round(stone.rx * 8)
-  for (let step = 0; step < steps; step++) {
-    const angle = (step / steps) * Math.PI
-    const x = stone.x + Math.cos(angle) * (stone.rx + 0.6)
-    const y = stone.y + Math.sin(angle) * (stone.ry + 0.6)
-    if (wet(x, y)) canvas.set(x, y, mix(canvas.get(x, y), foam, 0.32))
-  }
-}
-
-export type Frond = { x: number; y: number; angle: number; length: number; seed: number }
-
-/** With `castShadow`, hands each of its pixels to it instead of painting them, to draw the frond's shadow. */
-export function drawFern(canvas: Canvas, frond: Frond, seconds: number, tones: readonly [stem: number, leaf: number, tip: number], castShadow?: (x: number, y: number) => void): void {
-  const sway = Math.sin(seconds * 0.9 + frond.seed) * 0.06
-  const paint = (x: number, y: number, color: number) => (castShadow ? castShadow(x, y) : canvas.set(x, y, color))
-  for (let step = 0; step <= frond.length; step += 0.5) {
-    const curl = frond.angle + sway + (step / frond.length) * 0.35
-    const x = frond.x + Math.cos(frond.angle + sway) * step + Math.cos(curl) * 0.2
-    const y = frond.y + Math.sin(frond.angle + sway) * step * 0.7
-    const leaflet = Math.max(0.5, (1 - step / frond.length) * 2.6)
-    const acrossX = -Math.sin(curl)
-    const acrossY = Math.cos(curl) * 0.7
-    paint(x, y, tones[0])
-    if (Math.round(step * 2) % 2 !== 0) continue
-    for (let reach = 0.5; reach <= leaflet; reach += 0.5) {
-      const tone = reach > leaflet - 0.6 ? tones[2] : tones[1]
-      paint(x + acrossX * reach, y + acrossY * reach + 0.3, tone)
-      paint(x - acrossX * reach, y - acrossY * reach + 0.3, tone)
-    }
-  }
-}
-
-export function fernShadow(canvas: Canvas, wet: (x: number, y: number) => boolean, strength: number): (x: number, y: number) => void {
-  return (x, y) => {
-    if (wet(x + 2, y + 2)) canvas.set(x + 2, y + 2, mix(canvas.get(x + 2, y + 2), 0x020a08, strength))
-  }
 }

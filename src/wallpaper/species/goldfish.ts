@@ -52,10 +52,10 @@ function drawGoldfish(canvas: Canvas, fish: Goldfish, parts: Part[], seconds: nu
 }
 
 export const goldfish: Species = {
-  create: (box, { big, flow, seed, count }) => {
+  create: (box, { big, seed, count }) => {
     const members = Array.from({ length: count ?? (big ? 5 : 3) }, (_, at): Goldfish => {
       const index = at + seed + 10
-      return { index, pattern: pick(patterns, index), deep: at === 1 ? 0.7 : hash(index + 40) * 0.2, path: roamer(index, box, flow, 0.75) }
+      return { index, pattern: pick(patterns, index), deep: at === 1 ? 0.7 : hash(index + 40) * 0.2, path: roamer(index, box, 0.75) }
     })
     return spined(members, (fish, phase, seconds) => swayed(fish.path, phase, radii, seconds, 4.5, 0.6, fish.index), drawGoldfish)
   },
