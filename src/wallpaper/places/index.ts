@@ -1,13 +1,15 @@
+import type { Scene } from "../scenes.ts"
 import { createPond, type Pond } from "../pond.ts"
-import { frozen } from "./frozen.ts"
-import { garden } from "./garden.ts"
-import { lanterns } from "./lanterns.ts"
 import { lily } from "./lily.ts"
 import { maple } from "./maple.ts"
+import { createMarble } from "./marble.ts"
+import { createMeadow } from "./meadow.ts"
+import { createNebula } from "./nebula.ts"
+import { createRidgeline } from "./ridgeline.ts"
 import { shallows } from "./shallows.ts"
-import { stream } from "./stream.ts"
-import { zen } from "./zen.ts"
 
-export function createPonds(): Pond[] {
-  return [createPond(lily), createPond(garden), createPond(shallows), createPond(maple), createPond(lanterns), createPond(frozen), createPond(stream), createPond(zen)]
+/** Every built-in scene in the order c steps through them, the first being the default. */
+export function createScenes(): { scenes: Scene[]; ponds: Pond[] } {
+  const ponds = [createPond(lily), createPond(shallows), createPond(maple)]
+  return { scenes: [createNebula(), createRidgeline(), createMeadow(), createMarble(), ...ponds], ponds }
 }

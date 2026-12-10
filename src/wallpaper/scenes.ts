@@ -1,8 +1,7 @@
 import type { Canvas } from "./canvas.ts"
 import type { FishKind, FishSetting } from "./fish.ts"
 import type { Mood } from "./mood.ts"
-import { createPonds } from "./places/index.ts"
-import type { Pond } from "./pond.ts"
+import { createScenes } from "./places/index.ts"
 
 /** A wallpaper: built in, or a script in the wallpapers folder. hometop grades the light and adds rain afterwards. */
 export type Scene = {
@@ -17,10 +16,17 @@ export type Scene = {
   lights?(canvas: Canvas, seconds: number, mood: Mood): void
   /** Where ripples can run, once the scene has drawn at this size. Left out, they run everywhere. */
   wet?(x: number, y: number): boolean
+  /** Frames a second while nothing is playing out; 8 when left out. */
+  fps?: number
+  /** A click on a scene not on water, in canvas pixels. Water scenes ripple instead. */
+  touch?(x: number, y: number): void
+  /** True while a touch is still playing out, so the wallpaper draws at full speed. */
+  busy?(): boolean
 }
 
 export const noScene = { id: "none", name: "None" }
-export const builtInScenes: Pond[] = createPonds()
+const { ponds: builtInPonds, scenes } = createScenes()
+export const builtInScenes: Scene[] = scenes
 
 let customScenes: Scene[] = []
 
@@ -39,7 +45,7 @@ export function findScene(id: string): Scene | null {
 
 type WallpaperSetting = { scene: string; fish: FishSetting }
 
-const pondShowing = (scene: Scene | null) => builtInScenes.find((pond) => pond === scene) ?? null
+const pondShowing = (scene: Scene | null) => builtInPonds.find((pond) => pond === scene) ?? null
 
 /** The fish the wallpaper shows, or null when it shows no pond. */
 export function shownFish(wallpaper: WallpaperSetting): FishKind | null {

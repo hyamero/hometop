@@ -66,8 +66,9 @@ HOMETOP_NAME=dale npx hometop
 | `1`–`6` | Hide or show a box, the wallpaper included |
 | `m`, `Esc` | Open the menu |
 | `?`, `h` | Help |
-| `c` / `f` / `d` | Next wallpaper place / fish / mood |
-| click, move the mouse | Ripple the pond |
+| `c` / `f` / `d` | Next wallpaper scene / fish / mood |
+| click | Play with the wallpaper: ripple a pond, flare a star, put up birds, scatter butterflies, swirl the ink |
+| move the mouse | Ripple a pond |
 | `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Select a process (System tab) |
 | `r` | Reverse the process order (System tab) |
@@ -88,23 +89,21 @@ Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 
 ## Wallpaper
 
-When a tab has rows no box needs, an animated pixel pond fills them: above
+When a tab has rows no box needs, an animated pixel wallpaper fills them: above
 github on the Overview, below the boxes elsewhere. Pick it under
 Options → Wallpaper:
 
-- **Scene:** where the pond is. Lily cover, Stone garden, Clear shallows,
-  Maple bridge, Lantern float, Frozen pond, Mountain stream, Raked courtyard,
-  None, or one of your own.
-- **Fish:** what swims in it. Koi, goldfish, medaka, turtles, frogs and
-  tadpoles, catfish, ducks, axolotls, or a mix. Auto gives each place its own:
-  ducks by the maple bridge, goldfish under the lanterns, axolotls in the
-  courtyard.
+- **Scene:** Nebula, Ridgeline, Meadow, Marble, three ponds (Lily cover, Clear
+  shallows, Maple bridge), None, or one of your own.
+- **Fish:** what swims in a pond. Koi, goldfish, medaka, turtles, frogs and
+  tadpoles, catfish, ducks, axolotls, or a mix. Auto gives each pond its own:
+  koi under the lilies, a mix in the shallows, ducks by the maple bridge.
 - **Mood:** Auto follows your clock and fades through dawn and dusk. Day and
   Night hold the light. Rain keeps the clock's light and adds rain, or snow on
-  the frozen pond.
+  the ridgeline.
 
-The pond pauses while the menu is open and costs nothing when there is no room
-for it.
+The wallpaper pauses while the menu is open, slows to one frame a second after
+five minutes without input, and costs nothing when there is no room for it.
 
 ### Make your own
 
