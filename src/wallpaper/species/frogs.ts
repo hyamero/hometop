@@ -67,11 +67,11 @@ function drawTadpole(canvas: Canvas, { x, y, ax, ay, one }: Darter, seconds: num
 
 export const frogs: Species = {
   create: (box, stocking) => {
-    const { big, flow, seed } = stocking
+    const { big, seed } = stocking
     const tadpoles = shoal(box, { ...stocking, seed: seed + 50 }, { shoals: big ? 2 : 1, size: big ? 10 : 8, pace: 1.2, spread: 10, lagSpan: 2.6, jitter: 3.2, deep: 0.15, trail: 2, paint: drawTadpole })
     const members = Array.from({ length: big ? 2 : 1 }, (_, at): Frog => {
       const index = seed + 40 + at * 9
-      return { index, look: pick(looks, at), deep: 0.05, travel: hash(index) * 40, path: roamer(index, box, flow, 1.4) }
+      return { index, look: pick(looks, at), deep: 0.05, travel: hash(index) * 40, path: roamer(index, box, 1.4) }
     })
     const swimmers = posed(members, (frog, _phase, seconds, step) => kick(frog, seconds, step), (_at, { x, y }) => [{ x, y, radius: 2.6 }], drawFrog)
     return together([tadpoles, swimmers])

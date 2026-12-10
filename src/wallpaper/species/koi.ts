@@ -44,10 +44,10 @@ function drawKoi(canvas: Canvas, fish: Koi, parts: Part[], seconds: number, tone
 }
 
 export const koi: Species = {
-  create: (box, { big, flow, seed, count }) => {
+  create: (box, { big, seed, count }) => {
     const members = Array.from({ length: count ?? (big ? 5 : 3) }, (_, at): Koi => {
       const index = at + seed
-      return { index, pattern: pick(patterns, index), deep: at === 2 ? 0.9 : hash(index + 40) * 0.2, path: roamer(index, box, flow, 1) }
+      return { index, pattern: pick(patterns, index), deep: at === 2 ? 0.9 : hash(index + 40) * 0.2, path: roamer(index, box, 1) }
     })
     return spined(members, (fish, phase, seconds) => swayed(fish.path, phase, radii, seconds, 6, 0.8, fish.index), drawKoi)
   },

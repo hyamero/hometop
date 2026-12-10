@@ -10,8 +10,6 @@ export type Layout = {
   width: number
   height: number
   box: Box
-  /** A current running right to left, in pixels per unit of swim phase. */
-  flow?: number
 }
 
 type Layer<L> = (canvas: Canvas, seconds: number, mood: Mood, layout: L) => void
@@ -26,7 +24,6 @@ export type Place<L extends Layout> = {
   name: string
   /** The fish drawn for this place, shown when the fish setting is `auto`. */
   fish: FishKind
-  weather?: "snow"
   pace?: number
   /** Lays the place out for a canvas size. Runs once per size, so it can afford per-pixel work. */
   plan(width: number, height: number): L
@@ -40,7 +37,6 @@ export type Place<L extends Layout> = {
   veil?: Layer<L>
   surface?: Layer<L>
   top?: Layer<L>
-  lights?: Layer<L>
 }
 
 export type Pond = Scene & { fish: FishKind; stock(kind: FishKind): void }
@@ -57,7 +53,6 @@ export function createPond<L extends Layout>(place: Place<L>): Pond {
     id: place.id,
     name: place.name,
     surface: "water",
-    weather: place.weather,
     fish: place.fish,
     stock: (next) => {
       if (next === kind) return
@@ -72,7 +67,7 @@ export function createPond<L extends Layout>(place: Place<L>): Pond {
         swimmers = null
       }
       const plan = layout
-      swimmers ??= species[kind].create(plan.box, { big: canvas.width * canvas.height > bigPond, flow: plan.flow ?? 0, seed: 0 })
+      swimmers ??= species[kind].create(plan.box, { big: canvas.width * canvas.height > bigPond, seed: 0 })
       swimmers.update(phase, seconds, step)
       const shade = { offset: (x: number, y: number, deep: number) => place.offset(plan, x, y, deep), paint: (x: number, y: number, color: number) => place.shadow(plan, x, y, color) }
       const sink = (x: number, y: number, deep: number) => place.sink(plan, x, y, deep)
@@ -84,9 +79,6 @@ export function createPond<L extends Layout>(place: Place<L>): Pond {
       place.surface?.(canvas, seconds, mood, plan)
       swimmers.draw(canvas, seconds, sink, "surface", wet)
       place.top?.(canvas, seconds, mood, plan)
-    },
-    lights: (canvas, seconds, mood) => {
-      if (layout) place.lights?.(canvas, seconds, mood, layout)
     },
     wet: (x, y) => (layout ? (place.wet?.(layout, x, y) ?? true) : true),
   }

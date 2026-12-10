@@ -59,10 +59,10 @@ function drawAxolotl(canvas: Canvas, lotl: Axolotl, body: Part[], seconds: numbe
 
 /** Each axolotl walks in its own slow surges instead of at the pond's pace. */
 export const axolotls: Species = {
-  create: (box, { big, flow, seed, count }) => {
+  create: (box, { big, seed, count }) => {
     const members = Array.from({ length: count ?? (big ? 3 : 2) }, (_, at): Axolotl => {
       const index = seed + 70 + at
-      return { index, morph: pick(morphs, at), deep: 0.35, travel: hash(index) * 30, path: roamer(index, box, flow, 0.55) }
+      return { index, morph: pick(morphs, at), deep: 0.35, travel: hash(index) * 30, path: roamer(index, box, 0.55) }
     })
     return spined(members, (lotl, _phase, seconds, step) => {
       lotl.travel += step * (0.35 + 0.65 * Math.max(0, Math.sin(seconds * 0.21 + lotl.index)))
