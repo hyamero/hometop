@@ -1,10 +1,9 @@
 import { mix } from "../../core/color.ts"
 import type { Canvas } from "../canvas.ts"
-import type { Mood } from "../mood.ts"
 import { band, clamp01, fbm, hash, noise } from "../paint.ts"
 import type { Scene } from "../scenes.ts"
 import { createTouches } from "../touches.ts"
-import { drawSky, drawStars, drawSunAndMoon, lightEllipse, skyTones } from "./sky.ts"
+import { type Cloud, drawClouds, drawSky, drawStars, drawSunAndMoon, planClouds } from "./sky.ts"
 
 type Range = { top: number; rise: number; scale: number; tones: [lit: number, shade: number, haze: number]; snow: number | null; trees: boolean }
 
@@ -18,7 +17,6 @@ const pine = [0x1d3a2a, 0x16301f] as const
 const flight = 4
 const flockEvery = 41
 
-type Cloud = { x: number; y: number; speed: number; puffs: { dx: number; dy: number; rx: number; ry: number }[] }
 type Layout = { width: number; height: number; horizon: number; land: Uint32Array; clouds: Cloud[] }
 
 const SKY = 0
@@ -59,39 +57,8 @@ function plan(width: number, height: number): Layout {
     }
   })
   const horizon = Math.max(1, Math.round(height * ((ranges[0]?.top ?? 0.5) + 0.02)))
-  const clouds = Array.from({ length: Math.max(2, Math.round(width / 38)) }, (_, index): Cloud => {
-    const size = 2 + hash(index + 0.4) * 3
-    return {
-      x: hash(index + 0.1) * (width + 60),
-      y: (0.06 + hash(index + 0.2) * 0.22) * height,
-      speed: 0.25 + hash(index + 0.3) * 0.5,
-      puffs: Array.from({ length: 3 + Math.floor(hash(index + 0.5) * 4) }, (_, puff) => ({
-        dx: (hash(index * 9 + puff + 0.6) - 0.5) * size * 5,
-        dy: (hash(index * 9 + puff + 0.7) - 0.5) * size * 0.8,
-        rx: size * (1 + hash(index * 9 + puff + 0.8)),
-        ry: size * (0.5 + hash(index * 9 + puff + 0.9) * 0.4),
-      })),
-    }
-  })
+  const clouds = planClouds(width, height, 0.06, 0.22)
   return { width, height, horizon, land, clouds }
-}
-
-function cloudColor(mood: Mood): readonly [light: number, shade: number] {
-  const lit = mix(mix(0x2a3352, 0xf4f8fb, mood.daylight), 0xf6c2a4, mood.warmth * 0.8)
-  const wet = mix(lit, mix(0x3a4250, 0x9aa3ad, mood.daylight), mood.rain * 0.8)
-  return [wet, mix(wet, skyTones(mood)[2] ?? wet, 0.45)]
-}
-
-function drawClouds(canvas: Canvas, layout: Layout, seconds: number, mood: Mood): void {
-  const [light, shade] = cloudColor(mood)
-  const span = layout.width + 60
-  for (const cloud of layout.clouds) {
-    const x = Math.round((((cloud.x + seconds * cloud.speed) % span) + span) % span) - 30
-    const y = Math.round(cloud.y)
-    for (const puff of cloud.puffs) {
-      lightEllipse(canvas, x + puff.dx, y + puff.dy, puff.rx, puff.ry, (px, py, _under, down) => band([light, shade], down * 0.5 + 0.5, px, py, 1))
-    }
-  }
 }
 
 function drawBird(canvas: Canvas, x: number, y: number, flap: boolean, color: number): void {
@@ -126,7 +93,7 @@ export function createRidgeline(): Scene {
       drawSky(canvas, { top: 0, horizon }, mood)
       drawStars(canvas, horizon, seconds, mood)
       drawSunAndMoon(canvas, horizon, mood)
-      drawClouds(canvas, layout, seconds, mood)
+      drawClouds(canvas, layout.clouds, seconds, mood)
       for (let at = 0; at < land.length; at++) {
         const ground = land[at] ?? SKY
         if (ground !== SKY) canvas.pixels[at] = ground
