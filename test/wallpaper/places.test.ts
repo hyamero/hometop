@@ -10,7 +10,7 @@ const day = { daylight: 1, rain: 0, warmth: 0 }
 const night = { daylight: 0, rain: 0, warmth: 0 }
 
 test("the scenes, in the order c steps through them, the nebula first", () => {
-  assert.deepEqual(createScenes().scenes.map((scene) => scene.id), ["nebula", "ridgeline", "meadow", "marble", "lily", "shallows", "maple"])
+  assert.deepEqual(createScenes().scenes.map((scene) => scene.id), ["nebula", "ridgeline", "meadow", "orbit", "lily", "shallows", "maple"])
   assert.deepEqual(createPonds().map((pond) => pond.id), ["lily", "shallows", "maple"])
 })
 
@@ -75,22 +75,19 @@ test("every scene not on water answers a click and plays it out", () => {
   }
 })
 
-test("the marble draws at 3 frames a second, the other scenes at the usual pace", () => {
-  const paces = Object.fromEntries(createScenes().scenes.map((scene) => [scene.id, scene.fps ?? 8]))
-  assert.deepEqual(paces, { nebula: 8, ridgeline: 8, meadow: 8, marble: 3, lily: 8, shallows: 8, maple: 8 })
-})
-
-test("the nebula shines the same by day and by night, and the meadow's fireflies come out only at night", () => {
+test("the nebula and the orbit shine the same by day and by night, and the meadow's fireflies come out only at night", () => {
   const scenes = createScenes().scenes
-  const nebula = scenes.find((scene) => scene.id === "nebula")
-  assert.ok(nebula)
-  const shot = (mood: typeof day) => {
-    const canvas = createCanvas(120, 40)
-    nebula.draw(canvas, 5, mood)
-    grade(canvas, mood)
-    return Array.from(canvas.pixels)
+  for (const id of ["nebula", "orbit"]) {
+    const space = scenes.find((scene) => scene.id === id)
+    assert.ok(space)
+    const shot = (mood: typeof day) => {
+      const canvas = createCanvas(120, 40)
+      space.draw(canvas, 5, mood)
+      grade(canvas, mood)
+      return Array.from(canvas.pixels)
+    }
+    assert.deepEqual(shot(night), shot(day), id)
   }
-  assert.deepEqual(shot(night), shot(day))
   const meadow = scenes.find((scene) => scene.id === "meadow")
   assert.ok(meadow?.lights)
   for (const [mood, lit] of [[day, false], [night, true]] as const) {

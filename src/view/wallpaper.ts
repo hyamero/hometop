@@ -29,16 +29,15 @@ let showing: Scene | null = null
 export const wallpaperShown = () => animating
 /** True while a ripple or a click on the scene is still playing out. */
 export const wallpaperBusy = () => (ripples?.moving ?? false) || (showing?.busy?.() ?? false)
-export const wallpaperFps = () => showing?.fps ?? fps.calm
 
 const fps = { calm: 8, busy: 30, idle: 1 }
 const idleAfterMs = 5 * 60_000
 
 export const wallpaperIdle = (idleMs: number) => idleMs >= idleAfterMs
 
-export function wallpaperDelayMs({ idleMs, busy, calm = fps.calm }: { idleMs: number; busy: boolean; calm?: number }): number {
+export function wallpaperDelayMs({ idleMs, busy }: { idleMs: number; busy: boolean }): number {
   if (busy) return 1000 / fps.busy
-  return 1000 / (wallpaperIdle(idleMs) ? Math.min(calm, fps.idle) : calm)
+  return 1000 / (wallpaperIdle(idleMs) ? fps.idle : fps.calm)
 }
 
 const everywhere = () => true
