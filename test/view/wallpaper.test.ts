@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { wallpaperRippling, wallpaperShown } from "../../src/view/wallpaper.ts"
+import { wallpaperDelayMs, wallpaperIdle, wallpaperRippling, wallpaperShown } from "../../src/view/wallpaper.ts"
 import { fixtureState } from "./fixture-state.ts"
 import { hover, open } from "./helpers.ts"
 
@@ -230,4 +230,17 @@ test("clicking the bank leaves the pond still; clicking the water ripples it", (
   assert.equal(wallpaperRippling(), false, "the top bank")
   app.click(100, top + 8)
   assert.equal(wallpaperRippling(), true, "the middle of the pond")
+})
+
+test("the pond runs at 8 fps, 30 while it ripples, and 1 after five idle minutes", () => {
+  const minute = 60_000
+  assert.equal(wallpaperDelayMs({ idleMs: 0, rippling: false }), 125)
+  assert.equal(Math.round(wallpaperDelayMs({ idleMs: 0, rippling: true })), 33)
+  assert.equal(wallpaperDelayMs({ idleMs: 5 * minute - 1, rippling: false }), 125)
+  assert.equal(wallpaperDelayMs({ idleMs: 5 * minute, rippling: false }), 1000)
+})
+
+test("the pond counts as idle from five minutes without input", () => {
+  assert.equal(wallpaperIdle(5 * 60_000 - 1), false)
+  assert.equal(wallpaperIdle(5 * 60_000), true)
 })
