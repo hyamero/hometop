@@ -21,8 +21,12 @@ export type Config = {
 const toolIds: readonly ToolId[] = ["claude", "codex", "opencode", "gemini", "copilot"]
 
 export function defaultConfig(): Config {
-  return { hidden: { overview: [], system: [], ai: [] }, untickedTools: [], temps: null, intervalMs: 2000, wallpaper: { scene: "lily", fish: "auto", mood: "auto" } }
+  return { hidden: { overview: [], system: [], ai: [] }, untickedTools: [], temps: null, intervalMs: 2000, wallpaper: { scene: "nebula", fish: "auto", mood: "auto" } }
 }
+
+/** Ponds that have been taken out, and the pond each one's users move to. */
+const retiredScenes = new Set(["garden", "lanterns", "frozen", "stream", "zen"])
+const retiredSceneHome = "lily"
 
 const stringsIn = (value: unknown, allowed: readonly string[]): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string" && allowed.includes(entry)) : []
@@ -40,7 +44,8 @@ export function parseConfig(text: string, defaults: Config): Config {
   const hidden = Object.fromEntries(tabs.map((tab, index) => [tab.id, stringsIn(hiddenRaw[tab.id], boxIds(index))])) as Record<TabId, string[]>
   const interval = intervals.find((value) => value === raw.intervalMs)
   const wallpaper = typeof raw.wallpaper === "object" && raw.wallpaper !== null ? (raw.wallpaper as Record<string, unknown>) : {}
-  const scene = typeof wallpaper.scene === "string" && wallpaper.scene !== "" ? wallpaper.scene : defaults.wallpaper.scene
+  const saved = typeof wallpaper.scene === "string" && wallpaper.scene !== "" ? wallpaper.scene : defaults.wallpaper.scene
+  const scene = retiredScenes.has(saved) ? retiredSceneHome : saved
   const fish = fishSettings.find((value) => value === wallpaper.fish) ?? defaults.wallpaper.fish
   const mood = moodSettings.find((value) => value === wallpaper.mood) ?? defaults.wallpaper.mood
   return {

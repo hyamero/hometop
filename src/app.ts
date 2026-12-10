@@ -12,7 +12,7 @@ import type { Provider } from "./providers/types.ts"
 import { handleKey, hiddenBoxes, historyLength, initialState, recordProcesses, showsTemps } from "./state.ts"
 import { drawApp } from "./view/root.ts"
 import { invalidateStill, requestWallpaperFrame } from "./view/still.ts"
-import { wallpaperDelayMs, wallpaperIdle, wallpaperRippling, wallpaperShown } from "./view/wallpaper.ts"
+import { wallpaperBusy, wallpaperDelayMs, wallpaperFps, wallpaperIdle, wallpaperShown } from "./view/wallpaper.ts"
 import { guardScene, loadCustomScenes } from "./wallpaper/custom.ts"
 import { setCustomScenes } from "./wallpaper/scenes.ts"
 
@@ -185,7 +185,7 @@ function tickWallpaper() {
     requestWallpaperFrame()
     app.redraw()
   }
-  wallpaperTimer = setTimeout(tickWallpaper, wallpaperDelayMs({ idleMs: Date.now() - inputAt, rippling: wallpaperRippling() }))
+  wallpaperTimer = setTimeout(tickWallpaper, wallpaperDelayMs({ idleMs: Date.now() - inputAt, busy: wallpaperBusy(), calm: wallpaperFps() }))
 }
 tickWallpaper()
 

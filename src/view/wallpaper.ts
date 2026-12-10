@@ -24,18 +24,21 @@ let ripplesFor: Scene | null = null
 let shored = false
 let rippledAt = 0
 let pointerAt: { x: number; y: number } | null = null
+let showing: Scene | null = null
 
 export const wallpaperShown = () => animating
-export const wallpaperRippling = () => ripples?.moving ?? false
+/** True while a ripple or a click on the scene is still playing out. */
+export const wallpaperBusy = () => (ripples?.moving ?? false) || (showing?.busy?.() ?? false)
+export const wallpaperFps = () => showing?.fps ?? fps.calm
 
-const fps = { calm: 8, rippling: 30, idle: 1 }
+const fps = { calm: 8, busy: 30, idle: 1 }
 const idleAfterMs = 5 * 60_000
 
 export const wallpaperIdle = (idleMs: number) => idleMs >= idleAfterMs
 
-export function wallpaperDelayMs({ idleMs, rippling }: { idleMs: number; rippling: boolean }): number {
-  if (rippling) return 1000 / fps.rippling
-  return 1000 / (wallpaperIdle(idleMs) ? fps.idle : fps.calm)
+export function wallpaperDelayMs({ idleMs, busy, calm = fps.calm }: { idleMs: number; busy: boolean; calm?: number }): number {
+  if (busy) return 1000 / fps.busy
+  return 1000 / (wallpaperIdle(idleMs) ? Math.min(calm, fps.idle) : calm)
 }
 
 const everywhere = () => true
@@ -54,6 +57,7 @@ export const wantsWallpaper = (state: State) => findScene(state.config.wallpaper
  */
 export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks, pass: "live" | "frozen" | "still", number?: number): boolean {
   const scene = wallpaperScene(state.config.wallpaper)
+  showing = scene
   if (!scene) return false
   const date = new Date(state.now)
   const target = targetMood(state.config.wallpaper.mood, date)
@@ -79,6 +83,7 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
   }
   const water = scene.surface === "water"
   if (water && pass === "live") stirWithPointer(frame, inner)
+  else if (pass === "live") touchWithPointer(inner, scene)
   ripples.advance(state.now - rippledAt)
   rippledAt = state.now
   startedAt ??= state.now
@@ -119,6 +124,15 @@ function stirWithPointer(frame: Frame, inner: Rect): void {
     ripples?.drop(at.x, at.y, trailStrength)
   }
   pointerAt = over ? { x, y } : null
+}
+
+function touchWithPointer(inner: Rect, scene: Scene): void {
+  const { touch } = scene
+  if (!touch) return
+  onClick(inner, (x, y) => {
+    const at = pondPixel(inner, x, y)
+    touch.call(scene, Math.floor(at.x), Math.floor(at.y))
+  })
 }
 
 function drawPondFrame(frame: Frame, rect: Rect, state: State, scene: Scene, look: Inks, number: number | undefined): Rect {

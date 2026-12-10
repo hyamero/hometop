@@ -170,9 +170,20 @@ test("the options list the wallpaper scene, fish and mood", () => {
   app.press("o")
   const screen = screenText(app)
   assert.match(screen, /Wallpaper/)
+  assert.match(screen, /Scene +◂ Nebula ▸/)
+  assert.match(screen, /Fish +◂ Auto ▸/)
+  assert.match(screen, /Mood +◂ Auto ▸/)
+})
+
+test("on a pond the fish row names the pond's own fish", () => {
+  const state = fixtureState()
+  state.config.wallpaper.scene = "lily"
+  const app = open(state, 100, 40)
+  app.press("m")
+  app.press("o")
+  const screen = screenText(app)
   assert.match(screen, /Scene +◂ Lily cover ▸/)
   assert.match(screen, /Fish +◂ Auto · koi ▸/)
-  assert.match(screen, /Mood +◂ Auto ▸/)
 })
 
 test("left and right step through the scenes and wrap", () => {
@@ -180,13 +191,13 @@ test("left and right step through the scenes and wrap", () => {
   const app = open(state, 100, 40)
   openWallpaperRow(app, state, "Scene")
   app.press("right")
-  assert.equal(state.config.wallpaper.scene, "garden")
+  assert.equal(state.config.wallpaper.scene, "ridgeline")
   app.press("left")
   app.press("left")
   assert.equal(state.config.wallpaper.scene, "none")
   assert.match(screenText(app), /◂ None ▸/)
   app.press("left")
-  assert.equal(state.config.wallpaper.scene, "zen")
+  assert.equal(state.config.wallpaper.scene, "maple")
 })
 
 test("the fish row steps through every fish, auto included", () => {

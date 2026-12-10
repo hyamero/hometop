@@ -110,8 +110,8 @@ export function optionRows(state: State): OptionRow[] {
       label: "Fish",
       value: choice(fishName(state)),
       description: [
-        "What swims in the pond.",
-        "Auto lets each place keep its own: koi under the lilies, ducks by the maple bridge, axolotls in the courtyard. Any other choice follows the pond from place to place.",
+        "What swims in a pond.",
+        "Auto lets each pond keep its own: koi under the lilies, a mix in the shallows, ducks by the maple bridge. Any other choice follows you from pond to pond.",
       ],
       press: () => stepFish(state, 1),
       step: (direction) => stepFish(state, direction),
@@ -122,7 +122,7 @@ export function optionRows(state: State): OptionRow[] {
       value: choice(capitalize(state.config.wallpaper.mood)),
       description: [
         "The light and weather over the wallpaper.",
-        "Auto follows your clock, fading through dawn and dusk. Day and night hold the light; rain keeps the clock's light and adds rain, or snow on the frozen pond.",
+        "Auto follows your clock, fading through dawn and dusk. Day and night hold the light; rain keeps the clock's light and adds rain, or snow on the ridgeline.",
       ],
       press: () => stepMood(state, 1),
       step: (direction) => stepMood(state, direction),

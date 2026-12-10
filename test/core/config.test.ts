@@ -43,12 +43,18 @@ test("the config lives under XDG_CONFIG_HOME, else ~/.config", () => {
   assert.equal(configPath(env({})), "/h/.config/hometop/config.json")
 })
 
-test("the wallpaper defaults to the lily pond with its own fish, following the clock", () => {
-  const wallpaper = { scene: "lily", fish: "auto", mood: "auto" }
+test("the wallpaper defaults to the nebula, following the clock", () => {
+  const wallpaper = { scene: "nebula", fish: "auto", mood: "auto" }
   assert.deepEqual(defaultConfig().wallpaper, wallpaper)
   assert.deepEqual(parseConfig(JSON.stringify({}), defaults).wallpaper, wallpaper)
   assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "", fish: "sharks", mood: "stormy" } }), defaults).wallpaper, wallpaper)
-  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "zen", fish: "ducks", mood: "night" } }), defaults).wallpaper, { scene: "zen", fish: "ducks", mood: "night" })
+  assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene: "maple", fish: "ducks", mood: "night" } }), defaults).wallpaper, { scene: "maple", fish: "ducks", mood: "night" })
+})
+
+test("a pond that has been taken out moves to the lily pond, keeping its fish and mood", () => {
+  for (const scene of ["garden", "lanterns", "frozen", "stream", "zen"]) {
+    assert.deepEqual(parseConfig(JSON.stringify({ wallpaper: { scene, fish: "ducks", mood: "night" } }), defaults).wallpaper, { scene: "lily", fish: "ducks", mood: "night" })
+  }
 })
 
 test("a wallpaper name hometop does not know yet is kept for a script added later", () => {
