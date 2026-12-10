@@ -5,6 +5,7 @@ import { type Canvas, createCanvas, grade, rain, snow } from "../wallpaper/canva
 import { easeMood, type Mood, moodName, targetMood } from "../wallpaper/mood.ts"
 import { createRipples, type Ripples } from "../wallpaper/ripples.ts"
 import { findScene, type Scene, shownFish, wallpaperScene } from "../wallpaper/scenes.ts"
+import { createSteady, type Steady } from "../wallpaper/steady.ts"
 import { onClick } from "./clicks.ts"
 import { boxInner, drawBoxFrame } from "./frame.ts"
 import type { Inks } from "./palette.ts"
@@ -13,6 +14,8 @@ export const wallpaperMinRows = 5
 
 let animating = false
 let canvas: Canvas | null = null
+let steady: Steady = createSteady()
+let shown = new Uint32Array(0)
 let mood: Mood | null = null
 let moodAt = 0
 let startedAt: number | null = null
@@ -24,6 +27,16 @@ let pointerAt: { x: number; y: number } | null = null
 
 export const wallpaperShown = () => animating
 export const wallpaperRippling = () => ripples?.moving ?? false
+
+const fps = { calm: 8, rippling: 30, idle: 1 }
+const idleAfterMs = 5 * 60_000
+
+export const wallpaperIdle = (idleMs: number) => idleMs >= idleAfterMs
+
+export function wallpaperDelayMs({ idleMs, rippling }: { idleMs: number; rippling: boolean }): number {
+  if (rippling) return 1000 / fps.rippling
+  return 1000 / (wallpaperIdle(idleMs) ? fps.idle : fps.calm)
+}
 
 const everywhere = () => true
 const clickStrength = 3
@@ -50,12 +63,13 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
   if (inner.columns <= 0 || inner.rows <= 0) return false
   const fits = canvas !== null && canvas.width === inner.columns && canvas.height === inner.rows * 2
   if (pass === "frozen" && fits && canvas) {
-    const { pixels, width } = canvas
-    drawShader(frame, inner, (x, y) => pixels[y * width + x] ?? 0)
+    const { width } = canvas
+    drawShader(frame, inner, (x, y) => shown[y * width + x] ?? 0)
     return false
   }
   if (!canvas || !fits) {
     canvas = createCanvas(inner.columns, inner.rows * 2)
+    steady = createSteady()
     ripples = null
   }
   if (!ripples || ripplesFor !== scene) {
@@ -84,8 +98,9 @@ export function drawWallpaper(frame: Frame, rect: Rect, state: State, look: Inks
   scene.lights?.(canvas, seconds, mood)
   if (scene.weather === "snow") snow(canvas, seconds, mood)
   else rain(canvas, seconds, mood, water ? (scene.wet?.bind(scene) ?? everywhere) : null)
-  const { pixels, width } = canvas
-  drawShader(frame, inner, (x, y) => pixels[y * width + x] ?? 0)
+  shown = steady.settle(canvas.pixels)
+  const { width } = canvas
+  drawShader(frame, inner, (x, y) => shown[y * width + x] ?? 0)
   return pass !== "frozen"
 }
 

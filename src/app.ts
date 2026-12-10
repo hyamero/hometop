@@ -12,7 +12,7 @@ import type { Provider } from "./providers/types.ts"
 import { handleKey, hiddenBoxes, historyLength, initialState, recordProcesses, showsTemps } from "./state.ts"
 import { drawApp } from "./view/root.ts"
 import { invalidateStill, requestWallpaperFrame } from "./view/still.ts"
-import { wallpaperRippling, wallpaperShown } from "./view/wallpaper.ts"
+import { wallpaperDelayMs, wallpaperIdle, wallpaperRippling, wallpaperShown } from "./view/wallpaper.ts"
 import { guardScene, loadCustomScenes } from "./wallpaper/custom.ts"
 import { setCustomScenes } from "./wallpaper/scenes.ts"
 
@@ -20,8 +20,6 @@ const githubEveryMs = 600_000
 const activeProbeMs = 60_000
 const idleProbeMs = 600_000
 const afterResetMs = 5_000
-const wallpaperFps = 8
-const rippleFps = 30
 
 const env = currentEnv()
 const settingsPath = configPath(env)
@@ -180,13 +178,14 @@ async function scanWallpapers() {
 void scanWallpapers()
 
 let wallpaperTimer: NodeJS.Timeout | undefined
+let inputAt = Date.now()
 function tickWallpaper() {
   if (wallpaperShown()) {
     state.now = Date.now()
     requestWallpaperFrame()
     app.redraw()
   }
-  wallpaperTimer = setTimeout(tickWallpaper, 1000 / (wallpaperRippling() ? rippleFps : wallpaperFps))
+  wallpaperTimer = setTimeout(tickWallpaper, wallpaperDelayMs({ idleMs: Date.now() - inputAt, rippling: wallpaperRippling() }))
 }
 tickWallpaper()
 
@@ -209,6 +208,12 @@ function saveSettings() {
 
 function onKey(key: Key): boolean {
   invalidateStill()
+  const wasIdle = wallpaperIdle(Date.now() - inputAt)
+  inputAt = Date.now()
+  if (wasIdle) {
+    clearTimeout(wallpaperTimer)
+    tickWallpaper()
+  }
   if (matchesShortcut(key, "q") || matchesShortcut(key, "ctrl+c")) {
     void quit()
     return true
