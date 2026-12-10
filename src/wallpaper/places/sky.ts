@@ -80,3 +80,42 @@ export function lightEllipse(canvas: Canvas, cx: number, cy: number, rx: number,
     }
   }
 }
+
+export type Cloud = { x: number; y: number; speed: number; puffs: { dx: number; dy: number; rx: number; ry: number }[] }
+
+/** Clouds whose middles sit between `from` and `to` of the height, as shares from the top. */
+export function planClouds(width: number, height: number, from: number, to: number): Cloud[] {
+  return Array.from({ length: Math.max(2, Math.round(width / 38)) }, (_, index): Cloud => {
+    const size = 2 + hash(index + 0.4) * 3
+    return {
+      x: hash(index + 0.1) * (width + 60),
+      y: (from + hash(index + 0.2) * (to - from)) * height,
+      speed: 0.25 + hash(index + 0.3) * 0.5,
+      puffs: Array.from({ length: 3 + Math.floor(hash(index + 0.5) * 4) }, (_, puff) => ({
+        dx: (hash(index * 9 + puff + 0.6) - 0.5) * size * 5,
+        dy: (hash(index * 9 + puff + 0.7) - 0.5) * size * 0.8,
+        rx: size * (1 + hash(index * 9 + puff + 0.8)),
+        ry: size * (0.5 + hash(index * 9 + puff + 0.9) * 0.4),
+      })),
+    }
+  })
+}
+
+function cloudColor(mood: Mood): readonly [light: number, shade: number] {
+  const lit = mix(mix(0x2a3352, 0xf4f8fb, mood.daylight), 0xf6c2a4, mood.warmth * 0.8)
+  const wet = mix(lit, mix(0x3a4250, 0x9aa3ad, mood.daylight), mood.rain * 0.8)
+  return [wet, mix(wet, skyTones(mood)[2] ?? wet, 0.45)]
+}
+
+/** Clouds drift right and wrap around, lit like the sky so grading leaves them alone. */
+export function drawClouds(canvas: Canvas, clouds: readonly Cloud[], seconds: number, mood: Mood): void {
+  const [light, shade] = cloudColor(mood)
+  const span = canvas.width + 60
+  for (const cloud of clouds) {
+    const x = Math.round((((cloud.x + seconds * cloud.speed) % span) + span) % span) - 30
+    const y = Math.round(cloud.y)
+    for (const puff of cloud.puffs) {
+      lightEllipse(canvas, x + puff.dx, y + puff.dy, puff.rx, puff.ry, (px, py, _under, down) => band([light, shade], down * 0.5 + 0.5, px, py, 1))
+    }
+  }
+}
