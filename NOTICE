@@ -66,3 +66,27 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+This product includes drawing algorithms (src/ui/) ported from Vercel tui
+0.4.1 (https://github.com/vercel-labs/tui), used under the Apache License,
+Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0):
+
+Copyright 2026 Vercel, Inc.
+
+Ported from tui's dist/ sources:
+
+    * layout: split (splitNumbers), center (align) and inset
+      (app/frame.js)
+    * text: width, cluster scanning (scan), wrap, truncate and text
+      clipping (text/text.js, text/width.js, app/frame.js)
+    * cells: write, setCell, setCluster, release, fill and pictureOf
+      (cells/cells.js), and the rounded border of drawBox (draw/box.js)
+    * colours: packed 32-level colours (cells/style.js) and drawShader's
+      ordered dithering (draw/shader.js)
+    * colour depth: colorDepthOf, rgbTo256 and rgbTo16
+      (cells/renderer.js)
+
+The width tables (src/ui/width_data.rs) are copied from tui's
+text/width-data.js, which is derived from the Unicode Character Database
+17.0.0, © 1991-2025 Unicode, Inc., distributed under the Unicode License v3
+(https://www.unicode.org/license.txt).
