@@ -5,10 +5,10 @@ These files record what the TypeScript app (hometop 0.1.0) draws, so the Rust po
 
 ## Regenerating
 
-The TypeScript app and its generator scripts (`scripts/golden.ts`, `widget-goldens.ts`, `js-sort.ts` and `logs-golden.ts`, with the test that checks `golden.ts` is deterministic) were written during the port, so they exist only in the history of the Rust port, under `legacy/`. Check out the parent of the commit titled `feat!: replace the TypeScript app with the Rust port`, then:
+The TypeScript app and its generator scripts (`scripts/golden.ts`, `widget-goldens.ts`, `js-sort.ts` and `logs-golden.ts`, with the test that checks `golden.ts` is deterministic) were written during the port, so they exist only in the history of the Rust port, under `legacy/`. Check out `332b1bb4d4593be985b2a955776c0ba314bb2a2a` (`docs: list third-party licences for the binary`, the last commit with `legacy/`), then:
 
 ```sh
-git checkout <that commit>^
+git checkout 332b1bb4d4593be985b2a955776c0ba314bb2a2a
 cd legacy && npm install && TZ=UTC node scripts/golden.ts ../tests/golden
 ```
 

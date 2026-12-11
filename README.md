@@ -117,7 +117,7 @@ The script returns a table:
 
 ```lua
 return {
-  name = "Lava lamp", -- optional: the name in Options
+  name = "Dusk", -- optional: the name in Options
   surface = "water", -- optional: rain makes ripples on it
 
   -- Called about eight times a second. Paint every pixel, in daylight colours:
@@ -127,6 +127,16 @@ return {
     -- canvas:set(x, y, 0xrrggbb), canvas:get(x, y), canvas:fill(0xrrggbb)
     -- canvas:light(x, y, 0xrrggbb): a pixel that glows, so night leaves it bright
     -- mood.daylight, mood.rain, mood.warmth: 0 to 1, for scenes that react to them
+    local sway = math.sin(seconds * 0.5) * 0.05
+    for y = 0, canvas.height - 1 do
+      local t = y / canvas.height + sway
+      local red = math.floor(255 * math.min(1, 0.2 + 0.6 * t + 0.3 * mood.warmth))
+      local blue = math.floor(255 * math.max(0, 0.8 - 0.5 * t))
+      for x = 0, canvas.width - 1 do
+        canvas:set(x, y, red * 0x10000 + 0x30 * 0x100 + blue)
+      end
+    end
+    canvas:light(canvas.width // 2, canvas.height // 4, 0xffe9a8) -- a star that stays bright at night
   end,
 }
 ```

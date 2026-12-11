@@ -1114,4 +1114,31 @@ pub(crate) mod tests {
         );
         assert!(average_ms < 5.0, "{average_ms:.2} ms a frame");
     }
+
+    #[test]
+    fn the_readme_example_loads_and_paints_every_pixel() {
+        let readme = include_str!("../../README.md");
+        let start = readme.find("```lua\n").expect("lua example") + "```lua\n".len();
+        let example = &readme[start..start + readme[start..].find("```").expect("end")];
+        let dir = crate::core::test_dir("wallpaper");
+        script(&dir, "example.luau", example);
+        let mut scene = only(&dir, &mut Library::default());
+        let mut canvas = Canvas::new(40, 20);
+        let mood = Mood {
+            daylight: 1.0,
+            rain: 0.0,
+            warmth: 0.5,
+        };
+        scene.draw(&mut canvas, 3.0, mood);
+        assert_eq!(scene.failure(), None);
+        assert_eq!(scene.name(), "Dusk");
+        assert!(scene.water());
+        assert!(canvas.pixels.iter().all(|&pixel| pixel & 0xffffff != 0));
+        assert!(
+            canvas
+                .pixels
+                .iter()
+                .any(|&pixel| pixel & crate::wallpaper::canvas::LIT != 0)
+        );
+    }
 }

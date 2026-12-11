@@ -55,7 +55,6 @@ fn listed_crates(notices: &str) -> BTreeSet<String> {
                 .starts_with(|c: char| c.is_ascii_digit())
                 .then(|| format!("{name} {version}"))
         })
-        .filter(|entry| !entry.starts_with("hometop "))
         .collect()
 }
 
