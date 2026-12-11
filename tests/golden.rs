@@ -339,8 +339,10 @@ fn render_pixels(
     canvas.pixels.iter().map(|pixel| pixel & 0xffffff).collect()
 }
 
-/// `None` when every channel is within one step; otherwise how many pixels are further off, the largest
-/// channel difference and the first such pixel.
+const SHOWN_DIFFERENCES: usize = 5;
+
+/// `None` when the pixels match exactly; otherwise how many differ, the largest channel difference and
+/// the first few differing pixels.
 fn pixel_differences(width: usize, ours: &[u32], theirs: &[u32]) -> Option<String> {
     if ours.len() != theirs.len() {
         return Some(format!("{} pixels, 0.1.0 has {}", ours.len(), theirs.len()));
@@ -352,23 +354,34 @@ fn pixel_differences(width: usize, ours: &[u32], theirs: &[u32]) -> Option<Strin
             .max()
             .unwrap_or(0)
     };
-    let largest = ours
+    let off: Vec<usize> = (0..ours.len())
+        .filter(|&at| ours[at] != theirs[at])
+        .collect();
+    if off.is_empty() {
+        return None;
+    }
+    let largest = off
         .iter()
-        .zip(theirs)
-        .map(|(&a, &b)| apart(a, b))
+        .map(|&at| apart(ours[at], theirs[at]))
         .max()
         .unwrap_or(0);
-    let off: Vec<usize> = (0..ours.len())
-        .filter(|&at| apart(ours[at], theirs[at]) > 1)
+    let shown: Vec<String> = off
+        .iter()
+        .take(SHOWN_DIFFERENCES)
+        .map(|&at| {
+            format!(
+                "({}, {}) rust {:06x} 0.1.0 {:06x}",
+                at % width,
+                at / width,
+                ours[at],
+                theirs[at]
+            )
+        })
         .collect();
-    let first = *off.first()?;
     Some(format!(
-        "{} pixels off by more than 1 (max channel difference {largest}); first at ({}, {}): rust {:06x}, 0.1.0 {:06x}",
+        "{} pixels differ (max channel difference {largest}): {}",
         off.len(),
-        first % width,
-        first / width,
-        ours[first],
-        theirs[first]
+        shown.join(", ")
     ))
 }
 
@@ -449,15 +462,25 @@ fn every_pixel_fixture_parses_and_round_trips() {
 }
 
 #[test]
-fn pixel_differences_allow_one_step_per_channel() {
-    assert_eq!(pixel_differences(2, &[0x102030, 0], &[0x112131, 1]), None);
-    let report = pixel_differences(2, &[0x102030, 0x000000], &[0x102030, 0x000300]).unwrap();
+fn pixel_differences_need_an_exact_match() {
+    assert_eq!(pixel_differences(2, &[0x102030, 1], &[0x102030, 1]), None);
+    let one_step = pixel_differences(2, &[0x102030, 0], &[0x102031, 0]).unwrap();
+    assert_eq!(
+        one_step,
+        "1 pixels differ (max channel difference 1): (0, 0) rust 102030 0.1.0 102031"
+    );
+    let ours = [0u32; 8];
+    let theirs = [0x000300, 0, 1, 1, 1, 1, 1, 0x010000];
+    let report = pixel_differences(4, &ours, &theirs).unwrap();
     assert!(
-        report.starts_with("1 pixels off by more than 1 (max channel difference 3)"),
+        report.starts_with(
+            "7 pixels differ (max channel difference 3): (0, 0) rust 000000 0.1.0 000300, (2, 0)"
+        ),
         "{report}"
     );
-    assert!(
-        report.contains("first at (1, 0): rust 000000, 0.1.0 000300"),
+    assert_eq!(
+        report.matches("rust").count(),
+        SHOWN_DIFFERENCES,
         "{report}"
     );
     assert!(pixel_differences(1, &[0], &[0, 0]).is_some());
