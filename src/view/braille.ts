@@ -18,16 +18,22 @@ function columnBits(dots: number, row: number, rows: number, bits: number[]): nu
   return bits.slice(0, filled).reduce((sum, bit) => sum | bit, 0)
 }
 
-export function brailleColumns(values: readonly number[], ceiling: number, rows: number): string[] {
+/** Braille dot bits per cell, top row first; each cell holds two values side by side. */
+export function brailleBits(values: readonly number[], ceiling: number, rows: number): number[][] {
   const cells = Math.ceil(values.length / 2)
   return Array.from({ length: rows }, (_, row) =>
     Array.from({ length: cells }, (_, cell) => {
       const left = dotHeight(values[cell * 2] ?? 0, ceiling, rows)
       const right = dotHeight(values[cell * 2 + 1] ?? 0, ceiling, rows)
-      const bits = columnBits(left, row, rows, leftDots) | columnBits(right, row, rows, rightDots)
-      return bits === 0 ? " " : String.fromCharCode(brailleBase + bits)
-    }).join(""),
+      return columnBits(left, row, rows, leftDots) | columnBits(right, row, rows, rightDots)
+    }),
   )
+}
+
+export const brailleGlyph = (bits: number) => (bits === 0 ? " " : String.fromCharCode(brailleBase + bits))
+
+export function brailleColumns(values: readonly number[], ceiling: number, rows: number): string[] {
+  return brailleBits(values, ceiling, rows).map((line) => line.map(brailleGlyph).join(""))
 }
 
 export function heatColor(share: number): number {
