@@ -5,8 +5,18 @@ edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
 
+[workspace]
+members = ["xtask"]
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[dependencies]
+libc = "0.2.191"
+libm = "0.2.16"
+ryu-js = "1.0.4"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }

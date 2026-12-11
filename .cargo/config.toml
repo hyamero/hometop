@@ -1,2 +1,5 @@
 [env]
-TZ = "UTC"
+TZ = { value = "UTC", force = true }
+
+[alias]
+xtask = "run --package xtask --"
