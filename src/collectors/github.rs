@@ -1,9 +1,124 @@
 //! The GitHub contribution calendar (`collectors/github.ts`).
 
 use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use serde_json::Value;
+
+use crate::core::exec::{self, ExecError};
+use crate::core::json::{as_array, as_number, as_object, as_string, parse_error, parse_json};
+use crate::core::num::{js_number_string, js_trim};
+use crate::core::paths::{Env, current_env};
 use crate::core::time::day_offset;
+use crate::logs::cache::{node_error, uv_error};
 use crate::state::{Calendar, CalendarDay};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CachedCalendar {
+    pub at: f64,
+    pub calendar: Calendar,
+}
+
+/// The fixed query's `contributionLevel` names, in level order.
+const LEVELS: [&str; 5] = [
+    "NONE",
+    "FIRST_QUARTILE",
+    "SECOND_QUARTILE",
+    "THIRD_QUARTILE",
+    "FOURTH_QUARTILE",
+];
+
+const QUERY: &str = "query { viewer { login contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { date contributionCount contributionLevel } } } } } }";
+
+pub const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
+
+const CACHE_FILE: &str = "github-v1.json";
+
+fn level_of(name: Option<&str>) -> u8 {
+    LEVELS
+        .iter()
+        .position(|level| Some(*level) == name)
+        .map_or(0, |level| level as u8)
+}
+
+pub fn parse_calendar(body: &Value) -> Result<Calendar, String> {
+    let viewer = as_object(
+        as_object(as_object(Some(body)).and_then(|body| body.get("data")))
+            .and_then(|data| data.get("viewer")),
+    );
+    let calendar = as_object(
+        as_object(viewer.and_then(|viewer| viewer.get("contributionsCollection")))
+            .and_then(|collection| collection.get("contributionCalendar")),
+    );
+    let (Some(viewer), Some(calendar)) = (viewer, calendar) else {
+        return Err("no contribution calendar in the GitHub response".to_string());
+    };
+    let days = as_array(calendar.get("weeks"))
+        .iter()
+        .flat_map(|week| {
+            as_array(as_object(Some(week)).and_then(|week| week.get("contributionDays")))
+        })
+        .map(|value| {
+            let day = as_object(Some(value));
+            let field = |key: &str| day.and_then(|day| day.get(key));
+            CalendarDay {
+                date: as_string(field("date")).unwrap_or_default().to_string(),
+                count: as_number(field("contributionCount")),
+                level: level_of(as_string(field("contributionLevel"))),
+            }
+        })
+        .collect();
+    Ok(Calendar {
+        login: as_string(viewer.get("login"))
+            .unwrap_or_default()
+            .to_string(),
+        total: as_number(calendar.get("totalContributions")),
+        days,
+    })
+}
+
+/// What 0.1.0 said about a failed `gh`, from the error's code and stderr.
+fn gh_failure(error: ExecError) -> String {
+    let (code, stderr) = match error {
+        ExecError::NotFound => return "gh not installed".to_string(),
+        ExecError::Spawn(error) => {
+            let code = error
+                .raw_os_error()
+                .and_then(uv_error)
+                .map_or_else(|| error.to_string(), |(code, _)| code.to_string());
+            (code, String::new())
+        }
+        ExecError::Failed { code, stderr, .. } => (
+            code.map_or_else(|| "null".to_string(), |code| code.to_string()),
+            stderr,
+        ),
+        ExecError::TimedOut { stderr } => ("null".to_string(), stderr),
+        ExecError::TooLarge { stderr } => ("ERR_CHILD_PROCESS_STDIO_MAXBUFFER".to_string(), stderr),
+    };
+    if stderr.contains("gh auth login") {
+        return "gh not signed in (run gh auth login)".to_string();
+    }
+    match stderr.split('\n').find(|line| !js_trim(line).is_empty()) {
+        Some(line) => js_trim(line).to_string(),
+        None => format!("gh exited with {code}"),
+    }
+}
+
+/// `gh` holds the sign-in; hometop only ever sees the reply.
+pub fn fetch_calendar() -> Result<Calendar, String> {
+    fetch_calendar_with(&current_env(), FETCH_TIMEOUT)
+}
+
+fn fetch_calendar_with(env: &Env, timeout: Duration) -> Result<Calendar, String> {
+    let query = format!("query={QUERY}");
+    let args = ["api", "graphql", "-f", query.as_str()];
+    let output = exec::run_in(&env.vars, "gh", &args, timeout).map_err(gh_failure)?;
+    let body = parse_json(&output).ok_or_else(|| parse_error(&output))?;
+    parse_calendar(&body)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Busiest {
@@ -59,12 +174,319 @@ pub fn calendar_stats(calendar: &Calendar, today: &str) -> CalendarStats {
     }
 }
 
+fn read_calendar(value: &Value) -> Option<Calendar> {
+    let calendar = value.get("calendar")?;
+    let days = calendar.get("days")?.as_array()?;
+    let days = days
+        .iter()
+        .map(|day| {
+            let field = |key: &str| day.get(key);
+            CalendarDay {
+                date: as_string(field("date")).unwrap_or_default().to_string(),
+                count: as_number(field("count")),
+                level: level_of(LEVELS.get(as_number(field("level")) as usize).copied()),
+            }
+        })
+        .collect();
+    Some(Calendar {
+        login: as_string(calendar.get("login"))
+            .unwrap_or_default()
+            .to_string(),
+        total: as_number(calendar.get("total")),
+        days,
+    })
+}
+
+/// The cache 0.1.0 wrote, or `None` when it is missing, unreadable, or not shaped like one.
+pub fn load_calendar_cache(dir: &Path) -> Option<CachedCalendar> {
+    let bytes = fs::read(dir.join(CACHE_FILE)).ok()?;
+    let value = parse_json(&String::from_utf8_lossy(&bytes))?;
+    let at = value.get("at")?.as_f64()?;
+    Some(CachedCalendar {
+        at,
+        calendar: read_calendar(&value)?,
+    })
+}
+
+fn number(n: f64) -> String {
+    if n.is_finite() {
+        js_number_string(n)
+    } else {
+        "null".to_string()
+    }
+}
+
+/// `JSON.stringify(value)` with 0.1.0's key order.
+fn cache_json(value: &CachedCalendar) -> String {
+    let calendar = &value.calendar;
+    let days: Vec<String> = calendar
+        .days
+        .iter()
+        .map(|day| {
+            format!(
+                r#"{{"date":{},"count":{},"level":{}}}"#,
+                Value::from(day.date.as_str()),
+                number(day.count),
+                day.level
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"at":{},"calendar":{{"login":{},"total":{},"days":[{}]}}}}"#,
+        number(value.at),
+        Value::from(calendar.login.as_str()),
+        number(calendar.total),
+        days.join(",")
+    )
+}
+
+/// Writes through a temporary file in the same directory, so a crash never leaves half a cache. Errors read
+/// like Node's.
+pub fn save_calendar_cache(dir: &Path, value: &CachedCalendar) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|error| node_error(&error, "mkdir", &[dir]))?;
+    let path = dir.join(CACHE_FILE);
+    let mut temporary = path.clone().into_os_string();
+    temporary.push(format!(".{}.tmp", std::process::id()));
+    let temporary = PathBuf::from(temporary);
+    fs::File::create(&temporary)
+        .and_then(|mut file| file.write_all(cache_json(value).as_bytes()))
+        .map_err(|error| node_error(&error, "open", &[&temporary]))?;
+    fs::rename(&temporary, &path)
+        .map_err(|error| node_error(&error, "rename", &[&temporary, &path]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::paths::Env;
+    use crate::providers::fake;
+    use serde_json::json;
+    use std::time::Instant;
 
-    /// `test/fixtures/github/calendar.json`'s days.
+    const FIXTURE: &str = include_str!("../../tests/fixtures/github/calendar.json");
+
+    fn body() -> Value {
+        parse_json(FIXTURE).expect("fixture")
+    }
+
     fn fixture() -> Calendar {
+        parse_calendar(&body()).expect("calendar")
+    }
+
+    fn fetch(env: &Env) -> Result<Calendar, String> {
+        fetch_calendar_with(env, FETCH_TIMEOUT)
+    }
+
+    #[test]
+    fn parse_calendar_flattens_weeks_and_maps_levels() {
+        let calendar = fixture();
+        assert_eq!(calendar.login, "octo");
+        assert_eq!(calendar.total, 31.0);
+        assert_eq!(calendar.days.len(), 14);
+        let day = |date: &str, count: f64, level: u8| CalendarDay {
+            date: date.to_string(),
+            count,
+            level,
+        };
+        assert_eq!(calendar.days[0], day("2026-11-29", 0.0, 0));
+        assert_eq!(calendar.days[11], day("2026-12-10", 9.0, 4));
+        let errors = json!({"errors": [{"message": "bad"}]});
+        assert_eq!(
+            parse_calendar(&errors),
+            Err("no contribution calendar in the GitHub response".to_string())
+        );
+    }
+
+    #[test]
+    fn parse_calendar_defaults_what_is_missing() {
+        let body = json!({"data": {"viewer": {"contributionsCollection": {"contributionCalendar": {
+            "totalContributions": "x",
+            "weeks": [{"contributionDays": [7, {"date": "d", "contributionCount": 2, "contributionLevel": "BOGUS"}]}, 3]
+        }}}}});
+        let calendar = parse_calendar(&body).expect("calendar");
+        assert_eq!((calendar.login.as_str(), calendar.total), ("", 0.0));
+        assert_eq!(calendar.days.len(), 2);
+        assert_eq!(calendar.days[0].date, "");
+        assert_eq!(calendar.days[1].level, 0);
+        assert!(parse_calendar(&json!({"data": {"viewer": {}}})).is_err());
+        assert!(parse_calendar(&json!([])).is_err());
+    }
+
+    #[test]
+    fn the_calendar_cache_round_trips_and_ignores_corrupt_files() {
+        let dir = crate::core::test_dir("gh-cache").join("cache");
+        let value = CachedCalendar {
+            at: 123.0,
+            calendar: fixture(),
+        };
+        save_calendar_cache(&dir, &value).expect("save");
+        assert_eq!(load_calendar_cache(&dir), Some(value));
+        fs::write(dir.join("github-v1.json"), "{oops").expect("corrupt");
+        assert_eq!(load_calendar_cache(&dir), None);
+        assert_eq!(load_calendar_cache(&dir.join("missing")), None);
+        let shapeless = [
+            r#"{"at":"1","calendar":{"days":[]}}"#,
+            r#"{"at":1,"calendar":{"days":null}}"#,
+            r#"{"at":1}"#,
+            "null",
+            "[]",
+        ];
+        for text in shapeless {
+            fs::write(dir.join("github-v1.json"), text).expect("write");
+            assert_eq!(load_calendar_cache(&dir), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_cache_file_is_what_0_1_0_writes_and_reads() {
+        let dir = crate::core::test_dir("gh-cache-compat");
+        let value = CachedCalendar {
+            at: 123.0,
+            calendar: Calendar {
+                login: "octo".to_string(),
+                total: 31.0,
+                days: vec![
+                    CalendarDay {
+                        date: "2026-11-29".to_string(),
+                        count: 0.0,
+                        level: 0,
+                    },
+                    CalendarDay {
+                        date: "2026-12-10".to_string(),
+                        count: 9.0,
+                        level: 4,
+                    },
+                ],
+            },
+        };
+        save_calendar_cache(&dir, &value).expect("save");
+        let written = fs::read_to_string(dir.join("github-v1.json")).expect("read");
+        assert_eq!(
+            written,
+            r#"{"at":123,"calendar":{"login":"octo","total":31,"days":[{"date":"2026-11-29","count":0,"level":0},{"date":"2026-12-10","count":9,"level":4}]}}"#
+        );
+        let leftovers = fs::read_dir(&dir).expect("dir").count();
+        assert_eq!(leftovers, 1, "no temporary file stays behind");
+        let old = r#"{"at":1765500000000,"calendar":{"login":"octo","total":2,"days":[{"date":"2026-12-10","count":2,"level":1}]}}"#;
+        fs::write(dir.join("github-v1.json"), old).expect("write");
+        let loaded = load_calendar_cache(&dir).expect("load");
+        assert_eq!(loaded.at, 1765500000000.0);
+        assert_eq!(loaded.calendar.days[0].count, 2.0);
+    }
+
+    #[test]
+    fn a_cache_that_cannot_be_saved_says_why() {
+        let dir = crate::core::test_dir("gh-cache-blocked");
+        let blocker = dir.join("file");
+        fs::write(&blocker, "").expect("file");
+        let value = CachedCalendar {
+            at: 1.0,
+            calendar: fixture(),
+        };
+        let error = save_calendar_cache(&blocker.join("cache"), &value).expect_err("blocked");
+        assert!(
+            error.starts_with("ENOTDIR") || error.starts_with("EEXIST"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn gh_is_asked_with_the_same_query_as_0_1_0() {
+        let (env, dir) = fake::tool(
+            "gh",
+            &format!("{}\n/bin/cat \"$here/reply\"", fake::RECORD_ARGS),
+        );
+        fs::write(dir.join("reply"), FIXTURE).expect("reply");
+        assert_eq!(fetch(&env), Ok(fixture()));
+        let query = "query { viewer { login contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { date contributionCount contributionLevel } } } } } }";
+        assert_eq!(
+            fake::read(&dir, "args"),
+            format!("[api]\n[graphql]\n[-f]\n[query={query}]\n")
+        );
+        assert_eq!(FETCH_TIMEOUT, Duration::from_secs(15));
+    }
+
+    #[test]
+    fn a_signed_out_gh_says_how_to_sign_in() {
+        let (env, _) = fake::tool(
+            "gh",
+            "echo 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4",
+        );
+        assert_eq!(
+            fetch(&env),
+            Err("gh not signed in (run gh auth login)".to_string())
+        );
+    }
+
+    #[test]
+    fn a_missing_gh_says_it_is_not_installed() {
+        let env = Env {
+            home: PathBuf::new(),
+            path: String::new(),
+            cache_home: PathBuf::new(),
+            data_home: PathBuf::new(),
+            vars: HashMap::from([("PATH".to_string(), "/nonexistent".to_string())]),
+        };
+        assert_eq!(fetch(&env), Err("gh not installed".to_string()));
+    }
+
+    #[test]
+    fn other_gh_failures_show_the_first_line_of_stderr() {
+        let (env, _) = fake::tool(
+            "gh",
+            "echo 'HTTP 502: Bad Gateway' >&2\necho 'second line' >&2\nexit 1",
+        );
+        assert_eq!(fetch(&env), Err("HTTP 502: Bad Gateway".to_string()));
+        let (env, _) = fake::tool("gh", "printf '\\n  \\n  padded  \\n' >&2\nexit 1");
+        assert_eq!(fetch(&env), Err("padded".to_string()));
+    }
+
+    #[test]
+    fn a_silent_failure_names_the_exit_code() {
+        let (env, _) = fake::tool("gh", "exit 7");
+        assert_eq!(fetch(&env), Err("gh exited with 7".to_string()));
+        let (env, _) = fake::tool("gh", "kill -9 $$");
+        assert_eq!(fetch(&env), Err("gh exited with null".to_string()));
+    }
+
+    #[test]
+    fn a_slow_gh_is_killed_at_the_timeout() {
+        let (env, _) = fake::tool("gh", "exec /bin/sleep 10");
+        let started = Instant::now();
+        let result = fetch_calendar_with(&env, Duration::from_millis(300));
+        assert_eq!(result, Err("gh exited with null".to_string()));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_reply_that_is_not_json_or_has_no_calendar_is_an_error() {
+        let (env, _) = fake::tool("gh", "echo 'oops'");
+        assert!(
+            fetch(&env)
+                .expect_err("not json")
+                .contains("not valid JSON")
+        );
+        let (env, _) = fake::tool("gh", "true");
+        assert_eq!(fetch(&env), Err("Unexpected end of JSON input".to_string()));
+        let (env, _) = fake::tool("gh", r#"echo '{"errors":[{"message":"bad"}]}'"#);
+        assert_eq!(
+            fetch(&env),
+            Err("no contribution calendar in the GitHub response".to_string())
+        );
+    }
+
+    #[test]
+    fn gh_runs_with_the_environment_it_was_given() {
+        let (env, dir) = fake::tool("gh", "/usr/bin/env > \"$here/env\"\necho '{}'");
+        let _ = fetch(&env);
+        assert_eq!(
+            fake::child_env(&dir),
+            [format!("PATH={}", env.path)],
+            "gh runs with the environment it was given, nothing added"
+        );
+    }
+
+    fn counted_fixture() -> Calendar {
         let counts = [0, 2, 3, 0, 1, 5, 0, 4, 4, 1, 0, 9, 2, 0];
         let days = counts
             .iter()
@@ -84,7 +506,7 @@ mod tests {
 
     #[test]
     fn calendar_stats_counts_streaks_and_the_busiest_day() {
-        let calendar = fixture();
+        let calendar = counted_fixture();
         let busiest = Busiest {
             date: "2026-12-10".to_string(),
             count: 9.0,

@@ -1,6 +1,6 @@
 use super::{LimitsSpec, PROBE_TIMEOUT, Pace, Provider};
 use crate::core::exec::{self, ExecError};
-use crate::core::json::{as_number, as_object, as_string, parse_json};
+use crate::core::json::{as_number, as_object, as_string, parse_error, parse_json};
 use crate::core::num::{js_number_string, js_round};
 use crate::core::paths::{Env, which};
 use crate::core::time::local_date;
@@ -100,13 +100,7 @@ fn command_error(error: ExecError) -> String {
 
 fn probe_within(env: &Env, timeout: Duration) -> Result<Limits, String> {
     let reply = exec::run_in(&env.vars, "gh", &PROBE_ARGS, timeout).map_err(command_error)?;
-    let body = parse_json(&reply).ok_or_else(|| {
-        if reply.trim_matches([' ', '\t', '\n', '\r']).is_empty() {
-            "Unexpected end of JSON input".to_string()
-        } else {
-            format!("{reply:?} is not valid JSON")
-        }
-    })?;
+    let body = parse_json(&reply).ok_or_else(|| parse_error(&reply))?;
     parse_copilot_user(&body)
 }
 

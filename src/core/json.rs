@@ -232,6 +232,15 @@ impl Reader<'_> {
     }
 }
 
+/// The `SyntaxError` message `JSON.parse` would give for text `parse_json` refused.
+pub fn parse_error(text: &str) -> String {
+    if text.trim_matches([' ', '\t', '\n', '\r']).is_empty() {
+        "Unexpected end of JSON input".to_string()
+    } else {
+        format!("{text:?} is not valid JSON")
+    }
+}
+
 pub fn parse_json_object(text: &str) -> Option<Map<String, Value>> {
     match parse_json(text)? {
         Value::Object(object) => Some(object),

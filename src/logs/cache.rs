@@ -181,7 +181,7 @@ pub fn save_cache(dir: &Path, cache: &IndexCache) -> Result<(), String> {
 }
 
 /// Node's `${code}: ${description}, ${syscall} '${path}'` (and ` -> '${dest}'`), with libuv's descriptions.
-fn node_error(error: &io::Error, syscall: &str, paths: &[&Path]) -> String {
+pub(crate) fn node_error(error: &io::Error, syscall: &str, paths: &[&Path]) -> String {
     let Some((code, description)) = error.raw_os_error().and_then(uv_error) else {
         return error.to_string();
     };
@@ -197,7 +197,7 @@ fn node_error(error: &io::Error, syscall: &str, paths: &[&Path]) -> String {
     message
 }
 
-fn uv_error(errno: i32) -> Option<(&'static str, &'static str)> {
+pub(crate) fn uv_error(errno: i32) -> Option<(&'static str, &'static str)> {
     Some(match errno {
         libc::EACCES => ("EACCES", "permission denied"),
         libc::EBUSY => ("EBUSY", "resource busy or locked"),
