@@ -1,7 +1,20 @@
-fn main() -> std::io::Result<()> {
+use std::io::{self, IsTerminal};
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
     if std::env::args().any(|arg| arg == "--version") {
         println!("{}", hometop::VERSION);
-        return Ok(());
+        return ExitCode::SUCCESS;
     }
-    hometop::app::run()
+    if !io::stdout().is_terminal() {
+        eprintln!("hometop: needs a terminal to draw on; run it without redirecting its output");
+        return ExitCode::FAILURE;
+    }
+    match hometop::app::run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("hometop: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
