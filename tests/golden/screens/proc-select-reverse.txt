@@ -1,0 +1,121 @@
+120 40
+ hometop   Overview  System  AI                                                         evening, octo · Wed 9 Dec 18:42
+                    ▔▔▔▔▔▔▔▔
+ ╭─┤¹cpu├─┤menu├──────────────────────────────────────────────────────────────────────────────  ● CPU 23%  ● GPU 62% ─╮
+ │ 100% · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · ·    0 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  41%  1 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  33% │
+ │  75% ·⢀⣀⣤⣴⣶⣾⣿⣿⣿⣿⣿⣷⣶⣦⣤⣀⡀· · ·⣀⣠⣤⣀⣀· · · · · ⢀⣀⣤⣴⣶⣾⣿⣿⣿⣿⣿⣶⣶⣦⣤⣀⡀ · · · ·⣀   2 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  27%  3 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  18% │
+ │  50% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⣶⣿⣿⣿⣿⣿⣿⣿⣦⣄ ⢀⣀⣤⣴⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣤⣄⣀⣠⣴⣾⣿   4 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  12%  5 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶   9% │
+ │  25% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   6 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  25%  7 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  30% │
+ │      -4m                            -2m                          now    8 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  14%  9 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  21% │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ╭─┤²mem├─────────────────────────────────────┤14.2G/32G├─╮ ╭─┤³net├─────────────────────────  ● ↓ 1.2M/s  ● ↑ 80K/s ─╮
+ │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━────────────── │ │                                                         │
+ │ ● app                                             6.1G │ │ 1.9M/s · ·⣠⣶⣿⣿⣶⣄ · · · · · · · ·⢀⣴⣾⣿⣷⣦⡀· · · · · · · ·  │
+ │ ● wired                                           3.4G │ │ 1.4M/s ·⣠⣾⣿⣿⣿⣿⣿⣿⣷⡄ · · · · · ·⢀⣴⣿⣿⣿⣿⣿⣿⣿⣦ · · · · · · ⢠⣾ │
+ │ ● compressed                                      4.7G │ │ 977K/s ⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣆· · · · · ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⡄ · · · · ·⣴⣿⣿ │
+ │ ● cached                                          9.3G │ │ 488K/s ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⡀· · · ⢀⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦· · · ·⢠⣾⣿⣿⣿ │
+ │ ● free                                            8.5G │ │        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣶⣶⣦⣤⣤⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣤⣤⣴⣶⣶⣶⣿⣿⣿⣿⣿ │
+ │ ● swap                                       1.5G/3.0G │ │        -4m                    -2m                  now  │
+ ╰────────────────────────────────────────────────────────╯ ╰─────────────────────────────────────────────────────────╯
+ ╭─┤⁴disks├───────────────────────────────────╮ ╭─┤⁵proc├─┤← cpu →├─┤reverse├─────────────────────────────┤8 running├─╮
+ │ /      ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  61% 300G/494G │ │    PID PROGRAM                               MEM              ▲CPU% │
+ │ Backup ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  70% 700G/1000G │ │    904 Dock                                  47M ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀     0.6 │
+ │ battery 84% on battery                     │ │    903 Finder                                94M ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀     1.4 │
+ │                                            │ │    902 Code Helper                          500M ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀     3.1 │
+ │                                            │ │    901 Google Chrome Helper                 2.3G ⣀⣀⣀⣀⣀⣀⣀⣀⣀⢀     6.2 │
+ │                                            │ │    565 coreaudiod                            22M ⣀⣀⣀⣀⣀⣀⣀⣀⣀⢠    11.8 │
+ │                                            │ │  56121 node                                  73M ⣀⣀⣀⣀⣀⣀⣀⣀⣀⢠    15.5 │
+ │                                            │ │  13613 Rex                                  126M ⣀⣀⣀⣀⣀⣀⣀⣀⣀⢸    22.1 │
+ │                                            │ │    409 WindowServer                          70M ⣀⣀⣀⣀⣀⣀⣀⣀⣀⢸    45.7 │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ │                                            │ │                                                                     │
+ ╰────────────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────┤3/8├╯
+ ¹cpu  ²mem  ³net  ⁴disks  ⁵proc                                                       m menu  ? help  tab next  q quit
+ffffff*9 ededed*1 a1a1a1*1 39d353*1 a1a1a1*8 ffffff*1 39d353*1 ffffff*6 a1a1a1*1 39d353*1 a1a1a1*2 ededed*56 a1a1a1*31 ededed*1
+ededed*20 39d353*8 ededed*92
+ededed*1 2c2c2c*3 39d353*1 ffffff*3 2c2c2c*3 39d353*1 a1a1a1*3 2c2c2c*79 a1a1a1*2 52a8ff*1 a1a1a1*10 bf7af0*1 a1a1a1*9 2c2c2c*2 ededed*1
+ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*4 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 96bb59*1 b1b94c*1 cbb73e*1 2e2e2e*8 ededed*1 62c073*4 ededed*2 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 96bb59*1 b1b94c*1 2e2e2e*9 ededed*1 62c073*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*2 6e6e6e*3 ededed*1 333333*1 a469ce*2 4790da*5 a469ce*10 333333*1 ededed*1 333333*1 ededed*1 333333*1 4790da*5 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 a469ce*5 4790da*5 a469ce*7 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 4790da*1 ededed*3 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 96bb59*1 b1b94c*1 2e2e2e*9 ededed*1 62c073*4 ededed*2 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 2e2e2e*11 ededed*1 62c073*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*2 6e6e6e*3 ededed*1 3d79b6*11 8959ab*8 3d79b6*12 ededed*1 8959ab*8 3d79b6*12 8959ab*8 3d79b6*4 ededed*3 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 2e2e2e*11 ededed*1 62c073*4 ededed*2 a1a1a1*1 ededed*1 62c073*1 2e2e2e*12 ededed*1 62c073*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*2 6e6e6e*3 ededed*1 326191*64 ededed*3 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 96bb59*1 2e2e2e*10 ededed*1 62c073*4 ededed*2 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 96bb59*1 b1b94c*1 2e2e2e*9 ededed*1 62c073*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*6 6e6e6e*3 ededed*28 6e6e6e*3 ededed*26 6e6e6e*3 ededed*4 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 2e2e2e*11 ededed*1 62c073*4 ededed*2 a1a1a1*1 ededed*1 62c073*1 7cbe66*1 96bb59*1 2e2e2e*10 ededed*1 62c073*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*118 ededed*1
+ededed*1 2c2c2c*3 39d353*1 ffffff*3 2c2c2c*39 a1a1a1*9 2c2c2c*3 ededed*1 2c2c2c*3 39d353*1 ffffff*3 2c2c2c*26 a1a1a1*2 52a8ff*1 a1a1a1*11 0ac7b4*1 a1a1a1*9 2c2c2c*2 ededed*1
+ededed*1 2c2c2c*1 ededed*1 52a8ff*10 ffb224*6 bf7af0*8 0ac7b4*16 2e2e2e*14 ededed*1 2c2c2c*1 ededed*1 2c2c2c*1 ededed*57 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 52a8ff*2 a1a1a1*3 ededed*50 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*6 ededed*1 333333*1 ededed*1 333333*1 52a8ff*6 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 52a8ff*7 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*2 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 ffb224*2 a1a1a1*5 ededed*48 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*6 ededed*1 333333*1 4995e2*10 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 4995e2*10 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 4995e2*2 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 bf7af0*2 a1a1a1*10 ededed*43 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*6 ededed*1 4182c4*12 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 4182c4*13 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 4182c4*3 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 0ac7b4*2 a1a1a1*6 ededed*47 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*6 ededed*1 386fa7*14 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 386fa7*16 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 386fa7*5 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 6e6e6e*2 a1a1a1*4 ededed*49 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 0a6d62*8 305c89*3 0a6d62*10 305c89*3 0a6d62*9 305c89*3 0a6d62*10 305c89*2 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 6e6e6e*2 a1a1a1*4 ededed*49 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 6e6e6e*3 ededed*20 6e6e6e*3 ededed*18 6e6e6e*3 ededed*2 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*58 ededed*1 2c2c2c*59 ededed*1
+ededed*1 2c2c2c*3 39d353*1 ffffff*5 2c2c2c*37 ededed*1 2c2c2c*3 39d353*1 ffffff*4 2c2c2c*3 39d353*1 a1a1a1*5 39d353*1 2c2c2c*3 39d353*1 a1a1a1*6 2c2c2c*31 a1a1a1*9 2c2c2c*3 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*6 ededed*1 62c073*1 73bf6b*1 83bd62*1 94bc5a*1 a4ba52*1 b5b949*1 c5b741*1 d6b639*1 e6b430*1 f7b328*1 ffae27*1 ffa52e*1 2e2e2e*8 ededed*1 62c073*14 ededed*1 2c2c2c*1 ededed*1 2c2c2c*1 ededed*4 a1a1a1*3 ededed*1 a1a1a1*7 ededed*31 a1a1a1*3 ededed*14 39d353*5 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*6 ededed*1 62c073*1 73be6a*1 85bd61*1 96bb59*1 a8ba50*1 b9b847*1 cbb73e*1 dcb536*1 eeb42d*1 ffb224*1 ffa92b*1 ffa033*1 ff973a*1 2e2e2e*6 ededed*1 ffb224*15 ededed*1 2c2c2c*1 ededed*1 2c2c2c*1 ededed*4 a1a1a1*3 ededed*43 2e2e2e*10 ededed*5 64c072*3 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*22 ededed*21 2c2c2c*1 ededed*1 2c2c2c*1 ededed*4 a1a1a1*3 ededed*43 2e2e2e*10 ededed*5 66c071*3 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*4 ffffff*3 ededed*1 ffffff*11 ededed*31 2e2e2e*10 ededed*5 6cbf6e*3 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*4 a1a1a1*3 ededed*43 2e2e2e*9 75be69*1 ededed*5 75be69*3 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*4 a1a1a1*3 ededed*43 2e2e2e*9 87bd60*1 ededed*4 87bd60*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*2 a1a1a1*5 ededed*43 2e2e2e*9 93bc5b*1 ededed*4 93bc5b*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*2 a1a1a1*5 ededed*43 2e2e2e*9 a7ba50*1 ededed*4 a7ba50*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*4 a1a1a1*3 ededed*43 2e2e2e*9 f1b32b*1 ededed*4 f1b32b*4 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*44 2c2c2c*1 ededed*1 2c2c2c*1 ededed*69 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*46 ededed*1 2c2c2c*66 a1a1a1*3 2c2c2c*2 ededed*1
+ededed*1 39d353*1 a1a1a1*3 ededed*2 39d353*1 a1a1a1*3 ededed*2 39d353*1 a1a1a1*3 ededed*2 39d353*1 a1a1a1*5 ededed*2 39d353*1 a1a1a1*4 ededed*55 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*3 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*1
+000000*20 2e2e2e*8 000000*60 0a0a0a*16 000000*16
+000000*120
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*1 1f1f1f*69 0a0a0a*1 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*1 0a0a0a*46 000000*1 0a0a0a*71 000000*1
+000000*120

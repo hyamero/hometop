@@ -1,0 +1,73 @@
+80 24
+ hometop   Overview  System  AI                 evening, octo · Wed 9 Dec 18:42
+          ▔▔▔▔▔▔▔▔▔▔
+
+
+
+
+
+
+
+
+
+
+               every box is hidden · press its number to show it
+
+
+
+
+
+
+
+
+
+
+ ¹mac  ²ai  ³tokens  ⁴github                   m menu  ? help  tab next  q quit
+ffffff*9 ededed*1 ffffff*1 39d353*1 ffffff*8 a1a1a1*1 39d353*1 a1a1a1*7 39d353*1 a1a1a1*2 ededed*16 a1a1a1*31 ededed*1
+ededed*10 39d353*10 ededed*60
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*15 a1a1a1*49 ededed*16
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*80
+ededed*1 39d353*1 6e6e6e*3 ededed*2 39d353*1 6e6e6e*2 ededed*2 39d353*1 6e6e6e*6 ededed*2 39d353*1 6e6e6e*6 ededed*19 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*3 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*1
+000000*10 2e2e2e*10 000000*28 0a0a0a*16 000000*16
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80
+000000*80

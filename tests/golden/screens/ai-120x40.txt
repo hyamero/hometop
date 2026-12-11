@@ -1,0 +1,121 @@
+120 40
+ hometop   Overview  System  AI                                                         evening, octo · Wed 9 Dec 18:42
+                            ▔▔▔▔
+ ╭─┤¹limits├─┤menu├───────────────────────────────────────────────────╮ ╭─┤²chart · per day├─────  ● Claude  ● Codex ─╮
+ │ Claude · Max                                                       │ │                                             │
+ │ 5h         ━━──────────────────────────────────────   5%  ↻ 2h13m  │ │ 5.0M · · · · · · · · · · · · · · · · · · ·  │
+ │ week       ━━━━━━━━━━━━━━━━━━━━━───────────────────  53%  ↻ Fri    │ │                                             │
+ │ week Fable ────────────────────────────────────────   0%  ↻ Fri    │ │                                             │
+ │                                                                    │ │                                             │
+ │ Codex · Plus                                                       │ │                                             │
+ │ 5h    ━━━━━━━━━━━━━━───────────────────────────────  31%  ↻ 4h02m  │ │                                             │
+ │ week  ━━━━━╸───────────────────────────────────────  12%  ↻ Mon    │ │ 3.8M · · · · · · · · · · · · · · · · · · ·  │
+ │ 2 banked resets                                                    │ │                                             │
+ │                                                                    │ │                                             │
+ │ Copilot · Individual                                               │ │        ⢸               ⡆              ⢰     │
+ │ chat  ━━━━━╸───────────────────────────────────────  12%  ↻ 1 Jan  │ │        ⢸⡇         ⡀    ⣿         ⢀    ⢸⡇    │
+ │                                                                    │ │        ⢸⡇    ⡄    ⣿⡆   ⣿    ⢰    ⢸⣷   ⢸⡇    │
+ │                                                                    │ │        ⢸⣷   ⢰⣇    ⣿⣇   ⣿⡆   ⣾⡄   ⢸⣿⡄  ⢸⣷    │
+ │                                                                    │ │ 2.5M · ⣸⣿· ·⢸⣿ · ·⣿⣿ · ⣿⡇· ·⣿⣇ · ⢸⣿⡇ ·⢸⣿ ·  │
+ │                                                                    │ │        ⣿⣿⡆  ⢸⣿⣷⡄ ⢸⣿⣿  ⢸⣿⣷   ⣿⣿⣦  ⣾⣿⣇  ⣿⣿⡆   │
+ │                                                                    │ │        ⣿⣿⣧  ⣿⣿⣿⣧ ⢸⣿⣿⡇ ⢸⣿⣿⡄ ⢸⣿⣿⣿⡆ ⣿⣿⣿  ⣿⣿⣧   │
+ │                                                                    │ │        ⣿⣿⣿⡀ ⣿⣿⣿⣿ ⢸⣿⣿⡇ ⢸⣿⣿⣇ ⢸⣿⣿⣿⡇ ⣿⣿⣿  ⣿⣿⣿⡀  │
+ │                                                                    │ │      ⡆ ⣿⣿⣿⣧⣀⣿⣿⣿⣿⡀⣸⣿⣿⣷ ⢸⣿⣿⣿⣄⣸⣿⣿⣿⣧ ⣿⣿⣿⡇ ⣿⣿⣿⣧⡀ │
+ │                                                                    │ │      ⣧⢠⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⡄⣸⣿⣿⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣧ ⣿⣿⣿⣿⣿ │
+ │                                                                    │ │      ⣿⣸⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣇⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣸⣿⣿⣿⣿⣸⣿⣿⣿⣿⣿ │
+ │                                                                    │ │ 1.3M ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
+ │                                                                    │ │      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
+ │                                                                    │ │      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
+ │                                                                    │ │      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
+ │                                                                    │ │      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
+ │                                                                    │ │      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
+ │                                                                    │ │      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
+ │                                                                    │ │      10 Nov          25 Nov          today  │
+ ╰────────────────────────────────────────────────────────────────────╯ ╰─────────────────────────────────────────────╯
+ ╭─┤³models├─────────────────────────────────────────────────────────────────────────┤tokens and API-equivalent cost├─╮
+ │ tool     model                                                           today            7 days           30 days │
+ │ Claude   claude-opus-5-5                                            1.2M $1.63      13.8M $18.75      61.8M $83.95 │
+ │          claude-sonnet-5-5                                          480K $0.33        1.4M $0.98        4.8M $3.26 │
+ │ Codex    gpt-6.2-sol                                                360K $0.24        1.4M $0.98        5.4M $3.67 │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ¹limits  ²chart  ³models                                                              m menu  ? help  tab next  q quit
+ffffff*9 ededed*1 a1a1a1*1 39d353*1 a1a1a1*9 39d353*1 a1a1a1*6 ffffff*1 39d353*1 ffffff*2 ededed*56 a1a1a1*31 ededed*1
+ededed*28 39d353*4 ededed*88
+ededed*1 2c2c2c*3 39d353*1 ffffff*6 2c2c2c*3 39d353*1 a1a1a1*3 2c2c2c*53 ededed*1 2c2c2c*3 39d353*1 ffffff*15 2c2c2c*6 a1a1a1*2 ffb224*1 a1a1a1*9 52a8ff*1 a1a1a1*7 2c2c2c*2 ededed*1
+ededed*1 2c2c2c*1 ededed*1 ffb224*6 a1a1a1*6 ededed*55 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*2 ededed*9 62c073*2 2e2e2e*38 ededed*1 62c073*4 ededed*2 6e6e6e*7 ededed*2 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*2 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*4 ededed*7 62c073*21 2e2e2e*19 ededed*1 62c073*4 ededed*2 6e6e6e*5 ededed*4 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*10 ededed*1 2e2e2e*40 ededed*1 62c073*4 ededed*2 6e6e6e*5 ededed*4 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 52a8ff*5 a1a1a1*7 ededed*55 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*2 ededed*4 62c073*14 2e2e2e*31 ededed*1 62c073*4 ededed*2 6e6e6e*7 ededed*2 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*4 ededed*2 62c073*6 2e2e2e*39 ededed*1 62c073*4 ededed*2 6e6e6e*5 ededed*4 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*2 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 6e6e6e*15 ededed*52 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 f75f8f*7 a1a1a1*13 ededed*47 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 ce901f*1 ededed*15 ce901f*1 ededed*14 ce901f*1 ededed*5 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 a1a1a1*4 ededed*2 62c073*6 2e2e2e*39 ededed*1 62c073*4 ededed*2 6e6e6e*7 ededed*2 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 c98d1e*2 ededed*9 c98d1e*1 ededed*4 c98d1e*1 ededed*9 c98d1e*1 ededed*4 c98d1e*2 ededed*4 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 c3891d*2 ededed*4 c3891d*1 ededed*4 c3891d*2 ededed*3 c3891d*1 ededed*4 c3891d*1 ededed*4 c3891d*2 ededed*3 c3891d*2 ededed*4 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 be851d*2 ededed*3 be851d*2 ededed*4 be851d*2 ededed*3 be851d*2 ededed*3 be851d*2 ededed*3 be851d*3 ededed*2 be851d*2 ededed*4 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 333333*1 ededed*1 b8811c*2 333333*1 ededed*1 333333*1 b8811c*2 ededed*1 333333*1 ededed*1 333333*1 b8811c*2 ededed*1 333333*1 ededed*1 b8811c*2 333333*1 ededed*1 333333*1 b8811c*2 ededed*1 333333*1 ededed*1 b8811c*3 ededed*1 333333*1 b8811c*2 ededed*1 333333*1 ededed*2 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 b37e1c*3 ededed*2 b37e1c*4 ededed*1 b37e1c*3 ededed*2 b37e1c*3 ededed*3 b37e1c*3 ededed*2 b37e1c*3 ededed*2 b37e1c*3 ededed*3 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 ad7a1b*3 ededed*2 ad7a1b*4 ededed*1 ad7a1b*4 ededed*1 ad7a1b*4 ededed*1 ad7a1b*5 ededed*1 ad7a1b*3 ededed*2 ad7a1b*3 ededed*3 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 a8761b*4 ededed*1 a8761b*4 ededed*1 a8761b*4 ededed*1 a8761b*4 ededed*1 a8761b*5 ededed*1 a8761b*3 ededed*2 a8761b*4 ededed*2 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 a2721a*1 ededed*1 a2721a*14 ededed*1 a2721a*10 ededed*1 a2721a*4 ededed*1 a2721a*5 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 9d6f19*32 ededed*1 9d6f19*5 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 986b19*38 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 926718*38 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 8d6318*38 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 876017*38 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 825c16*38 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 7c5816*38 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*1 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 294d71*38 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 6e6e6e*6 ededed*10 6e6e6e*6 ededed*10 6e6e6e*5 ededed*2 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*70 ededed*1 2c2c2c*47 ededed*1
+ededed*1 2c2c2c*3 39d353*1 ffffff*6 2c2c2c*75 a1a1a1*30 2c2c2c*3 ededed*1
+ededed*1 2c2c2c*1 ededed*1 6e6e6e*114 ededed*1 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 ffb224*6 ededed*109 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*116 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*1 ededed*1 52a8ff*5 ededed*110 2c2c2c*1 ededed*1
+ededed*1 2c2c2c*118 ededed*1
+ededed*1 39d353*1 a1a1a1*6 ededed*2 39d353*1 a1a1a1*5 ededed*2 39d353*1 a1a1a1*6 ededed*62 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*3 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*1
+000000*28 2e2e2e*4 000000*56 0a0a0a*16 000000*16
+000000*120
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*118 000000*1
+000000*120
