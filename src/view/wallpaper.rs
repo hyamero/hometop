@@ -123,7 +123,8 @@ fn show(buf: &mut Buffer, inner: Rect, pixels: &[u32], width: usize) {
 }
 
 impl WallpaperView {
-    pub fn set_custom_scenes(&mut self, scenes: Vec<Box<dyn Scene>>) {
+    /// Through `Ui::set_custom_scenes`, which also drops the kept frame.
+    pub(crate) fn set_custom_scenes(&mut self, scenes: Vec<Box<dyn Scene>>) {
         self.scenes.set_custom(scenes);
     }
 
@@ -372,7 +373,7 @@ mod tests {
             .into_iter()
             .map(|scene| Box::new(scene) as Box<dyn Scene>)
             .collect();
-        ui.wallpaper.set_custom_scenes(boxed);
+        ui.set_custom_scenes(boxed);
     }
 
     /// Opens a 200×60 overview showing one script scene.
@@ -632,7 +633,7 @@ mod tests {
         let mut app = open_scene("lily");
         app.hover(10, 3);
         app.hover(20, 3);
-        assert!(!app.drawn.busy);
+        assert!(!app.ui.wallpaper_busy(&app.state));
     }
 
     #[test]
@@ -640,11 +641,11 @@ mod tests {
         let mut app = open_scene("lily");
         let top = row_of(&app, &["lily cover · koi├"]).unwrap() as u16;
         let calm = pond_colors(&app, top);
-        assert!(!app.drawn.busy);
+        assert!(!app.ui.wallpaper_busy(&app.state));
         app.click(100, top + 6);
         app.state.now += 150.0;
         app.hover(10, 3);
-        assert!(app.drawn.busy);
+        assert!(app.ui.wallpaper_busy(&app.state));
         assert_ne!(pond_colors(&app, top), calm);
     }
 
@@ -654,7 +655,7 @@ mod tests {
         let top = row_of(&app, &["lily cover · koi├"]).unwrap() as u16;
         app.hover(90, top + 5);
         app.hover(96, top + 5);
-        assert!(app.drawn.busy);
+        assert!(app.ui.wallpaper_busy(&app.state));
     }
 
     #[test]
@@ -662,9 +663,9 @@ mod tests {
         let mut app = open_scene("maple");
         let top = row_of(&app, &["maple bridge · ducks├"]).unwrap() as u16;
         app.click(100, top + 1);
-        assert!(!app.drawn.busy, "the top bank");
+        assert!(!app.ui.wallpaper_busy(&app.state), "the top bank");
         app.click(100, top + 8);
-        assert!(app.drawn.busy, "the middle of the pond");
+        assert!(app.ui.wallpaper_busy(&app.state), "the middle of the pond");
     }
 
     #[test]
@@ -680,15 +681,15 @@ mod tests {
         let mut app = App::open(fixture_state(), 200, 60);
         let top = row_of(&app, &["nebula├"]).unwrap() as u16;
         let calm = pond_colors(&app, top);
-        assert!(!app.drawn.busy);
+        assert!(!app.ui.wallpaper_busy(&app.state));
         app.click(100, top + 6);
         app.state.now += 300.0;
         app.hover(10, 3);
-        assert!(app.drawn.busy);
+        assert!(app.ui.wallpaper_busy(&app.state));
         assert_ne!(pond_colors(&app, top), calm);
         app.state.now += 5000.0;
         app.hover(12, 3);
-        assert!(!app.drawn.busy);
+        assert!(!app.ui.wallpaper_busy(&app.state));
     }
 
     #[test]
@@ -728,6 +729,61 @@ mod tests {
         }
         app.tick();
         assert!(app.text().contains("87%"));
+    }
+
+    #[test]
+    fn a_state_change_in_the_same_turn_as_a_tick_draws_a_full_frame() {
+        let mut app = App::open(fixture_state(), 200, 60);
+        if let Some(system) = &mut app.state.system {
+            system.cpu_total = 87.0;
+        }
+        app.ui.request_wallpaper_frame();
+        app.ui.invalidate_still();
+        app.draw();
+        assert!(app.text().contains("87%"));
+    }
+
+    #[test]
+    fn new_custom_scenes_draw_a_full_frame() {
+        let mut app = App::open(fixture_state(), 200, 60);
+        app.state.config.wallpaper.scene = "custom:plain".to_string();
+        set_custom(
+            &mut app.state,
+            &mut app.ui,
+            vec![script("custom:plain", "plain", 1)],
+        );
+        app.tick();
+        assert!(row_of(&app, &["┤⁵plain├"]).is_some());
+    }
+
+    /// 0.1.0's `tickWallpaper`: busy is read before the tick's frame is drawn, so the tick on which
+    /// the ripples come to rest was still armed at 30 fps.
+    #[test]
+    fn the_tick_that_stills_the_ripples_is_timed_by_busy_read_before_it() {
+        let mut app = open_scene("lily");
+        let top = row_of(&app, &["lily cover · koi├"]).unwrap() as u16;
+        app.click(100, top + 6);
+        let mut armed = Vec::new();
+        for _ in 0..200 {
+            let busy = app.ui.wallpaper_busy(&app.state);
+            assert_eq!(
+                app.ui.wallpaper_busy(&app.state),
+                busy,
+                "reading draws nothing"
+            );
+            let delay = delay_ms(0, busy);
+            armed.push(delay);
+            app.state.now += delay.ceil();
+            app.tick();
+            if !app.ui.wallpaper_busy(&app.state) {
+                break;
+            }
+        }
+        assert!(
+            !app.ui.wallpaper_busy(&app.state),
+            "the ripples come to rest"
+        );
+        assert_eq!(armed.last(), Some(&(1000.0 / 30.0)));
     }
 
     fn canvas_size(app: &App) -> Option<(usize, usize)> {

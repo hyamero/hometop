@@ -70,7 +70,7 @@ fn a_wallpaper_tick_allocates_nothing() {
         pond_fish: None,
     });
     let mut ui = Ui::default();
-    ui.wallpaper.set_custom_scenes(vec![Box::new(Plain)]);
+    ui.set_custom_scenes(vec![Box::new(Plain)]);
     let mut buf = Buffer::empty(Rect::new(0, 0, 200, 50));
     assert!(ui.draw(&mut buf, &mut state, None).animating);
     ui.request_wallpaper_frame();

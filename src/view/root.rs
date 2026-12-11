@@ -27,6 +27,7 @@ use crate::view::pixels::Pixels;
 use crate::view::still::Still;
 use crate::view::system::System;
 use crate::view::wallpaper::{Pass, Placement, WALLPAPER_MIN_ROWS, WallpaperView, wants_wallpaper};
+use crate::wallpaper::scenes::Scene;
 
 pub const MIN_COLUMNS: u16 = 60;
 pub const MIN_ROWS: u16 = 16;
@@ -42,14 +43,11 @@ const EMPTY_BOX: BoxSize = BoxSize {
     weight: None,
 };
 
-/// What one draw leaves for the app loop, which times the next wallpaper tick with
-/// `wallpaper::delay_ms(idle_ms, busy)`.
+/// What one draw leaves for the app loop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Drawn {
     /// The wallpaper moves, so the loop keeps ticking.
     pub animating: bool,
-    /// A ripple or a click on the scene is still playing out, so ticks come faster.
-    pub busy: bool,
 }
 
 /// What the views keep between frames: the click targets and the tip of the last full frame, the
@@ -70,9 +68,24 @@ impl Ui {
         self.still.request_wallpaper_frame();
     }
 
-    /// Every key and mouse report drops the kept frame, so the next draw is a full one.
+    /// Drops the kept frame, so the next draw is a full one even if a tick was requested. Call it
+    /// for every key, paste and mouse report and for every change to the state a tick does not make
+    /// (data, the clock), as 0.1.0's `onKey` and `redraw` do; otherwise a tick shows stale boxes.
     pub fn invalidate_still(&mut self) {
         self.still.invalidate();
+    }
+
+    /// Swaps in the wallpaper scripts, which also invalidates the kept frame.
+    pub fn set_custom_scenes(&mut self, scenes: Vec<Box<dyn Scene>>) {
+        self.wallpaper.set_custom_scenes(scenes);
+        self.still.invalidate();
+    }
+
+    /// True while a ripple or a click on the scene is still playing out. A tick reads it before
+    /// drawing to arm the next one with `wallpaper::delay_ms`, as `tickWallpaper` does, so the tick
+    /// on which the ripples come to rest still came at 30 fps.
+    pub fn wallpaper_busy(&mut self, state: &State) -> bool {
+        self.wallpaper.busy(state)
     }
 
     pub fn draw(
@@ -92,7 +105,7 @@ impl Ui {
             let animating =
                 self.wallpaper
                     .draw(buf, &mut self.clicks, self.hover.pointer(), at, state, look);
-            return self.drawn(animating, state);
+            return Drawn { animating };
         }
         let screen = buf.area;
         paint(buf, screen, &look.screen);
@@ -104,7 +117,7 @@ impl Ui {
             let line = center(screen, columns, 1);
             let (x, y) = (i32::from(line.x), i32::from(line.y));
             text(buf, x, y, &too_small, &look.screen, None);
-            return self.drawn(false, state);
+            return Drawn::default();
         }
         self.pixels.begin(screen);
         let login = state
@@ -153,14 +166,7 @@ impl Ui {
             Some(wallpaper) if animating && !self.hover.shown() => self.still.keep(buf, wallpaper),
             _ => self.still.invalidate(),
         }
-        self.drawn(animating, state)
-    }
-
-    fn drawn(&mut self, animating: bool, state: &State) -> Drawn {
-        Drawn {
-            animating,
-            busy: self.wallpaper.busy(state),
-        }
+        Drawn { animating }
     }
 
     /// Runs what the target under (`x`, `y`) does; false when there is none.
