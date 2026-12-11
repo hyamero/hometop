@@ -19,6 +19,7 @@ import { drawWallpaper, setWallpaperAnimating, wallpaperMinRows, wantsWallpaper 
 
 export const minColumns = 60
 export const minRows = 16
+const headerRows = 2
 const tooSmall = `hometop needs at least ${minColumns}×${minRows}`
 
 type TabBoxes = (frame: Frame, state: State, look: Inks) => Record<string, BoxView>
@@ -67,8 +68,8 @@ function drawFrame(frame: Frame, state: State): boolean {
     state.tab = tab as Tab
   }
   beginBanner()
-  const { dropped, wallpaper, animating } = drawBoxes(frame, { x: 1, y: 1, columns: columns - 2, rows: rows - 2 }, state, look)
-  drawHeader(frame, { x: 0, y: 0, columns, rows: 1 }, state.tab, bannerGreeted() ? null : state.now, name, look, select)
+  const { dropped, wallpaper, animating } = drawBoxes(frame, { x: 1, y: headerRows, columns: columns - 2, rows: rows - headerRows - 1 }, state, look)
+  drawHeader(frame, { x: 0, y: 0, columns, rows: headerRows }, state.tab, bannerGreeted() ? null : state.now, name, look, select)
   drawHintBar(frame, { x: 0, y: rows - 1, columns, rows: 1 }, state, dropped, look)
   if (state.menu) drawMenu(frame, state, look)
   else drawTip(frame, look)
