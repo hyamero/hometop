@@ -214,6 +214,20 @@ pub fn paint(buf: &mut Buffer, rect: Rect, ink: &Ink) {
     }
 }
 
+/// Gives every cell the ink `style` makes of its own, keeping its symbol.
+pub fn restyle(buf: &mut Buffer, mut style: impl FnMut(Ink) -> Ink) {
+    for cell in &mut buf.content {
+        let ink = style(Ink {
+            fg: rgb_of(cell.fg),
+            bg: rgb_of(cell.bg),
+            modifier: cell.modifier,
+        });
+        cell.fg = color(ink.fg);
+        cell.bg = color(ink.bg);
+        cell.modifier = ink.modifier;
+    }
+}
+
 /// Draws a rounded border around `rect` and returns the rect inside it. Under 2×2 it draws
 /// nothing.
 pub fn rounded_box(buf: &mut Buffer, rect: Rect, ink: &Ink) -> Rect {

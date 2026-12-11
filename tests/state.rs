@@ -1,7 +1,7 @@
 mod support;
 
-use hometop::state::handle_key;
-use support::{apply_patch, first_visible_tool, key, load_fixture_state, scenarios};
+use hometop::state::{handle_key, visible_tools};
+use support::{apply_patch, key, load_fixture_state, scenarios};
 
 #[test]
 fn every_scenario_patches_and_presses_its_keys() {
@@ -23,7 +23,7 @@ fn every_scenario_patches_and_presses_its_keys() {
                 assert_eq!((open.page, open.index), (menu.page, menu.index));
             }
             if patch.tweak.as_deref() == Some("limit-red-95") {
-                let tool = first_visible_tool(&state).expect("a visible tool");
+                let tool = *visible_tools(&state).first().expect("a visible tool");
                 let window = &state.limits[&tool].value.as_ref().unwrap().windows[0];
                 assert_eq!(window.used_percent, 95.0, "{}", scenario.name);
             }

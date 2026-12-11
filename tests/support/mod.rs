@@ -1,6 +1,5 @@
 //! What the golden-screen tests share: the fixture state, scenarios and the 0.1.0 generator's patch and key handling.
 
-use hometop::core::types::ToolId;
 use hometop::keys::Key;
 use hometop::state::{MenuPage, MenuState, State, visible_tools};
 use hometop::wallpaper::fish::FishSetting;
@@ -126,8 +125,4 @@ pub fn apply_patch(state: &mut State, patch: &Patch) {
         Some("limit-red-95") => limit_red_95(state),
         Some(other) => panic!("unknown tweak {other}"),
     }
-}
-
-pub fn first_visible_tool(state: &State) -> Option<ToolId> {
-    visible_tools(state).first().copied()
 }

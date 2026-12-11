@@ -51,7 +51,7 @@ pub fn scene_choices(scenes: &[SceneInfo]) -> Vec<SceneInfo> {
 }
 
 /// `none` shows nothing; an id that matches no scene falls back on the first.
-fn find_scene<'a>(id: &str, scenes: &'a [SceneInfo]) -> Option<&'a SceneInfo> {
+pub fn find_scene<'a>(id: &str, scenes: &'a [SceneInfo]) -> Option<&'a SceneInfo> {
     if id == NO_SCENE_ID {
         return None;
     }
