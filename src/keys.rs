@@ -1,5 +1,7 @@
 //! tui's `Key` as state and menu read it; `matches_shortcut` is `terminal/keys.js`'s, copied exactly.
 
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Key {
     /// `char` for typed text, otherwise the key's own name: `tab`, `escape`, `enter`, `up`...
@@ -80,6 +82,65 @@ pub fn is_quit(key: &Key) -> bool {
     matches_shortcut(key, "q") || matches_shortcut(key, "ctrl+c")
 }
 
+/// A key as tui's reader hands it over, from crossterm's; `None` for what tui never delivers: a
+/// release, a key with Cmd (Super, Hyper or Meta) held, a modifier or lock key alone.
+pub fn from_crossterm(event: &KeyEvent) -> Option<Key> {
+    let modifiers = event.modifiers;
+    let system = KeyModifiers::SUPER | KeyModifiers::HYPER | KeyModifiers::META;
+    if event.kind == KeyEventKind::Release || modifiers.intersects(system) {
+        return None;
+    }
+    let mut shift = modifiers.contains(KeyModifiers::SHIFT);
+    let mut key = match event.code {
+        KeyCode::Char(ch) => {
+            // crossterm marks a legacy uppercase letter as shifted; tui reads it as typed text.
+            if ch.is_uppercase() {
+                shift = false;
+            }
+            Key::character(ch.encode_utf8(&mut [0; 4]))
+        }
+        KeyCode::BackTab => {
+            shift = true;
+            Key::named("tab")
+        }
+        KeyCode::Enter if !modifiers.is_empty() => Key::named("newline"),
+        KeyCode::F(number) => Key::named(&format!("f{number}")),
+        code => Key::named(key_name(code)?),
+    };
+    key.ctrl = modifiers.contains(KeyModifiers::CONTROL);
+    key.alt = modifiers.contains(KeyModifiers::ALT);
+    key.shift = shift;
+    Some(key)
+}
+
+fn key_name(code: KeyCode) -> Option<&'static str> {
+    Some(match code {
+        KeyCode::Backspace => "backspace",
+        KeyCode::Enter => "enter",
+        KeyCode::Left => "left",
+        KeyCode::Right => "right",
+        KeyCode::Up => "up",
+        KeyCode::Down => "down",
+        KeyCode::Home => "home",
+        KeyCode::End => "end",
+        KeyCode::PageUp => "pageup",
+        KeyCode::PageDown => "pagedown",
+        KeyCode::Tab => "tab",
+        KeyCode::Delete => "delete",
+        KeyCode::Insert => "insert",
+        KeyCode::Esc => "escape",
+        _ => return None,
+    })
+}
+
+/// A paste is one key of its own, which no shortcut matches.
+pub fn pasted(text: &str) -> Key {
+    Key {
+        text: text.to_string(),
+        ..Key::named("paste")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +184,100 @@ mod tests {
         let ctrl = Key::press("ctrl+d");
         assert!(ctrl.ctrl && !ctrl.shift && !ctrl.alt);
         assert_eq!((ctrl.name.as_str(), ctrl.text.as_str()), ("char", "d"));
+    }
+
+    fn crossterm(code: KeyCode, modifiers: KeyModifiers) -> Option<Key> {
+        from_crossterm(&KeyEvent::new(code, modifiers))
+    }
+
+    #[test]
+    fn backtab_is_shift_tab() {
+        let back = crossterm(KeyCode::BackTab, KeyModifiers::SHIFT).expect("a key");
+        assert_eq!(back, Key::press("shift+tab"));
+        assert!(matches_shortcut(&back, "shift+tab"));
+        let bare = crossterm(KeyCode::BackTab, KeyModifiers::NONE).expect("a key");
+        assert_eq!(bare, Key::press("shift+tab"));
+    }
+
+    #[test]
+    fn shifted_letter_text_is_kept() {
+        let upper = crossterm(KeyCode::Char('Q'), KeyModifiers::SHIFT).expect("a key");
+        assert_eq!(upper, Key::character("Q"));
+        assert!(is_quit(&upper));
+        let menu = crossterm(KeyCode::Char('M'), KeyModifiers::SHIFT).expect("a key");
+        assert!(matches_shortcut(&menu, "m"));
+        let alt = crossterm(KeyCode::Char('A'), KeyModifiers::SHIFT | KeyModifiers::ALT);
+        let alt = alt.expect("a key");
+        assert_eq!((alt.text.as_str(), alt.alt, alt.shift), ("A", true, false));
+        let kitty = crossterm(
+            KeyCode::Char('a'),
+            KeyModifiers::SHIFT | KeyModifiers::CONTROL,
+        );
+        let kitty = kitty.expect("a key");
+        assert_eq!(kitty, Key::press("ctrl+shift+a"));
+        let symbol = crossterm(KeyCode::Char('?'), KeyModifiers::NONE).expect("a key");
+        assert_eq!(symbol, Key::character("?"));
+    }
+
+    #[test]
+    fn ctrl_letters_keep_their_text() {
+        let ctrl_d = crossterm(KeyCode::Char('d'), KeyModifiers::CONTROL).expect("a key");
+        assert_eq!(ctrl_d, Key::press("ctrl+d"));
+        let ctrl_c = crossterm(KeyCode::Char('c'), KeyModifiers::CONTROL).expect("a key");
+        assert!(is_quit(&ctrl_c));
+        let ctrl_z = crossterm(KeyCode::Char('z'), KeyModifiers::CONTROL).expect("a key");
+        assert!(matches_shortcut(&ctrl_z, "ctrl+z"));
+        let space = crossterm(KeyCode::Char(' '), KeyModifiers::NONE).expect("a key");
+        assert!(matches_shortcut(&space, "space"));
+    }
+
+    #[test]
+    fn named_keys_take_tui_names() {
+        let cases = [
+            (KeyCode::Esc, "escape"),
+            (KeyCode::Enter, "enter"),
+            (KeyCode::Tab, "tab"),
+            (KeyCode::Backspace, "backspace"),
+            (KeyCode::Up, "up"),
+            (KeyCode::Down, "down"),
+            (KeyCode::Left, "left"),
+            (KeyCode::Right, "right"),
+            (KeyCode::Home, "home"),
+            (KeyCode::End, "end"),
+            (KeyCode::PageUp, "pageup"),
+            (KeyCode::PageDown, "pagedown"),
+            (KeyCode::Insert, "insert"),
+            (KeyCode::Delete, "delete"),
+            (KeyCode::F(5), "f5"),
+        ];
+        for (code, name) in cases {
+            assert_eq!(crossterm(code, KeyModifiers::NONE), Some(Key::named(name)));
+        }
+        let shift_enter = crossterm(KeyCode::Enter, KeyModifiers::SHIFT).expect("a key");
+        assert_eq!(
+            (shift_enter.name.as_str(), shift_enter.shift),
+            ("newline", true)
+        );
+    }
+
+    #[test]
+    fn what_tui_never_delivers_is_dropped() {
+        let release = KeyEvent::new_with_kind(
+            KeyCode::Char('q'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release,
+        );
+        assert_eq!(from_crossterm(&release), None);
+        let command = crossterm(KeyCode::Char('q'), KeyModifiers::SUPER);
+        assert_eq!(command, None, "a key with Cmd held is the system's");
+        assert_eq!(crossterm(KeyCode::CapsLock, KeyModifiers::NONE), None);
+    }
+
+    #[test]
+    fn a_paste_matches_no_shortcut() {
+        let paste = pasted("q");
+        assert_eq!((paste.name.as_str(), paste.text.as_str()), ("paste", "q"));
+        assert!(!is_quit(&paste));
+        assert!(!matches_shortcut(&paste, "q"));
     }
 }

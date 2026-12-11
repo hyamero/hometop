@@ -1,0 +1,781 @@
+//! The running dashboard (`app.ts` and the parts of tui's `runApp` it relies on): one main thread
+//! that owns the state and draws, fed by the input, signal and collector threads over one channel.
+//! It sleeps in `recv_timeout` until an event or the next due tick (the clock's minute, a moving
+//! wallpaper's frame), so an idle dashboard without a wallpaper wakes once a minute.
+
+mod collectors;
+mod terminal;
+
+use std::io::{self, BufWriter, Stdout, Write};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crossterm::event::{Event as Input, MouseEvent, MouseEventKind};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+
+use crate::collectors::github::load_calendar_cache;
+use crate::collectors::temps::TempsReader;
+use crate::config::{Config, config_path, load_config, save_config, wallpapers_dir};
+use crate::core::greeting::Owner;
+use crate::core::paths::{Env, cache_dir, current_env};
+use crate::event::Event;
+use crate::keys::{Key, from_crossterm, is_quit, matches_shortcut, pasted};
+use crate::providers::detect_tools;
+use crate::state::{
+    Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, handle_key, initial_state,
+    record_processes,
+};
+use crate::ui::render::{Renderer, color_depth};
+use crate::view::wallpaper::{delay_ms, is_idle};
+use crate::view::{Drawn, Ui};
+use crate::wallpaper::custom::Library;
+
+use collectors::{Collectors, clock_delay, temps_wanted, wants_processes};
+
+/// `Date.now()`: whole epoch milliseconds, which scene time and the clock are measured in.
+pub fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_millis() as f64)
+}
+
+/// When the next wallpaper tick is due, measured from this one; `None` when no wallpaper moves or
+/// the menu is open. `setTimeout` waits whole milliseconds, so 1000/30 becomes 34.
+pub fn next_deadline(
+    now: Instant,
+    wallpaper_shown: bool,
+    menu_open: bool,
+    idle_ms: u64,
+    busy: bool,
+) -> Option<Instant> {
+    if !wallpaper_shown || menu_open {
+        return None;
+    }
+    let delay = delay_ms(idle_ms, busy).ceil();
+    Some(now + Duration::from_millis(delay as u64))
+}
+
+fn is_move(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Input(Input::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            ..
+        }))
+    )
+}
+
+/// Keeps only the last pointer move of a batch of events read together, in its place: the moves
+/// before it would each draw a frame nobody sees.
+pub fn coalesce_moves(batch: &mut Vec<Event>) {
+    let Some(last) = batch.iter().rposition(is_move) else {
+        return;
+    };
+    let mut index = 0;
+    batch.retain(|event| {
+        let keep = index == last || !is_move(event);
+        index += 1;
+        keep
+    });
+}
+
+/// What an input asks of the loop beyond the dashboard itself.
+#[derive(Debug, Default)]
+pub struct Reaction {
+    pub redraw: bool,
+    pub quit: bool,
+    pub suspend: bool,
+    pub tab_changed: bool,
+    pub options_opened: bool,
+    /// The config before the input, when the input changed it.
+    pub config_before: Option<Config>,
+}
+
+/// The state, the views and the frame, as the main thread keeps them, with the wallpaper's timer.
+pub struct Dashboard {
+    pub state: State,
+    pub ui: Ui,
+    pub buf: Buffer,
+    pub pointer: Option<(u16, u16)>,
+    pub drawn: Drawn,
+    dirty: bool,
+    input_at: Instant,
+    wallpaper_due: Option<Instant>,
+}
+
+impl Dashboard {
+    pub fn new(state: State, columns: u16, rows: u16, now: Instant) -> Dashboard {
+        Dashboard {
+            state,
+            ui: Ui::default(),
+            buf: Buffer::empty(Rect::new(0, 0, columns, rows)),
+            pointer: None,
+            drawn: Drawn::default(),
+            dirty: true,
+            input_at: now,
+            wallpaper_due: None,
+        }
+    }
+
+    pub fn wallpaper_due(&self) -> Option<Instant> {
+        self.wallpaper_due
+    }
+
+    fn idle_ms(&self, now: Instant) -> u64 {
+        now.saturating_duration_since(self.input_at).as_millis() as u64
+    }
+
+    /// 0.1.0's `redraw()`: for a state change a tick doesn't make (data, the clock).
+    pub fn changed(&mut self) {
+        self.ui.invalidate_still();
+        self.state.now = now_ms();
+        self.dirty = true;
+    }
+
+    pub fn resize(&mut self, columns: u16, rows: u16) {
+        self.buf = Buffer::empty(Rect::new(0, 0, columns, rows));
+        self.dirty = true;
+    }
+
+    pub fn input(&mut self, input: &Input, now: Instant) -> Reaction {
+        let reaction = match input {
+            Input::Key(event) => match from_crossterm(event) {
+                Some(key) => self.key(&key, now),
+                None => Reaction::default(),
+            },
+            Input::Paste(text) => self.key(&pasted(text), now),
+            Input::Mouse(mouse) => self.mouse(mouse, now),
+            Input::Resize(columns, rows) => {
+                self.resize(*columns, *rows);
+                Reaction::default()
+            }
+            Input::FocusGained | Input::FocusLost => Reaction::default(),
+        };
+        self.dirty |= reaction.redraw;
+        reaction
+    }
+
+    /// What `onKey` does before anything else, for every key, paste and mouse report: the kept
+    /// frame is stale, and input after an idle spell brings the wallpaper back to speed at once.
+    fn touched(&mut self, now: Instant) {
+        self.ui.invalidate_still();
+        let was_idle = is_idle(self.idle_ms(now));
+        self.input_at = now;
+        if was_idle {
+            self.wallpaper_due = Some(now);
+        }
+    }
+
+    fn key(&mut self, key: &Key, now: Instant) -> Reaction {
+        self.touched(now);
+        if is_quit(key) {
+            return Reaction {
+                quit: true,
+                ..Reaction::default()
+            };
+        }
+        let mut reaction = self.handled(|state, _| handle_key(state, key));
+        reaction.suspend = !reaction.redraw && matches_shortcut(key, "ctrl+z");
+        reaction
+    }
+
+    /// tui's `point`: every report moves the pointer; a press of any button clicks, a move draws
+    /// where the pointer matters, and the rest only move the pointer.
+    fn mouse(&mut self, mouse: &MouseEvent, now: Instant) -> Reaction {
+        let (x, y) = (mouse.column, mouse.row);
+        let from = self.pointer.replace((x, y));
+        self.touched(now);
+        match mouse.kind {
+            MouseEventKind::Down(_) => self.handled(|state, ui| ui.click(x, y, state)),
+            MouseEventKind::Moved => Reaction {
+                redraw: self.ui.pointer_matters(from) || self.ui.pointer_matters(Some((x, y))),
+                ..Reaction::default()
+            },
+            _ => Reaction::default(),
+        }
+    }
+
+    /// Runs `change` and reports what it changed that the loop acts on.
+    fn handled(&mut self, change: impl FnOnce(&mut State, &mut Ui) -> bool) -> Reaction {
+        let tab = self.state.tab;
+        let page = self.state.menu.as_ref().map(|menu| menu.page);
+        let config = self.state.config.clone();
+        let redraw = change(&mut self.state, &mut self.ui);
+        let options = self.state.menu.as_ref().map(|menu| menu.page) == Some(MenuPage::Options);
+        Reaction {
+            redraw,
+            quit: self.state.quitting,
+            suspend: false,
+            tab_changed: self.state.tab != tab,
+            options_opened: options && page != Some(MenuPage::Options),
+            config_before: (self.state.config != config).then_some(config),
+        }
+    }
+
+    /// `tickWallpaper`: a frame where only the wallpaper moves, and the next tick armed from now
+    /// with busy read before this one draws.
+    fn tick(&mut self, now: Instant) {
+        if self.wallpaper_due.is_none_or(|due| due > now) {
+            return;
+        }
+        let shown = self.drawn.animating;
+        if shown {
+            self.state.now = now_ms();
+            self.ui.request_wallpaper_frame();
+            self.dirty = true;
+        }
+        let busy = self.ui.wallpaper_busy(&self.state);
+        let menu = self.state.menu.is_some();
+        self.wallpaper_due = next_deadline(now, shown, menu, self.idle_ms(now), busy);
+    }
+
+    /// Draws the frame. A wallpaper that stopped moving stops the timer; one that starts arms it.
+    pub fn draw(&mut self) {
+        self.drawn = self.ui.draw(&mut self.buf, &mut self.state, self.pointer);
+        self.dirty = false;
+        if !self.drawn.animating {
+            self.wallpaper_due = None;
+        } else if self.wallpaper_due.is_none() {
+            let now = Instant::now();
+            let busy = self.ui.wallpaper_busy(&self.state);
+            let menu = self.state.menu.is_some();
+            self.wallpaper_due = next_deadline(now, true, menu, self.idle_ms(now), busy);
+        }
+    }
+}
+
+fn push_history<T>(history: &mut Vec<T>, value: T) {
+    history.push(value);
+    let over = history.len().saturating_sub(HISTORY_LENGTH);
+    history.drain(..over);
+}
+
+fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// What a turn of the loop ends with.
+enum Turn {
+    Continue,
+    Quit,
+}
+
+struct App {
+    env: Env,
+    settings: std::path::PathBuf,
+    dashboard: Dashboard,
+    renderer: Renderer,
+    out: BufWriter<Stdout>,
+    library: Library,
+    collectors: Option<Collectors>,
+    clock_due: Instant,
+}
+
+impl App {
+    fn paint(&mut self) -> io::Result<()> {
+        self.dashboard.draw();
+        self.out
+            .write_all(self.renderer.render(&self.dashboard.buf))?;
+        self.out.flush()?;
+        if let Some(collectors) = &self.collectors {
+            collectors.set_wants_processes(wants_processes(&self.dashboard.state));
+        }
+        Ok(())
+    }
+
+    /// `scanWallpapers`: the scripts in the wallpapers folder, run on this thread since a Luau VM
+    /// can't leave it.
+    fn scan_wallpapers(&mut self) {
+        let scenes = self.library.scan(&wallpapers_dir(&self.env));
+        let dashboard = &mut self.dashboard;
+        dashboard.ui.set_custom_scenes(&mut dashboard.state, scenes);
+        dashboard.changed();
+    }
+
+    fn handle(&mut self, event: Event) -> io::Result<Turn> {
+        let state = &mut self.dashboard.state;
+        match event {
+            Event::Input(input) => return self.react(&input),
+            Event::Signal(signal) => {
+                terminal::leave(&mut self.out);
+                std::process::exit(128 + signal);
+            }
+            Event::System(sample) => {
+                push_history(&mut state.cpu_history, sample.cpu_total);
+                if let Some(gpu) = sample.gpu {
+                    push_history(&mut state.gpu_history, gpu);
+                }
+                let memory = &sample.memory;
+                let used = if memory.total > 0.0 {
+                    memory.used / memory.total * 100.0
+                } else {
+                    0.0
+                };
+                push_history(&mut state.mem_history, used);
+                let net = crate::state::NetPoint {
+                    inbound: sample.net_in,
+                    outbound: sample.net_out,
+                };
+                push_history(&mut state.net_history, net);
+                state.system = Some(sample);
+            }
+            Event::Processes(processes) => record_processes(state, processes),
+            Event::Temps(reading) => {
+                if !temps_wanted(state) {
+                    return Ok(Turn::Continue);
+                }
+                state.temps = reading;
+            }
+            Event::Limits(tool, read) => {
+                let at = now_ms();
+                let entry = match read {
+                    Ok(limits) => LimitsState {
+                        value: Some(limits),
+                        error: None,
+                        at,
+                    },
+                    Err(error) => LimitsState {
+                        value: state
+                            .limits
+                            .get(&tool)
+                            .and_then(|entry| entry.value.clone()),
+                        error: Some(error),
+                        at,
+                    },
+                };
+                state.limits.insert(tool, entry);
+            }
+            Event::UsageProgress { done, total } => state.indexing = Some(Indexing { done, total }),
+            Event::Usage(usage) => {
+                if !usage.entries.is_empty() {
+                    state.usage_error = None;
+                }
+                state.indexing = None;
+                if let Some(collectors) = &self.collectors {
+                    collectors.usage_arrived(&usage, now_ms());
+                }
+                state.usage = Some(usage);
+            }
+            Event::UsageError(message) => {
+                state.usage_error = Some(message);
+                state.indexing = None;
+            }
+            Event::Github(Ok(calendar)) => {
+                state.github = Github {
+                    calendar: Some(calendar),
+                    at: now_ms(),
+                    error: None,
+                };
+            }
+            Event::Github(Err(error)) => state.github.error = Some(error),
+        }
+        self.dashboard.changed();
+        Ok(Turn::Continue)
+    }
+
+    fn react(&mut self, input: &Input) -> io::Result<Turn> {
+        let reaction = self.dashboard.input(input, Instant::now());
+        if reaction.quit {
+            return Ok(Turn::Quit);
+        }
+        if reaction.suspend {
+            self.suspend()?;
+        }
+        let state = &mut self.dashboard.state;
+        if let Some(collectors) = &self.collectors {
+            if reaction.tab_changed {
+                collectors.set_wants_processes(wants_processes(state));
+                collectors.tab_changed();
+            }
+            if let Some(before) = &reaction.config_before {
+                collectors.config_changed(before, state);
+            }
+        }
+        if reaction.config_before.is_some() {
+            // An unwritable config directory only costs the settings their persistence.
+            let _ = save_config(&self.settings, &state.config);
+        }
+        if reaction.options_opened {
+            self.scan_wallpapers();
+        }
+        Ok(Turn::Continue)
+    }
+
+    /// tui's suspend and resume: the terminal back to the shell, then the whole screen drawn again
+    /// at whatever size the terminal has now.
+    fn suspend(&mut self) -> io::Result<()> {
+        terminal::suspend(&mut self.out)?;
+        let (columns, rows) = crossterm::terminal::size()?;
+        if self.dashboard.buf.area != Rect::new(0, 0, columns, rows) {
+            self.dashboard.resize(columns, rows);
+        }
+        self.renderer.invalidate();
+        self.dashboard.ui.invalidate_still();
+        self.dashboard.dirty = true;
+        Ok(())
+    }
+
+    fn run(&mut self, events: &Receiver<Event>) -> io::Result<()> {
+        loop {
+            let due = earliest(self.dashboard.wallpaper_due(), Some(self.clock_due));
+            let wait = due.map_or(Duration::MAX, |due| {
+                due.saturating_duration_since(Instant::now())
+            });
+            let mut batch = Vec::new();
+            match events.recv_timeout(wait) {
+                Ok(event) => batch.push(event),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            }
+            batch.extend(events.try_iter());
+            coalesce_moves(&mut batch);
+            for event in batch {
+                if let Turn::Quit = self.handle(event)? {
+                    return Ok(());
+                }
+            }
+            let now = Instant::now();
+            if self.clock_due <= now {
+                self.dashboard.changed();
+                self.clock_due = now + clock_delay(now_ms());
+            }
+            self.dashboard.tick(now);
+            if self.dashboard.dirty {
+                self.paint()?;
+            }
+        }
+    }
+}
+
+fn env_var<'a>(env: &'a Env, name: &str) -> Option<&'a str> {
+    env.vars.get(name).map(String::as_str)
+}
+
+/// Runs the dashboard until it quits, with the terminal taken over and given back.
+pub fn run() -> io::Result<()> {
+    let env = current_env();
+    let settings = config_path(&env);
+    let owner = Owner {
+        override_name: env.vars.get("HOMETOP_NAME").cloned(),
+        account: env.vars.get("USER").cloned().unwrap_or_default(),
+    };
+    let temps = TempsReader::new();
+    let mut state = initial_state(now_ms(), owner, load_config(&settings));
+    state.temps_readable = temps.is_some();
+    state.detected = detect_tools(&env);
+    let no_color = env_var(&env, "NO_COLOR").is_some_and(|value| !value.is_empty());
+    let depth = color_depth(env_var(&env, "COLORTERM"), env_var(&env, "TERM"), no_color);
+    let (columns, rows) = crossterm::terminal::size()?;
+    let mut out = BufWriter::with_capacity(64 * 1024, io::stdout());
+    terminal::restore_on_panic();
+    terminal::enter(&mut out)?;
+    let (tx, events) = mpsc::channel();
+    let now = Instant::now();
+    let mut app = App {
+        dashboard: Dashboard::new(state, columns, rows, now),
+        renderer: Renderer::new(depth),
+        out,
+        library: Library::default(),
+        collectors: None,
+        clock_due: now,
+        settings,
+        env,
+    };
+    let started = start(&mut app, temps, tx).and_then(|()| app.run(&events));
+    if let Some(collectors) = app.collectors.take() {
+        collectors.stop();
+    }
+    terminal::leave(&mut app.out);
+    started
+}
+
+/// The first frame, then everything 0.1.0 starts after it: the cached calendar, the threads, the
+/// clock and the wallpaper scripts.
+fn start(app: &mut App, temps: Option<TempsReader>, tx: mpsc::Sender<Event>) -> io::Result<()> {
+    terminal::spawn_input(tx.clone())?;
+    terminal::spawn_signals(tx.clone())?;
+    app.paint()?;
+    let state = &mut app.dashboard.state;
+    if let Some(cached) = load_calendar_cache(&cache_dir(&app.env)) {
+        state.github = Github {
+            calendar: Some(cached.calendar),
+            at: cached.at,
+            error: None,
+        };
+    }
+    app.collectors = Some(Collectors::start(&app.env, state, temps, &tx)?);
+    app.scan_wallpapers();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::fixture_state;
+    use crate::ui::screen::Screen;
+    use crossterm::event::{
+        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+
+    const MINUTE: u64 = 60_000;
+
+    fn ms(value: u64) -> Duration {
+        Duration::from_millis(value)
+    }
+
+    #[test]
+    fn deadline_none_without_wallpaper() {
+        let now = Instant::now();
+        assert_eq!(next_deadline(now, false, false, 0, false), None);
+        assert_eq!(next_deadline(now, false, false, 0, true), None);
+    }
+
+    #[test]
+    fn deadline_8fps_active_1fps_idle_30fps_busy() {
+        let now = Instant::now();
+        assert_eq!(
+            next_deadline(now, true, false, 0, false),
+            Some(now + ms(125))
+        );
+        let idle = 5 * MINUTE;
+        assert_eq!(
+            next_deadline(now, true, false, idle - 1, false),
+            Some(now + ms(125))
+        );
+        assert_eq!(
+            next_deadline(now, true, false, idle, false),
+            Some(now + ms(1000))
+        );
+        assert_eq!(next_deadline(now, true, false, 0, true), Some(now + ms(34)));
+        assert_eq!(
+            next_deadline(now, true, false, idle, true),
+            Some(now + ms(34))
+        );
+    }
+
+    #[test]
+    fn deadline_none_while_menu_open() {
+        let now = Instant::now();
+        assert_eq!(next_deadline(now, true, true, 0, false), None);
+        assert_eq!(next_deadline(now, true, true, 0, true), None);
+    }
+
+    fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Input {
+        Input::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    }
+
+    fn moved(column: u16, row: u16) -> Event {
+        Event::Input(mouse(MouseEventKind::Moved, column, row))
+    }
+
+    fn key(code: KeyCode, modifiers: KeyModifiers) -> Input {
+        Input::Key(KeyEvent::new(code, modifiers))
+    }
+
+    fn describe(event: &Event) -> String {
+        match event {
+            Event::Input(Input::Mouse(mouse)) => {
+                format!("{:?} {},{}", mouse.kind, mouse.column, mouse.row)
+            }
+            Event::Input(Input::Key(key)) => format!("{:?}", key.code),
+            Event::UsageError(text) => text.clone(),
+            other => format!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn pointer_moves_coalesce() {
+        let mut batch = vec![
+            moved(1, 1),
+            Event::Input(key(KeyCode::Char('a'), KeyModifiers::NONE)),
+            moved(2, 2),
+            Event::UsageError("data".to_string()),
+            Event::Input(mouse(MouseEventKind::Drag(MouseButton::Left), 3, 3)),
+            moved(4, 4),
+            Event::Input(mouse(MouseEventKind::Down(MouseButton::Left), 5, 5)),
+        ];
+        coalesce_moves(&mut batch);
+        let kept: Vec<String> = batch.iter().map(describe).collect();
+        assert_eq!(
+            kept,
+            [
+                "Char('a')",
+                "data",
+                "Drag(Left) 3,3",
+                "Moved 4,4",
+                "Down(Left) 5,5"
+            ]
+        );
+        let mut alone = vec![moved(9, 9)];
+        coalesce_moves(&mut alone);
+        assert_eq!(alone.len(), 1);
+    }
+
+    fn open(state: State) -> Dashboard {
+        sized(state, 80, 24)
+    }
+
+    /// Big enough for the Overview's wallpaper.
+    fn sized(state: State, columns: u16, rows: u16) -> Dashboard {
+        let mut dashboard = Dashboard::new(state, columns, rows, Instant::now());
+        dashboard.draw();
+        dashboard
+    }
+
+    fn find(dashboard: &Dashboard, needle: &str) -> (u16, u16) {
+        let screen = Screen::from_buffer(&dashboard.buf).text;
+        screen
+            .iter()
+            .enumerate()
+            .find_map(|(y, line)| {
+                let at = line.find(needle)?;
+                Some((crate::ui::text::width_of(&line[..at]), y as u16))
+            })
+            .unwrap_or_else(|| panic!("{needle} on screen"))
+    }
+
+    #[test]
+    fn paste_does_not_quit() {
+        let mut dashboard = open(fixture_state());
+        let reaction = dashboard.input(&Input::Paste("q".to_string()), Instant::now());
+        assert!(!reaction.quit && !reaction.redraw);
+        assert!(dashboard.state.menu.is_none());
+        let typed = dashboard.input(&key(KeyCode::Char('q'), KeyModifiers::NONE), Instant::now());
+        assert!(typed.quit);
+    }
+
+    #[test]
+    fn ctrl_c_quits_and_an_unhandled_ctrl_z_suspends() {
+        let mut dashboard = open(fixture_state());
+        let ctrl = KeyModifiers::CONTROL;
+        assert!(
+            dashboard
+                .input(&key(KeyCode::Char('c'), ctrl), Instant::now())
+                .quit
+        );
+        let suspend = dashboard.input(&key(KeyCode::Char('z'), ctrl), Instant::now());
+        assert!(suspend.suspend && !suspend.quit);
+    }
+
+    #[test]
+    fn mouse_release_updates_pointer_without_redraw() {
+        let mut dashboard = open(fixture_state());
+        let now = Instant::now();
+        for kind in [
+            MouseEventKind::Up(MouseButton::Left),
+            MouseEventKind::Drag(MouseButton::Left),
+            MouseEventKind::ScrollDown,
+        ] {
+            let reaction = dashboard.input(&mouse(kind, 7, 3), now);
+            assert!(!reaction.redraw, "{kind:?}");
+            assert_eq!(dashboard.pointer, Some((7, 3)), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn any_button_press_clicks() {
+        for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
+            let mut dashboard = open(fixture_state());
+            let (x, y) = find(&dashboard, "System");
+            let press = mouse(MouseEventKind::Down(button), x, y);
+            let reaction = dashboard.input(&press, Instant::now());
+            assert!(reaction.redraw && reaction.tab_changed, "{button:?}");
+            assert_eq!(dashboard.state.tab, 1);
+        }
+    }
+
+    #[test]
+    fn keys_report_what_the_loop_must_do() {
+        let mut dashboard = open(fixture_state());
+        let now = Instant::now();
+        let unhandled = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
+        assert!(!unhandled.redraw);
+        let tab = dashboard.input(&key(KeyCode::Tab, KeyModifiers::NONE), now);
+        assert!(tab.redraw && tab.tab_changed);
+        let menu = dashboard.input(&key(KeyCode::Char('m'), KeyModifiers::NONE), now);
+        assert!(menu.redraw && !menu.options_opened);
+    }
+
+    #[test]
+    fn a_config_change_hands_back_the_config_before_it() {
+        let mut dashboard = open(fixture_state());
+        let before = dashboard.state.config.clone();
+        let reaction =
+            dashboard.input(&key(KeyCode::Char('1'), KeyModifiers::NONE), Instant::now());
+        assert!(reaction.redraw);
+        assert_eq!(reaction.config_before, Some(before));
+        let again = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), Instant::now());
+        assert_eq!(again.config_before, None);
+    }
+
+    #[test]
+    fn moves_redraw_only_where_the_pointer_matters() {
+        let mut state = fixture_state();
+        state.config.wallpaper.scene = "lily".to_string();
+        let mut dashboard = sized(state, 200, 50);
+        let now = Instant::now();
+        let (x, y) = find(&dashboard, "Overview");
+        let header = dashboard.input(&mouse(MouseEventKind::Moved, x, y), now);
+        assert!(
+            !header.redraw,
+            "nothing under the header follows the pointer"
+        );
+        assert_eq!(dashboard.pointer, Some((x, y)));
+        let is_pond =
+            |at: Option<crate::view::Action>| matches!(at, Some(crate::view::Action::Stir(_)));
+        let area = dashboard.buf.area;
+        let (px, py) = area
+            .positions()
+            .map(|at| (at.x, at.y))
+            .find(|&(x, y)| is_pond(dashboard.ui.clicks.at(x, y)))
+            .expect("a pond on screen");
+        let over = dashboard.input(&mouse(MouseEventKind::Moved, px, py), now);
+        assert!(over.redraw, "the pond trails the pointer");
+        let leaving = dashboard.input(&mouse(MouseEventKind::Moved, x, y), now);
+        assert!(leaving.redraw, "leaving the pond is drawn too");
+    }
+
+    #[test]
+    fn input_after_an_idle_spell_ticks_the_wallpaper_at_once() {
+        let start = Instant::now();
+        let mut dashboard = Dashboard::new(fixture_state(), 200, 50, start);
+        dashboard.draw();
+        assert!(dashboard.drawn.animating);
+        let later = start + ms(5 * MINUTE);
+        dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), later);
+        assert_eq!(dashboard.wallpaper_due(), Some(later));
+    }
+
+    #[test]
+    fn a_tick_asks_for_a_still_frame_and_arms_the_next_from_itself() {
+        let mut dashboard = sized(fixture_state(), 200, 50);
+        let due = dashboard
+            .wallpaper_due()
+            .expect("a moving wallpaper arms the timer");
+        dashboard.tick(due - ms(1));
+        assert_eq!(dashboard.wallpaper_due(), Some(due), "not due yet");
+        dashboard.tick(due);
+        assert!(dashboard.dirty);
+        assert_eq!(dashboard.wallpaper_due(), Some(due + ms(125)));
+        dashboard.draw();
+        dashboard.input(&key(KeyCode::Char('m'), KeyModifiers::NONE), due);
+        dashboard.draw();
+        assert!(!dashboard.drawn.animating, "the menu freezes the wallpaper");
+        assert_eq!(dashboard.wallpaper_due(), None);
+        dashboard.input(&key(KeyCode::Esc, KeyModifiers::NONE), due);
+        dashboard.draw();
+        assert!(
+            dashboard.wallpaper_due().is_some(),
+            "closing the menu starts it again"
+        );
+    }
+}

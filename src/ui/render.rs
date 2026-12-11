@@ -1,10 +1,13 @@
-//! The colour side of tui's `cells/renderer.js`: the depth the environment asks for, and what a
-//! colour becomes at each depth.
+//! tui's `cells/renderer.js`: the depth the environment asks for, what a colour becomes at each
+//! depth, and the `Renderer` that turns frames into what the terminal needs to show them.
 
+use std::io::Write;
+
+use ratatui::buffer::{Buffer, Cell};
 use ratatui::style::Modifier;
 
 use crate::core::num::js_round;
-use crate::ui::draw::Ink;
+use crate::ui::draw::{Ink, rgb_of};
 
 const CUBE: [i32; 6] = [0, 95, 135, 175, 215, 255];
 
@@ -97,33 +100,33 @@ pub fn rgb_to_16(rgb: u32) -> u8 {
 /// The SGR sequence tui's renderer writes for a style: a reset, the attributes, then the colours
 /// at `depth`.
 pub fn sgr(ink: &Ink, depth: ColorDepth) -> String {
-    let mut out = String::from("\x1b[0");
-    for (modifier, code) in ATTRIBUTES {
-        if ink.modifier.contains(modifier) {
-            out.push_str(code);
-        }
-    }
-    color(&mut out, ink.fg, false, depth);
-    color(&mut out, ink.bg, true, depth);
-    out.push('m');
-    out
+    let mut out = Vec::new();
+    sgr_into(&mut out, ink, depth);
+    String::from_utf8_lossy(&out).into_owned()
 }
 
-fn color(out: &mut String, rgb: Option<u32>, background: bool, depth: ColorDepth) {
+fn sgr_into(out: &mut Vec<u8>, ink: &Ink, depth: ColorDepth) {
+    out.extend_from_slice(b"\x1b[0");
+    for (modifier, code) in ATTRIBUTES {
+        if ink.modifier.contains(modifier) {
+            out.extend_from_slice(code.as_bytes());
+        }
+    }
+    color(out, ink.fg, false, depth);
+    color(out, ink.bg, true, depth);
+    out.push(b'm');
+}
+
+fn color(out: &mut Vec<u8>, rgb: Option<u32>, background: bool, depth: ColorDepth) {
     let Some(rgb) = rgb else {
         return;
     };
     let [red, green, blue] = channels(rgb);
-    let part = match depth {
-        ColorDepth::None => return,
-        ColorDepth::True => {
-            let prefix = if background { 48 } else { 38 };
-            format!(";{prefix};2;{red};{green};{blue}")
-        }
-        ColorDepth::Ansi256 => {
-            let prefix = if background { 48 } else { 38 };
-            format!(";{prefix};5;{}", rgb_to_256(rgb))
-        }
+    let prefix = if background { 48 } else { 38 };
+    let _ = match depth {
+        ColorDepth::None => Ok(()),
+        ColorDepth::True => write!(out, ";{prefix};2;{red};{green};{blue}"),
+        ColorDepth::Ansi256 => write!(out, ";{prefix};5;{}", rgb_to_256(rgb)),
         ColorDepth::Ansi16 => {
             let index = rgb_to_16(rgb);
             let base = if background { 40 } else { 30 };
@@ -132,10 +135,199 @@ fn color(out: &mut String, rgb: Option<u32>, background: bool, depth: ColorDepth
             } else {
                 base + 60 + index - 8
             };
-            format!(";{code}")
+            write!(out, ";{code}")
         }
     };
-    out.push_str(&part);
+}
+
+/// An unchanged stretch this short is rewritten rather than skipped with a cursor move.
+const GAP: usize = 4;
+
+/// The bytes being written and what the terminal is known to hold: the style and the cursor.
+struct Output {
+    depth: ColorDepth,
+    bytes: Vec<u8>,
+    /// `None` when the terminal's style is unknown.
+    style: Option<Ink>,
+    /// -1 when unknown.
+    cursor_x: i64,
+    cursor_y: i64,
+}
+
+impl Output {
+    fn move_to(&mut self, x: usize, y: usize) {
+        let (x, y) = (x as i64, y as i64);
+        if x == self.cursor_x && y == self.cursor_y {
+            return;
+        }
+        let _ = write!(self.bytes, "\x1b[{};{}H", y + 1, x + 1);
+        self.cursor_x = x;
+        self.cursor_y = y;
+    }
+
+    fn set_style(&mut self, ink: Ink) {
+        if self.style == Some(ink) {
+            return;
+        }
+        let previous = self.style.replace(ink);
+        match (previous, self.depth) {
+            (Some(previous), ColorDepth::True) if is_packed(&previous) && is_packed(&ink) => {
+                packed_change(&mut self.bytes, &previous, &ink);
+            }
+            _ => sgr_into(&mut self.bytes, &ink, self.depth),
+        }
+    }
+}
+
+/// A style of colours alone, as a shader's pixels are: after another, tui writes only the colour
+/// that changed.
+fn is_packed(ink: &Ink) -> bool {
+    ink.modifier.is_empty() && ink.fg.is_some() && ink.bg.is_some()
+}
+
+fn packed_change(out: &mut Vec<u8>, previous: &Ink, next: &Ink) {
+    let (fg, bg) = (next.fg.unwrap_or(0), next.bg.unwrap_or(0));
+    let rgb = |out: &mut Vec<u8>, prefix: &str, rgb: u32| {
+        let [red, green, blue] = channels(rgb);
+        let _ = write!(out, "{prefix}{red};{green};{blue}");
+    };
+    if next.fg != previous.fg {
+        rgb(out, "\x1b[38;2;", fg);
+        if next.bg != previous.bg {
+            rgb(out, ";48;2;", bg);
+        }
+    } else {
+        rgb(out, "\x1b[48;2;", bg);
+    }
+    out.push(b'm');
+}
+
+fn ink_of(cell: &Cell) -> Ink {
+    Ink {
+        fg: rgb_of(cell.fg),
+        bg: rgb_of(cell.bg),
+        modifier: cell.modifier,
+    }
+}
+
+/// A cell's width as tui keeps it: 0 for the right half of a wide character, 2 for its left.
+fn width(cells: &[Cell], at: usize, row_end: usize) -> usize {
+    if cells[at].symbol().is_empty() {
+        0
+    } else if at + 1 < row_end && cells[at + 1].symbol().is_empty() {
+        2
+    } else {
+        1
+    }
+}
+
+fn same(next: &[Cell], previous: &[Cell], at: usize, row_end: usize) -> bool {
+    next[at] == previous[at] && width(next, at, row_end) == width(previous, at, row_end)
+}
+
+fn is_blank(cell: &Cell) -> bool {
+    cell.symbol() == " " && ink_of(cell) == Ink::default()
+}
+
+/// Turns frames into bytes for the terminal (tui's `createRenderer`): after the first, only the
+/// cells that changed, each frame inside a synchronized update with the cursor hidden.
+pub struct Renderer {
+    out: Output,
+    previous: Option<Buffer>,
+}
+
+impl Renderer {
+    pub fn new(depth: ColorDepth) -> Renderer {
+        Renderer {
+            out: Output {
+                depth,
+                bytes: Vec::with_capacity(64 * 1024),
+                style: None,
+                cursor_x: -1,
+                cursor_y: -1,
+            },
+            previous: None,
+        }
+    }
+
+    /// The bytes that turn the screen into `next`, valid until the next call.
+    pub fn render(&mut self, next: &Buffer) -> &[u8] {
+        let out = &mut self.out;
+        out.bytes.clear();
+        out.bytes.extend_from_slice(b"\x1b[?2026h\x1b[?25l");
+        if self
+            .previous
+            .as_ref()
+            .is_some_and(|previous| previous.area != next.area)
+        {
+            self.previous = None;
+        }
+        if self.previous.is_none() {
+            out.style = None;
+            out.cursor_x = -1;
+            out.bytes.extend_from_slice(b"\x1b[0m\x1b[2J");
+        }
+        let columns = usize::from(next.area.width);
+        for y in 0..usize::from(next.area.height) {
+            let previous = self.previous.as_ref().map(|buf| buf.content.as_slice());
+            row(out, &next.content, previous, y, columns);
+        }
+        out.bytes.extend_from_slice(b"\x1b[?2026l");
+        match &mut self.previous {
+            Some(previous) => previous.content.clone_from_slice(&next.content),
+            None => self.previous = Some(next.clone()),
+        }
+        &self.out.bytes
+    }
+
+    /// Draws everything next time: after the terminal was cleared.
+    pub fn invalidate(&mut self) {
+        self.previous = None;
+    }
+}
+
+fn row(out: &mut Output, next: &[Cell], previous: Option<&[Cell]>, y: usize, columns: usize) {
+    let start = y * columns;
+    let end = start + columns;
+    if previous.is_some_and(|previous| previous[start..end] == next[start..end]) {
+        return;
+    }
+    let mut x = 0;
+    while x < columns {
+        if previous.is_some_and(|previous| same(next, previous, start + x, end)) {
+            x += 1;
+            continue;
+        }
+        if width(next, start + x, end) == 0 && x > 0 {
+            x -= 1;
+        }
+        while x < columns {
+            let at = start + x;
+            let cell_width = width(next, at, end);
+            let cell = &next[at];
+            // On a cleared screen a blank cell is already there.
+            let blank = previous.is_none() && is_blank(cell);
+            if cell_width != 0 && !blank {
+                out.move_to(x, y);
+                out.set_style(ink_of(cell));
+                out.bytes.extend_from_slice(cell.symbol().as_bytes());
+                out.cursor_x += cell_width as i64;
+            }
+            x += cell_width.max(1);
+            let Some(previous) = previous else {
+                continue;
+            };
+            let mut ahead = 0;
+            while ahead < GAP && x + ahead < columns && same(next, previous, start + x + ahead, end)
+            {
+                ahead += 1;
+            }
+            if ahead == GAP || x + ahead >= columns {
+                x += ahead;
+                break;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -252,5 +444,129 @@ mod tests {
         );
         assert_eq!(sgr(&ink, ColorDepth::Ansi16), "\x1b[0;1;2;3;4;7;9;91;102m");
         assert_eq!(sgr(&Ink::default(), ColorDepth::True), "\x1b[0m");
+    }
+
+    use crate::ui::color::packed;
+    use crate::ui::draw::put;
+    use crate::ui::text::text;
+    use ratatui::layout::Rect;
+
+    const BEGIN: &str = "\x1b[?2026h\x1b[?25l";
+    const END: &str = "\x1b[?2026l";
+
+    fn blank(columns: u16, rows: u16) -> Buffer {
+        Buffer::empty(Rect::new(0, 0, columns, rows))
+    }
+
+    fn red() -> Ink {
+        Ink {
+            fg: Some(0xff0000),
+            ..Ink::default()
+        }
+    }
+
+    fn rendered(renderer: &mut Renderer, buf: &Buffer) -> String {
+        String::from_utf8(renderer.render(buf).to_vec()).expect("utf-8")
+    }
+
+    #[test]
+    fn the_first_frame_clears_the_screen_and_leaves_blank_cells_out() {
+        let mut buf = blank(3, 1);
+        put(&mut buf, 1, 0, "a", &red());
+        let mut renderer = Renderer::new(ColorDepth::True);
+        let expected = format!("{BEGIN}\x1b[0m\x1b[2J\x1b[1;2H\x1b[0;38;2;255;0;0ma{END}");
+        assert_eq!(rendered(&mut renderer, &buf), expected);
+    }
+
+    #[test]
+    fn an_unchanged_frame_writes_only_its_marks() {
+        let mut buf = blank(3, 2);
+        put(&mut buf, 1, 1, "a", &red());
+        let mut renderer = Renderer::new(ColorDepth::True);
+        rendered(&mut renderer, &buf);
+        assert_eq!(rendered(&mut renderer, &buf), format!("{BEGIN}{END}"));
+    }
+
+    #[test]
+    fn only_changed_cells_are_written() {
+        let mut buf = blank(10, 1);
+        let mut renderer = Renderer::new(ColorDepth::True);
+        rendered(&mut renderer, &buf);
+        put(&mut buf, 5, 0, "b", &Ink::default());
+        let expected = format!("{BEGIN}\x1b[1;6H\x1b[0mb{END}");
+        assert_eq!(rendered(&mut renderer, &buf), expected);
+    }
+
+    #[test]
+    fn a_short_unchanged_stretch_is_rewritten_rather_than_skipped() {
+        let mut buf = blank(10, 1);
+        let mut renderer = Renderer::new(ColorDepth::True);
+        rendered(&mut renderer, &buf);
+        put(&mut buf, 1, 0, "x", &Ink::default());
+        put(&mut buf, 4, 0, "y", &Ink::default());
+        let expected = format!("{BEGIN}\x1b[1;2H\x1b[0mx  y{END}");
+        assert_eq!(rendered(&mut renderer, &buf), expected);
+    }
+
+    #[test]
+    fn a_new_size_or_an_invalidate_redraws_everything() {
+        let mut renderer = Renderer::new(ColorDepth::True);
+        rendered(&mut renderer, &blank(2, 1));
+        let resized = rendered(&mut renderer, &blank(3, 1));
+        assert_eq!(resized, format!("{BEGIN}\x1b[0m\x1b[2J{END}"));
+        renderer.invalidate();
+        let again = rendered(&mut renderer, &blank(3, 1));
+        assert_eq!(again, format!("{BEGIN}\x1b[0m\x1b[2J{END}"));
+    }
+
+    #[test]
+    fn a_wide_character_is_written_by_its_first_half() {
+        let mut buf = blank(4, 1);
+        text(&mut buf, 0, 0, "中", &Ink::default(), None);
+        let mut renderer = Renderer::new(ColorDepth::True);
+        let first = rendered(&mut renderer, &buf);
+        assert_eq!(
+            first,
+            format!("{BEGIN}\x1b[0m\x1b[2J\x1b[1;1H\x1b[0m中{END}")
+        );
+        buf[(1, 0)].fg = ratatui::style::Color::Rgb(1, 2, 3);
+        let second = rendered(&mut renderer, &buf);
+        assert_eq!(second, format!("{BEGIN}\x1b[1;1H中{END}"));
+    }
+
+    #[test]
+    fn packed_colours_write_only_the_colour_that_changed() {
+        let mut buf = blank(4, 1);
+        let inks = [
+            packed(0x102030, 0x405060, 0.0, 0.0),
+            packed(0x102030, 0x708090, 0.0, 0.0),
+            packed(0xa0b0c0, 0x708090, 0.0, 0.0),
+            packed(0x000000, 0xffffff, 0.0, 0.0),
+        ];
+        for (x, ink) in inks.iter().enumerate() {
+            put(&mut buf, x as i32, 0, "▀", ink);
+        }
+        let [a, b, c, d] = inks.map(|ink| (ink.fg.unwrap_or(0), ink.bg.unwrap_or(0)));
+        let rgb = |value: u32| format!("{};{};{}", value >> 16, (value >> 8) & 0xff, value & 0xff);
+        let expected = format!(
+            "{BEGIN}\x1b[0m\x1b[2J\x1b[1;1H\x1b[0;38;2;{};48;2;{}m▀\x1b[48;2;{}m▀\x1b[38;2;{}m▀\x1b[38;2;{};48;2;{}m▀{END}",
+            rgb(a.0),
+            rgb(a.1),
+            rgb(b.1),
+            rgb(c.0),
+            rgb(d.0),
+            rgb(d.1),
+        );
+        let mut renderer = Renderer::new(ColorDepth::True);
+        assert_eq!(rendered(&mut renderer, &buf), expected);
+    }
+
+    #[test]
+    fn colours_are_written_at_the_detected_depth() {
+        let mut buf = blank(1, 1);
+        put(&mut buf, 0, 0, "a", &red());
+        let mut renderer = Renderer::new(ColorDepth::Ansi256);
+        let expected = format!("{BEGIN}\x1b[0m\x1b[2J\x1b[1;1H\x1b[0;38;5;196ma{END}");
+        assert_eq!(rendered(&mut renderer, &buf), expected);
     }
 }

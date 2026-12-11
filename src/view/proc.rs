@@ -13,8 +13,8 @@ use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Button, draw_box_frame};
 use crate::view::palette::{FAINT, HOTKEY, Inks, MUTED, PANEL, RAISED, TEXT, WHITE, ink};
 
-pub fn sorted_processes(processes: &[Proc], sort: ProcSort, reverse: bool) -> Vec<Proc> {
-    let mut sorted = processes.to_vec();
+pub fn sorted_processes(processes: &[Proc], sort: ProcSort, reverse: bool) -> Vec<&Proc> {
+    let mut sorted: Vec<&Proc> = processes.iter().collect();
     js_sort_by(&mut sorted, |a, b| match sort {
         ProcSort::Cpu => b.cpu - a.cpu,
         ProcSort::Mem => b.rss - a.rss,

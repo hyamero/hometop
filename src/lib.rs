@@ -1,3 +1,4 @@
+pub mod app;
 pub mod collectors;
 pub mod config;
 pub mod core;
@@ -5,6 +6,7 @@ pub mod event;
 pub mod keys;
 pub mod logs;
 pub mod menu;
+pub mod poller;
 pub mod prices;
 pub mod providers;
 pub mod state;

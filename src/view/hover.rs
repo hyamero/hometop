@@ -25,6 +25,8 @@ pub struct Hover {
     current: Option<Tip>,
     /// Where the pointer is, (-1, -1) until it first moves, as tui's `frame.pointer` starts.
     pointer: (i32, i32),
+    /// Where the last full frame asked for the pointer: a draw there depends on where it is.
+    watched: Vec<Rect>,
 }
 
 impl Default for Hover {
@@ -32,6 +34,7 @@ impl Default for Hover {
         Hover {
             current: None,
             pointer: (-1, -1),
+            watched: Vec::new(),
         }
     }
 }
@@ -58,6 +61,7 @@ fn place_beside(pointer: i32, size: i32, screen: i32, gap: i32, floor: i32) -> i
 impl Hover {
     pub fn begin(&mut self, pointer: Option<(u16, u16)>) {
         self.current = None;
+        self.watched.clear();
         self.point(pointer);
     }
 
@@ -73,7 +77,8 @@ impl Hover {
     }
 
     /// The pointer when it is over `rect`.
-    pub fn pointer_in(&self, rect: Rect) -> Option<(i32, i32)> {
+    pub fn pointer_in(&mut self, rect: Rect) -> Option<(i32, i32)> {
+        self.watched.push(rect);
         let (x, y) = self.pointer;
         let (left, top) = (i32::from(rect.x), i32::from(rect.y));
         let inside = x >= left
@@ -81,6 +86,11 @@ impl Hover {
             && y >= top
             && y < top + i32::from(rect.height);
         inside.then_some((x, y))
+    }
+
+    /// Whether the last full frame drew something that follows the pointer at (`x`, `y`).
+    pub fn watches(&self, x: u16, y: u16) -> bool {
+        self.watched.iter().any(|rect| rect.contains((x, y).into()))
     }
 
     pub fn shown(&self) -> bool {

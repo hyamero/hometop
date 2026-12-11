@@ -170,6 +170,14 @@ impl Ui {
         Drawn { animating }
     }
 
+    /// Whether a pointer at `at` changes what is drawn: a view under it follows the pointer, or
+    /// it is on a pond, which ripples where it moves.
+    pub fn pointer_matters(&self, at: Option<(u16, u16)>) -> bool {
+        at.is_some_and(|(x, y)| {
+            self.hover.watches(x, y) || matches!(self.clicks.at(x, y), Some(Action::Stir(_)))
+        })
+    }
+
     /// Runs what the target under (`x`, `y`) does; false when there is none.
     pub fn click(&mut self, x: u16, y: u16, state: &mut State) -> bool {
         let Some(action) = self.clicks.at(x, y) else {

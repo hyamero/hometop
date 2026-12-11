@@ -1,5 +1,7 @@
-fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--version") {
+fn main() -> std::io::Result<()> {
+    if std::env::args().any(|arg| arg == "--version") {
         println!("{}", hometop::VERSION);
+        return Ok(());
     }
+    hometop::app::run()
 }
