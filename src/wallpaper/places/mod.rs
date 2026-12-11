@@ -151,6 +151,7 @@ mod tests {
             let mut scenes = Scenes::new();
             let scene = scenes.find(id).unwrap();
             assert!(!scene.water(), "{id}");
+            assert!(scene.touches(), "{id}");
             let mut canvas = Canvas::new(120, 40);
             scene.draw(&mut canvas, 10.0, DAY);
             let calm = canvas.pixels.clone();

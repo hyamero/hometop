@@ -75,9 +75,10 @@ impl Ui {
         self.still.invalidate();
     }
 
-    /// Swaps in the wallpaper scripts, which also invalidates the kept frame.
-    pub fn set_custom_scenes(&mut self, scenes: Vec<Box<dyn Scene>>) {
-        self.wallpaper.set_custom_scenes(scenes);
+    /// Swaps in the wallpaper scripts (`wallpaper::custom::load_scenes`) and lists them in the
+    /// scene choices, which also invalidates the kept frame.
+    pub fn set_custom_scenes(&mut self, state: &mut State, scenes: Vec<Box<dyn Scene>>) {
+        state.scenes = self.wallpaper.set_custom_scenes(scenes);
         self.still.invalidate();
     }
 

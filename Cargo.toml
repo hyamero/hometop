@@ -17,7 +17,20 @@ strip = true
 [dependencies]
 libc = "0.2.191"
 libm = "0.2.16"
+mlua = { version = "0.12.3", features = ["luau", "vendored"] }
 ratatui = { version = "0.30", default-features = false }
 ryu-js = "1.0.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+
+# Unoptimised, Luau and mlua's call path run a wallpaper script several times slower in dev builds,
+# so scripts trip the frame-time limits that release builds meet. luau0-src turns Luau's asserts
+# on when it is itself built with debug assertions.
+[profile.dev.package.mlua-sys]
+opt-level = 3
+
+[profile.dev.package.luau0-src]
+debug-assertions = false
+
+[profile.dev.package.mlua]
+opt-level = 3

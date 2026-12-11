@@ -24,6 +24,11 @@ pub trait Scene {
     fn wet(&self, _x: i32, _y: i32) -> bool {
         true
     }
+    /// Whether a click on this scene reaches `touch`. Wallpaper scripts have no touch, so a click on
+    /// one is no click at all.
+    fn touches(&self) -> bool {
+        false
+    }
     /// A click on a scene not on water, in canvas pixels. Water scenes ripple instead.
     fn touch(&mut self, _x: i32, _y: i32) {}
     /// True while a touch is still playing out, so the wallpaper draws at full speed.
@@ -84,7 +89,7 @@ impl Scenes {
     }
 
     /// The built-ins, then the customs.
-    fn listed(&self) -> Vec<SceneInfo> {
+    pub fn listed(&self) -> Vec<SceneInfo> {
         let customs = self.customs.iter().map(|scene| SceneInfo {
             id: scene.id().to_string(),
             name: scene.name().to_string(),

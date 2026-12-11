@@ -1,5 +1,6 @@
 pub mod canvas;
 pub mod catalog;
+pub mod custom;
 pub mod fish;
 pub mod mood;
 pub mod paint;

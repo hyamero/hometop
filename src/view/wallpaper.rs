@@ -12,7 +12,8 @@ use crate::view::clicks::{Action, Clicks};
 use crate::view::frame::{BoxTitle, Button, box_inner, draw_box_frame};
 use crate::view::palette::Inks;
 use crate::wallpaper::canvas::{Canvas, grade, rain, snow};
-use crate::wallpaper::catalog::find_scene;
+use crate::wallpaper::catalog::{SceneInfo, find_scene};
+use crate::wallpaper::custom::CUSTOM_PREFIX;
 use crate::wallpaper::mood::{Mood, Weather, ease_mood, mood_name, target_mood};
 use crate::wallpaper::ripples::Ripples;
 use crate::wallpaper::scenes::{Scene, Scenes, fish_shown_in};
@@ -123,9 +124,15 @@ fn show(buf: &mut Buffer, inner: Rect, pixels: &[u32], width: usize) {
 }
 
 impl WallpaperView {
-    /// Through `Ui::set_custom_scenes`, which also drops the kept frame.
-    pub(crate) fn set_custom_scenes(&mut self, scenes: Vec<Box<dyn Scene>>) {
+    /// Through `Ui::set_custom_scenes`, which also drops the kept frame. Returns every scene the
+    /// wallpaper can now show. Ripples on a script scene go with it, as 0.1.0 replaced every script
+    /// scene on each scan.
+    pub(crate) fn set_custom_scenes(&mut self, scenes: Vec<Box<dyn Scene>>) -> Vec<SceneInfo> {
+        if self.ripples_for.starts_with(CUSTOM_PREFIX) {
+            self.ripples = None;
+        }
         self.scenes.set_custom(scenes);
+        self.scenes.listed()
     }
 
     /// Draws the wallpaper box and returns whether the wallpaper keeps moving.
@@ -192,7 +199,7 @@ impl WallpaperView {
                     ripples.drop(x, y, TRAIL_STRENGTH);
                 }
                 self.pointer_at = over.then_some(pointer);
-            } else {
+            } else if scene.touches() {
                 clicks.on(inner, Action::Touch(inner));
             }
         }
@@ -300,7 +307,6 @@ mod tests {
     use super::*;
     use crate::state::fixture_state;
     use crate::view::testing::{App, column_of};
-    use crate::wallpaper::catalog::SceneInfo;
     use crate::wallpaper::fish::FishSetting;
     use crate::wallpaper::mood::MoodSetting;
     use std::cell::Cell;
@@ -327,6 +333,7 @@ mod tests {
         color: u32,
         draws: Rc<Cell<u32>>,
         failure: Option<&'static str>,
+        water: bool,
     }
 
     impl Scene for Script {
@@ -337,7 +344,7 @@ mod tests {
             self.name
         }
         fn water(&self) -> bool {
-            false
+            self.water
         }
         fn snows(&self) -> bool {
             false
@@ -358,22 +365,16 @@ mod tests {
             color,
             draws: Rc::default(),
             failure: None,
+            water: false,
         }
     }
 
-    /// `setCustomScenes`: the scenes go to the wallpaper and their names to the scene list.
     fn set_custom(state: &mut State, ui: &mut crate::view::Ui, scenes: Vec<Script>) {
-        state.scenes.retain(|info| !info.id.starts_with("custom:"));
-        state.scenes.extend(scenes.iter().map(|scene| SceneInfo {
-            id: scene.id.to_string(),
-            name: scene.name.to_string(),
-            pond_fish: None,
-        }));
         let boxed = scenes
             .into_iter()
             .map(|scene| Box::new(scene) as Box<dyn Scene>)
             .collect();
-        ui.set_custom_scenes(boxed);
+        ui.set_custom_scenes(state, boxed);
     }
 
     /// Opens a 200×60 overview showing one script scene.
@@ -467,6 +468,97 @@ mod tests {
         app.press("m");
         assert!(row_of(&app, &["nebula"]).is_some_and(|row| row > 0));
         assert!(!app.drawn.animating);
+    }
+
+    #[test]
+    fn new_custom_scenes_are_listed_after_the_builtins() {
+        let mut app = App::open(fixture_state(), 200, 60);
+        set_custom(
+            &mut app.state,
+            &mut app.ui,
+            vec![script("custom:lava", "Lava", 1)],
+        );
+        let ids: Vec<&str> = app
+            .state
+            .scenes
+            .iter()
+            .map(|info| info.id.as_str())
+            .collect();
+        assert_eq!(ids.len(), 8);
+        assert_eq!(ids.last(), Some(&"custom:lava"));
+        assert_eq!(app.state.scenes[7].name, "Lava");
+        set_custom(&mut app.state, &mut app.ui, Vec::new());
+        assert_eq!(
+            app.state.scenes.len(),
+            7,
+            "a scan that finds none lists none"
+        );
+    }
+
+    #[test]
+    fn a_click_on_a_wallpaper_script_hits_nothing() {
+        let mut app = open_script(script("custom:plain", "plain", 0x336699));
+        let top = row_of(&app, &["plain├"]).unwrap() as u16;
+        assert!(!app.ui.click(100, top + 4, &mut app.state));
+        let mut app = App::open(fixture_state(), 200, 60);
+        let top = row_of(&app, &["nebula├"]).unwrap() as u16;
+        assert!(
+            app.ui.click(100, top + 4, &mut app.state),
+            "the nebula flares"
+        );
+    }
+
+    fn open_luau(scene: &str) -> App {
+        let mut state = fixture_state();
+        state.config.wallpaper.scene = scene.to_string();
+        state.config.wallpaper.mood = MoodSetting::Day;
+        let mut app = App::open(state, 200, 60);
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wallpapers");
+        let scenes = crate::wallpaper::custom::load_scenes(&dir, &Default::default());
+        app.ui.set_custom_scenes(&mut app.state, scenes);
+        app.draw();
+        app
+    }
+
+    #[test]
+    fn a_luau_wallpaper_paints_the_box() {
+        let app = open_luau("custom:red");
+        let top = row_of(&app, &["┤⁵red sky├"]).unwrap() as u16;
+        assert_eq!(app.bg(100, top + 4), Some(0xff0000));
+        assert!(app.drawn.animating);
+    }
+
+    #[test]
+    fn a_luau_wallpaper_that_hangs_says_so_in_the_box() {
+        let app = open_luau("custom:loops");
+        let top = row_of(&app, &["┤⁵loops├"]).unwrap();
+        assert!(app.screen()[top + 1].contains("loops stopped: too slow ("));
+        assert!(!app.drawn.animating);
+    }
+
+    #[test]
+    fn a_new_scan_drops_the_ripples_on_a_script_pond() {
+        let mut pond = script("custom:pond", "pond", 0x204060);
+        pond.water = true;
+        let mut app = open_script(pond);
+        let top = row_of(&app, &["pond├"]).unwrap() as u16;
+        app.click(100, top + 4);
+        assert!(app.ui.wallpaper_busy(&app.state));
+        let mut again = script("custom:pond", "pond", 0x204060);
+        again.water = true;
+        set_custom(&mut app.state, &mut app.ui, vec![again]);
+        assert!(!app.ui.wallpaper_busy(&app.state));
+    }
+
+    #[test]
+    fn a_new_scan_leaves_the_ripples_on_a_builtin_pond() {
+        let mut app = open_scene("lily");
+        let top = row_of(&app, &["lily cover · koi├"]).unwrap() as u16;
+        app.click(100, top + 6);
+        assert!(app.ui.wallpaper_busy(&app.state));
+        set_custom(&mut app.state, &mut app.ui, Vec::new());
+        assert!(app.ui.wallpaper_busy(&app.state));
     }
 
     #[test]

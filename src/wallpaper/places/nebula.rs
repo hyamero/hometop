@@ -195,6 +195,10 @@ impl Scene for Nebula {
         false
     }
 
+    fn touches(&self) -> bool {
+        true
+    }
+
     fn touch(&mut self, x: i32, y: i32) {
         self.flares.add(f64::from(x), f64::from(y));
     }

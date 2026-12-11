@@ -2,7 +2,6 @@
 
 use hometop::view::Ui;
 use hometop::wallpaper::canvas::Canvas;
-use hometop::wallpaper::catalog::SceneInfo;
 use hometop::wallpaper::mood::Mood;
 use hometop::wallpaper::scenes::Scene;
 use ratatui::buffer::Buffer;
@@ -64,13 +63,8 @@ impl Scene for Plain {
 fn a_wallpaper_tick_allocates_nothing() {
     let mut state = hometop::state::fixture_state();
     state.config.wallpaper.scene = "custom:plain".to_string();
-    state.scenes.push(SceneInfo {
-        id: "custom:plain".to_string(),
-        name: "plain".to_string(),
-        pond_fish: None,
-    });
     let mut ui = Ui::default();
-    ui.set_custom_scenes(vec![Box::new(Plain)]);
+    ui.set_custom_scenes(&mut state, vec![Box::new(Plain)]);
     let mut buf = Buffer::empty(Rect::new(0, 0, 200, 50));
     assert!(ui.draw(&mut buf, &mut state, None).animating);
     ui.request_wallpaper_frame();
