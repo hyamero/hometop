@@ -207,9 +207,9 @@ fn strings_in<'a>(value: Option<&'a Value>, allowed: &[&str]) -> Vec<&'a str> {
 /// value and `2000.0` is 2000, as `JSON.parse` has it.
 pub fn parse_config(text: &str, defaults: Config) -> Config {
     let no_fields = Map::new();
-    let raw = match serde_json::from_str::<Value>(text) {
-        Ok(Value::Object(object)) => object,
-        Ok(Value::Array(_)) => no_fields.clone(),
+    let raw = match crate::core::json::parse_json(text) {
+        Some(Value::Object(object)) => object,
+        Some(Value::Array(_)) => no_fields.clone(),
         _ => return defaults,
     };
     let hidden_raw = raw

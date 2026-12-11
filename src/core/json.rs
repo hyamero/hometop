@@ -3,8 +3,232 @@
 use crate::core::types::TokenCounts;
 use serde_json::{Map, Value};
 
+/// `JSON.parse`: serde_json for speed, and for the two inputs it refuses but `JSON.parse` takes, a lone
+/// surrogate escape (kept as U+FFFD) and a number beyond f64 (±Infinity in JS, `null` here), a reader that
+/// accepts them and is otherwise as strict.
 pub fn parse_json(text: &str) -> Option<Value> {
-    serde_json::from_str(text).ok()
+    serde_json::from_str(text).ok().or_else(|| lenient(text))
+}
+
+fn lenient(text: &str) -> Option<Value> {
+    let mut reader = Reader {
+        text,
+        at: 0,
+        depth: 0,
+    };
+    let value = reader.value()?;
+    reader.skip_whitespace();
+    (reader.at == text.len()).then_some(value)
+}
+
+/// Nesting deeper than this is refused rather than risk a collector thread's stack.
+const MAX_DEPTH: usize = 512;
+
+struct Reader<'a> {
+    text: &'a str,
+    at: usize,
+    depth: usize,
+}
+
+impl Reader<'_> {
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    fn eat(&mut self, byte: u8) -> bool {
+        let found = self.peek() == Some(byte);
+        self.at += usize::from(found);
+        found
+    }
+
+    fn skip_whitespace(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.at += 1;
+        }
+    }
+
+    fn value(&mut self) -> Option<Value> {
+        self.skip_whitespace();
+        match self.peek()? {
+            b'{' => self.nested(Self::object),
+            b'[' => self.nested(Self::array),
+            b'"' => self.string().map(Value::String),
+            b't' => self.literal("true", Value::Bool(true)),
+            b'f' => self.literal("false", Value::Bool(false)),
+            b'n' => self.literal("null", Value::Null),
+            _ => self.number(),
+        }
+    }
+
+    fn nested(&mut self, read: fn(&mut Self) -> Option<Value>) -> Option<Value> {
+        self.depth += 1;
+        let value = if self.depth > MAX_DEPTH {
+            None
+        } else {
+            read(self)
+        };
+        self.depth -= 1;
+        value
+    }
+
+    fn literal(&mut self, word: &str, value: Value) -> Option<Value> {
+        self.text[self.at..].starts_with(word).then(|| {
+            self.at += word.len();
+            value
+        })
+    }
+
+    fn object(&mut self) -> Option<Value> {
+        self.at += 1;
+        let mut object = Map::new();
+        self.skip_whitespace();
+        if self.eat(b'}') {
+            return Some(Value::Object(object));
+        }
+        loop {
+            self.skip_whitespace();
+            if self.peek() != Some(b'"') {
+                return None;
+            }
+            let key = self.string()?;
+            self.skip_whitespace();
+            if !self.eat(b':') {
+                return None;
+            }
+            object.insert(key, self.value()?);
+            self.skip_whitespace();
+            if self.eat(b'}') {
+                return Some(Value::Object(object));
+            }
+            if !self.eat(b',') {
+                return None;
+            }
+        }
+    }
+
+    fn array(&mut self) -> Option<Value> {
+        self.at += 1;
+        let mut array = Vec::new();
+        self.skip_whitespace();
+        if self.eat(b']') {
+            return Some(Value::Array(array));
+        }
+        loop {
+            array.push(self.value()?);
+            self.skip_whitespace();
+            if self.eat(b']') {
+                return Some(Value::Array(array));
+            }
+            if !self.eat(b',') {
+                return None;
+            }
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u16> {
+        let digits = self.text.get(self.at..self.at + 4)?;
+        if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.at += 4;
+        u16::from_str_radix(digits, 16).ok()
+    }
+
+    fn string(&mut self) -> Option<String> {
+        self.at += 1;
+        let mut out = String::new();
+        loop {
+            let run = self.text[self.at..].find(|c: char| c == '"' || c == '\\' || c < ' ')?;
+            out.push_str(&self.text[self.at..self.at + run]);
+            self.at += run;
+            match self.peek()? {
+                b'"' => {
+                    self.at += 1;
+                    return Some(out);
+                }
+                b'\\' => {
+                    self.at += 1;
+                    let escape = self.peek()?;
+                    self.at += 1;
+                    match escape {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{8}'),
+                        b'f' => out.push('\u{C}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => out.push(self.escaped_char()?),
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    /// The character after `\u`, pairing surrogates; an unpaired one becomes U+FFFD.
+    fn escaped_char(&mut self) -> Option<char> {
+        let unit = self.hex4()?;
+        if (0xD800..0xDC00).contains(&unit) && self.text[self.at..].starts_with("\\u") {
+            let resume = self.at;
+            self.at += 2;
+            let low = self.hex4()?;
+            if (0xDC00..0xE000).contains(&low) {
+                let code = 0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(low) - 0xDC00);
+                return char::from_u32(code);
+            }
+            self.at = resume;
+        }
+        Some(char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER))
+    }
+
+    fn digits(&mut self) -> usize {
+        let start = self.at;
+        while self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
+            self.at += 1;
+        }
+        self.at - start
+    }
+
+    fn number(&mut self) -> Option<Value> {
+        let start = self.at;
+        self.eat(b'-');
+        let whole = self.at;
+        let whole_digits = self.digits();
+        if whole_digits == 0 || (whole_digits > 1 && self.text.as_bytes()[whole] == b'0') {
+            return None;
+        }
+        let mut integer = true;
+        if self.eat(b'.') {
+            integer = false;
+            if self.digits() == 0 {
+                return None;
+            }
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            integer = false;
+            self.at += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.at += 1;
+            }
+            if self.digits() == 0 {
+                return None;
+            }
+        }
+        let literal = &self.text[start..self.at];
+        if integer && literal != "-0" {
+            if let Ok(n) = literal.parse::<u64>() {
+                return Some(Value::from(n));
+            }
+            if let Ok(n) = literal.parse::<i64>() {
+                return Some(Value::from(n));
+            }
+        }
+        let n: f64 = literal.parse().ok()?;
+        Some(serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number))
+    }
 }
 
 pub fn parse_json_object(text: &str) -> Option<Map<String, Value>> {
@@ -61,6 +285,101 @@ mod tests {
         assert!(parse_json_object("[1]").is_none());
         assert!(parse_json_object("{").is_none());
         assert!(parse_json_object(" {\"a\": 1, \"a\": 2} ").is_some_and(|object| object["a"] == 2));
+    }
+
+    #[test]
+    fn lone_surrogate_becomes_replacement() {
+        let value = parse_json(
+            r#"{"a":"x\ud800y","b":"\udc00","c":"\ud83d\ude00","d":"\ud800\u0041","e":"\ud800"}"#,
+        )
+        .expect("json");
+        assert_eq!(value["a"], "x\u{FFFD}y");
+        assert_eq!(value["b"], "\u{FFFD}");
+        assert_eq!(value["c"], "😀");
+        assert_eq!(value["d"], "\u{FFFD}A");
+        assert_eq!(value["e"], "\u{FFFD}");
+        assert_eq!(parse_json(r#"{"\udfff":1}"#).expect("json")["\u{FFFD}"], 1);
+    }
+
+    #[test]
+    fn out_of_range_number_is_null_not_rejection() {
+        let value =
+            parse_json("[1e400, -1e400, 1e-400, 5, -0, 18446744073709551616]").expect("json");
+        assert_eq!(value[0], Value::Null);
+        assert_eq!(value[1], Value::Null);
+        assert_eq!(value[2].as_f64(), Some(0.0));
+        assert_eq!(value[3], 5);
+        assert!(
+            value[4]
+                .as_f64()
+                .is_some_and(|zero| zero == 0.0 && zero.is_sign_negative())
+        );
+        assert_eq!(value[5].as_f64(), Some(18446744073709551616.0));
+        let config = crate::config::parse_config(
+            r#"{"intervalMs":5000,"temps":true,"x":1e400}"#,
+            crate::config::default_config(),
+        );
+        assert_eq!(config.interval_ms, crate::config::Interval::Ms5000);
+        assert_eq!(config.temps, Some(true));
+    }
+
+    #[test]
+    fn invalid_json_is_still_rejected() {
+        let invalid = [
+            "",
+            " ",
+            "[1,]",
+            "{\"a\":1,}",
+            "// x\n{}",
+            "{'a':1}",
+            "01",
+            "1.",
+            ".5",
+            "+1",
+            "-",
+            "1e",
+            "\"\t\"",
+            "NaN",
+            "Infinity",
+            "[",
+            "{\"a\"}",
+            "\u{FEFF}{}",
+            "\"\\x\"",
+            "\"\\u12\"",
+            "[1e400,]",
+            "\"\\ud800",
+            "tru",
+            "nulll",
+            "[1] [2]",
+            "{\"a\":1e400",
+            "\"\u{2028}\"x",
+        ];
+        for text in invalid {
+            assert_eq!(parse_json(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_lenient_reader_agrees_with_serde_json_on_valid_json() {
+        let documents = [
+            r#"{"a":[1,-2,3.5,-0.0,1e3,1E-2,12345678901234567890,-9223372036854775809],"b":{"c":null,"d":true,"e":false},"f":"q\"\\\/\b\f\n\r\t\u00e9é😀","a":2}"#,
+            " [ ] ",
+            " { } ",
+            "\t\n\r 42 ",
+            r#""\u0000""#,
+            "-0",
+            "0.1",
+            "9007199254740993",
+            "[[[[[]]]]]",
+        ];
+        for text in documents {
+            let lenient = lenient(text).expect("lenient parses it");
+            let strict: Value = serde_json::from_str(text).expect("serde parses it");
+            assert_eq!(lenient, strict, "{text:?}");
+            if let (Some(a), Some(b)) = (lenient.as_f64(), strict.as_f64()) {
+                assert_eq!(a.to_bits(), b.to_bits(), "{text:?}");
+            }
+        }
     }
 
     #[test]

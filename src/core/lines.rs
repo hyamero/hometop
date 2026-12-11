@@ -1,16 +1,22 @@
 //! Line-by-line reading of a child's stdout, split like Node's `readline`.
 
+use crate::core::json::parse_json;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::{self, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Splits bytes into lines at `\n`, `\r\n` and a lone `\r`, decoding each as lossy UTF-8.
+/// The first two UTF-8 bytes of U+2028 and U+2029. `0xE2` is never a continuation byte, so these bytes
+/// followed by `0xA8` or `0xA9` always decode to one of the two separators.
+const SEPARATOR_LEAD: [u8; 2] = [0xE2, 0x80];
+
+/// Splits bytes into lines where `readline` does (`\n`, `\r\n`, a lone `\r`, U+2028 and U+2029),
+/// decoding each as lossy UTF-8.
 #[derive(Debug, Default)]
 pub struct LineSplitter {
     pending: Vec<u8>,
@@ -28,6 +34,11 @@ impl LineSplitter {
                 b'\r' => {
                     on_line(self.take());
                     self.after_cr = true;
+                }
+                0xA8 | 0xA9 if self.pending.ends_with(&SEPARATOR_LEAD) => {
+                    self.pending
+                        .truncate(self.pending.len() - SEPARATOR_LEAD.len());
+                    on_line(self.take());
                 }
                 _ => self.pending.push(byte),
             }
@@ -106,7 +117,7 @@ fn status_text(status: ExitStatus) -> String {
     }
 }
 
-/// Blocks until `pid` has exited without reaping it, so its pid cannot be reused while a watchdog may still signal it.
+/// Blocks until `pid` has exited without reaping it, so the caller can still SIGKILL its own child safely.
 fn wait_without_reaping(pid: u32) {
     loop {
         // SAFETY: `info` is plain data for `waitid` to fill in.
@@ -126,26 +137,52 @@ fn wait_without_reaping(pid: u32) {
     }
 }
 
-/// `JSON.parse`s a line and asks `pick` about it, until something has been picked or has failed.
+/// `JSON.parse`s a line and asks `pick` about it.
 fn offer<T>(
     line: &str,
-    outcome: &mut Option<Result<T, String>>,
     pick: &mut impl FnMut(&Value) -> Result<Option<T>, String>,
-) {
-    if outcome.is_some() {
-        return;
+) -> Option<Result<T, String>> {
+    let message = parse_json(line)?;
+    pick(&message).transpose()
+}
+
+/// How long lines already written by an exited child may still be read, in case a grandchild holds stdout open.
+/// Node rejects on `exit` at once, so this only gives lines racing the exit a chance.
+const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(50);
+
+enum Event {
+    Line(String),
+    End,
+    Exited,
+}
+
+fn read_lines(mut stdout: impl Read, events: Sender<Event>) {
+    let mut splitter = LineSplitter::default();
+    let mut chunk = [0u8; 8192];
+    let mut send = |line| {
+        let _ = events.send(Event::Line(line));
+    };
+    loop {
+        match stdout.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => splitter.push(&chunk[..read], &mut send),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
     }
-    if let Ok(message) = serde_json::from_str::<Value>(line) {
-        *outcome = pick(&message).transpose();
-    }
+    splitter.finish(&mut send);
+    let _ = events.send(Event::End);
 }
 
 /// Spawns the child, writes `stdin_lines`, and returns the first stdout JSON line `pick` accepts. The child is
-/// SIGKILLed once there is an answer, an error, or the timeout passes.
+/// SIGKILLed once there is an answer, an error, or the timeout passes. Like Node, the call never waits on a
+/// grandchild that still holds the pipes or on a child that never reads its stdin: those threads are left to
+/// finish on their own.
 pub fn first_json_reply<T>(
     request: &Request,
     mut pick: impl FnMut(&Value) -> Result<Option<T>, String>,
 ) -> Result<T, ReplyError> {
+    let deadline = Instant::now() + request.timeout;
     let mut command = Command::new(&request.command);
     command
         .args(&request.args)
@@ -156,64 +193,65 @@ pub fn first_json_reply<T>(
         command.env_clear().envs(env);
     }
     let mut child = command.spawn().map_err(ReplyError::Spawn)?;
-    let mut stdin = child.stdin.take();
-    if let Some(pipe) = stdin.as_mut() {
-        for line in &request.stdin_lines {
-            if pipe.write_all(format!("{line}\n").as_bytes()).is_err() {
-                break;
-            }
-        }
-    }
 
+    // The writer keeps stdin open until `release` is dropped: Node leaves the pipe open, and some probes stop at EOF.
+    let (release, released) = mpsc::channel::<()>();
+    if let Some(mut stdin) = child.stdin.take() {
+        let text: String = request
+            .stdin_lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect();
+        thread::spawn(move || {
+            let _ = stdin.write_all(text.as_bytes());
+            let _ = released.recv();
+        });
+    }
+    let (events, received) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        let events = events.clone();
+        thread::spawn(move || read_lines(stdout, events));
+    }
     let pid = child.id();
-    let timeout = request.timeout;
-    let (finished, done) = mpsc::channel::<()>();
-    let watchdog = thread::spawn(move || {
-        let fired = matches!(done.recv_timeout(timeout), Err(RecvTimeoutError::Timeout));
-        if fired {
-            // SAFETY: the child is not reaped until this thread has been joined, so `pid` is still ours.
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-        }
-        fired
+    thread::spawn(move || {
+        wait_without_reaping(pid);
+        let _ = events.send(Event::Exited);
     });
 
-    let mut outcome: Option<Result<T, String>> = None;
-    let mut splitter = LineSplitter::default();
-    if let Some(mut stdout) = child.stdout.take() {
-        let mut chunk = [0u8; 8192];
-        while outcome.is_none() {
-            match stdout.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(read) => {
-                    splitter.push(&chunk[..read], |line| offer(&line, &mut outcome, &mut pick))
+    let (mut ended, mut exited) = (false, false);
+    let mut until = deadline;
+    let outcome = loop {
+        match received.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(Event::Line(line)) => {
+                if let Some(outcome) = offer(&line, &mut pick) {
+                    break Some(outcome);
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => break,
             }
+            Ok(Event::End) => ended = true,
+            Ok(Event::Exited) => {
+                exited = true;
+                until = until.min(Instant::now() + DRAIN_AFTER_EXIT);
+            }
+            Err(_) => break None,
         }
-    }
-    if outcome.is_none() {
-        splitter.finish(|line| offer(&line, &mut outcome, &mut pick));
-    }
-    if outcome.is_none() {
-        wait_without_reaping(pid);
-    }
-    let _ = finished.send(());
-    let timed_out = watchdog.join().unwrap_or(false);
+        if ended && exited {
+            break None;
+        }
+    };
     let _ = child.kill();
     let status = child.wait();
-    drop(stdin);
+    drop(release);
 
     match outcome {
         Some(Ok(value)) => Ok(value),
         Some(Err(message)) => Err(ReplyError::Picked(message)),
-        None if timed_out => Err(ReplyError::TimedOut {
-            command: request.command.clone(),
-            timeout,
-        }),
-        None => Err(ReplyError::Exited {
+        None if exited => Err(ReplyError::Exited {
             command: request.command.clone(),
             status: status.map_or_else(|error| error.to_string(), status_text),
+        }),
+        None => Err(ReplyError::TimedOut {
+            command: request.command.clone(),
+            timeout: request.timeout,
         }),
     }
 }
@@ -247,6 +285,75 @@ mod tests {
         splitter.push(b"x\n", |line| tail.push(line));
         splitter.finish(|line| tail.push(line));
         assert_eq!(tail, ["x"]);
+    }
+
+    fn split(chunks: &[&str]) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut splitter = LineSplitter::default();
+        for chunk in chunks {
+            splitter.push(chunk.as_bytes(), |line| lines.push(line));
+        }
+        splitter.finish(|line| lines.push(line));
+        lines
+    }
+
+    #[test]
+    fn line_and_paragraph_separators_split_lines() {
+        assert_eq!(
+            split(&["a\u{2028}b\u{2029}c\rd\u{85}e\n"]),
+            ["a", "b", "c", "d\u{85}e"]
+        );
+        assert_eq!(
+            split(&["a\u{2028}", "\nb\r", "\nc\u{2028}\u{2029}d"]),
+            ["a", "", "b", "c", "", "d"]
+        );
+        let separator = "\u{2028}".as_bytes();
+        let mut lines = Vec::new();
+        let mut splitter = LineSplitter::default();
+        splitter.push(&[b'x', separator[0]], |line| lines.push(line));
+        splitter.push(&separator[1..2], |line| lines.push(line));
+        splitter.push(&[separator[2], b'y'], |line| lines.push(line));
+        splitter.finish(|line| lines.push(line));
+        assert_eq!(lines, ["x", "y"]);
+    }
+
+    #[test]
+    fn a_grandchild_holding_stdout_does_not_outlast_the_timeout() {
+        let started = std::time::Instant::now();
+        let request = sh("sleep 4 & exec sleep 10", &[], Duration::from_millis(300));
+        let error = first_json_reply(&request, |_: &Value| Ok(None::<()>)).expect_err("timed out");
+        assert_eq!(error.to_string(), "/bin/sh timed out after 300 ms");
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn an_exited_child_rejects_even_while_a_grandchild_holds_stdout() {
+        let started = std::time::Instant::now();
+        let request = sh("sleep 4 & exit 3", &[], Duration::from_secs(5));
+        let error = first_json_reply(&request, |_: &Value| Ok(None::<()>)).expect_err("exited");
+        assert_eq!(error.to_string(), "/bin/sh exited (3) before answering");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_child_that_never_reads_stdin_does_not_block_the_writes() {
+        let started = std::time::Instant::now();
+        let big = "x".repeat(256 * 1024);
+        let request = sh("exec sleep 10", &[&big], Duration::from_millis(300));
+        assert!(first_json_reply(&request, |_: &Value| Ok(None::<()>)).is_err());
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

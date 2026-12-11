@@ -894,16 +894,9 @@ pub fn hypot(a: f64, b: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
 
     type Unary = fn(f64) -> f64;
     type Binary = fn(f64, f64) -> f64;
-
-    fn bits(hex: &Value) -> f64 {
-        f64::from_bits(
-            u64::from_str_radix(hex.as_str().expect("hex string"), 16).expect("hex bits"),
-        )
-    }
 
     #[test]
     fn special_values_match_node() {
@@ -1038,64 +1031,78 @@ mod tests {
         }
     }
 
-    #[test]
-    fn jsmath_matches_node_bit_for_bit() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/jsmath.json");
-        let golden: serde_json::Map<String, Value> =
-            serde_json::from_str(&std::fs::read_to_string(path).expect("read jsmath.json"))
-                .expect("parse jsmath.json");
-        let unary: [(&str, Unary); 7] = [
-            ("sin", super::sin),
-            ("cos", super::cos),
-            ("tan", super::tan),
-            ("exp", super::exp),
-            ("log", super::log),
-            ("log10", super::log10),
-            ("sqrt", super::sqrt),
-        ];
-        let binary: [(&str, Binary); 4] = [
-            ("atan2", super::atan2),
-            ("pow", super::pow),
-            ("hypot", super::hypot),
-            ("**", super::pow),
-        ];
-        let mut mismatches = Vec::new();
-        let mut checked = 0;
-        for (name, function) in unary {
-            for row in golden[name].as_array().expect("rows") {
-                let row = row.as_array().expect("row");
-                let (got, want) = (function(bits(&row[0])), bits(&row[1]));
-                checked += 1;
-                if got.to_bits() != want.to_bits() {
-                    mismatches.push(format!(
-                        "{name}({:e}) = {got:e}, node {want:e}",
-                        bits(&row[0])
-                    ));
+    /// Recorded on arm64, where V8's fdlibm is FMA-contracted; x86-64 parity is unverified.
+    #[cfg(target_arch = "aarch64")]
+    mod golden {
+        use super::{Binary, Unary};
+        use crate::core::jsmath;
+        use serde_json::Value;
+
+        fn bits(hex: &Value) -> f64 {
+            f64::from_bits(
+                u64::from_str_radix(hex.as_str().expect("hex string"), 16).expect("hex bits"),
+            )
+        }
+
+        #[test]
+        fn jsmath_matches_node_bit_for_bit() {
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/jsmath.json");
+            let golden: serde_json::Map<String, Value> =
+                serde_json::from_str(&std::fs::read_to_string(path).expect("read jsmath.json"))
+                    .expect("parse jsmath.json");
+            let unary: [(&str, Unary); 7] = [
+                ("sin", jsmath::sin),
+                ("cos", jsmath::cos),
+                ("tan", jsmath::tan),
+                ("exp", jsmath::exp),
+                ("log", jsmath::log),
+                ("log10", jsmath::log10),
+                ("sqrt", jsmath::sqrt),
+            ];
+            let binary: [(&str, Binary); 4] = [
+                ("atan2", jsmath::atan2),
+                ("pow", jsmath::pow),
+                ("hypot", jsmath::hypot),
+                ("**", jsmath::pow),
+            ];
+            let mut mismatches = Vec::new();
+            let mut checked = 0;
+            for (name, function) in unary {
+                for row in golden[name].as_array().expect("rows") {
+                    let row = row.as_array().expect("row");
+                    let (got, want) = (function(bits(&row[0])), bits(&row[1]));
+                    checked += 1;
+                    if got.to_bits() != want.to_bits() {
+                        mismatches.push(format!(
+                            "{name}({:e}) = {got:e}, node {want:e}",
+                            bits(&row[0])
+                        ));
+                    }
                 }
             }
-        }
-        for (name, function) in binary {
-            for row in golden[name].as_array().expect("rows") {
-                let row = row.as_array().expect("row");
-                let (a, b) = (bits(&row[0]), bits(&row[1]));
-                let (got, want) = (function(a, b), bits(&row[2]));
-                checked += 1;
-                if got.to_bits() != want.to_bits() {
-                    mismatches.push(format!("{name}({a:e}, {b:e}) = {got:e}, node {want:e}"));
+            for (name, function) in binary {
+                for row in golden[name].as_array().expect("rows") {
+                    let row = row.as_array().expect("row");
+                    let (a, b) = (bits(&row[0]), bits(&row[1]));
+                    let (got, want) = (function(a, b), bits(&row[2]));
+                    checked += 1;
+                    if got.to_bits() != want.to_bits() {
+                        mismatches.push(format!("{name}({a:e}, {b:e}) = {got:e}, node {want:e}"));
+                    }
                 }
             }
+            assert_eq!(checked, 11 * 2000);
+            let mut counts = std::collections::BTreeMap::new();
+            for mismatch in &mismatches {
+                *counts
+                    .entry(&mismatch[..mismatch.find('(').unwrap_or(0)])
+                    .or_insert(0) += 1;
+            }
+            assert!(
+                mismatches.is_empty(),
+                "mismatches per function {counts:?}, first:\n{}",
+                mismatches[..mismatches.len().min(10)].join("\n")
+            );
         }
-        assert_eq!(checked, 11 * 2000);
-        let mut counts = std::collections::BTreeMap::new();
-        for mismatch in &mismatches {
-            *counts
-                .entry(&mismatch[..mismatch.find('(').unwrap_or(0)])
-                .or_insert(0) += 1;
-        }
-        assert!(
-            mismatches.is_empty(),
-            "mismatches per function {counts:?}, first:\n{}",
-            mismatches[..mismatches.len().min(10)].join("\n")
-        );
     }
 }
