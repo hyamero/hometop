@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-const { spawnSync } = require("node:child_process")
+const { spawn } = require("node:child_process")
+const { constants } = require("node:os")
 
 function binaryPath() {
   if (process.platform !== "darwin") return undefined
@@ -17,10 +18,22 @@ if (!binary) {
   process.exit(1)
 }
 
-const { status, signal, error } = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" })
-if (error) {
+const child = spawn(binary, process.argv.slice(2), { stdio: "inherit" })
+
+// Sent to the launcher's pid alone, these would leave hometop drawing over the shell. SIGTSTP keeps
+// its default: ctrl+z in hometop stops the whole process group, the launcher included.
+const forwarded = ["SIGTERM", "SIGHUP", "SIGINT"]
+for (const signal of forwarded) process.on(signal, () => child.kill(signal))
+
+child.on("error", (error) => {
   console.error(error.message)
   process.exit(1)
-}
-if (signal) process.kill(process.pid, signal)
-process.exit(status ?? 1)
+})
+
+child.on("exit", (code, signal) => {
+  if (!signal) process.exit(code ?? 1)
+  // Dies of the same signal; a signal Node ignores, such as SIGPIPE, ends with the shell's status for it.
+  process.exitCode = 128 + constants.signals[signal]
+  for (const name of forwarded) process.removeAllListeners(name)
+  process.kill(process.pid, signal)
+})
