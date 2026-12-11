@@ -1,0 +1,133 @@
+//! What the golden-screen tests share: the fixture state, scenarios and the 0.1.0 generator's patch and key handling.
+
+use hometop::core::types::ToolId;
+use hometop::keys::Key;
+use hometop::state::{MenuPage, MenuState, State, visible_tools};
+use hometop::wallpaper::fish::FishSetting;
+use hometop::wallpaper::mood::MoodSetting;
+use serde::Deserialize;
+use std::collections::HashMap;
+
+const SCENARIOS: &str = include_str!("../golden/scenarios.json");
+const KEY_NAMES: [&str; 9] = [
+    "tab",
+    "shift+tab",
+    "escape",
+    "enter",
+    "up",
+    "down",
+    "left",
+    "right",
+    "space",
+];
+
+pub fn load_fixture_state() -> State {
+    hometop::state::fixture_state()
+}
+
+/// The key tui produces for `name` on a legacy terminal; panics on a name the generator would refuse.
+pub fn key(name: &str) -> Key {
+    assert!(
+        KEY_NAMES.contains(&name) || name.chars().count() == 1,
+        "unknown key {name}"
+    );
+    Key::press(name)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MenuPatch {
+    pub page: MenuPage,
+    pub index: usize,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Patch {
+    pub tab: Option<usize>,
+    pub hidden: Option<HashMap<String, Vec<String>>>,
+    pub scene: Option<String>,
+    pub fish: Option<FishSetting>,
+    pub mood: Option<MoodSetting>,
+    pub menu: Option<MenuPatch>,
+    pub now_offset_ms: Option<f64>,
+    pub tweak: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    pub name: String,
+    pub columns: u16,
+    pub rows: u16,
+    pub patch: Option<Patch>,
+    #[serde(default)]
+    pub keys: Vec<String>,
+    pub hover: Option<(u16, u16)>,
+    pub click: Option<(u16, u16)>,
+    pub frames: Option<u32>,
+}
+
+pub fn scenarios() -> Vec<Scenario> {
+    serde_json::from_str(SCENARIOS).expect("scenarios.json")
+}
+
+fn limit_red_95(state: &mut State) {
+    let tool = visible_tools(state)
+        .first()
+        .copied()
+        .expect("limit-red-95: no visible tool with a limit window");
+    let window = state
+        .limits
+        .get_mut(&tool)
+        .and_then(|limits| limits.value.as_mut())
+        .and_then(|limits| limits.windows.first_mut())
+        .expect("limit-red-95: no visible tool with a limit window");
+    window.used_percent = 95.0;
+}
+
+fn hidden_list<'a>(state: &'a mut State, tab: &str) -> &'a mut Vec<String> {
+    let config = &mut state.config.hidden;
+    match tab {
+        "overview" => &mut config.overview,
+        "system" => &mut config.system,
+        "ai" => &mut config.ai,
+        other => panic!("unknown tab {other}"),
+    }
+}
+
+pub fn apply_patch(state: &mut State, patch: &Patch) {
+    if let Some(tab) = patch.tab {
+        state.tab = tab;
+    }
+    for (tab, ids) in patch.hidden.iter().flatten() {
+        *hidden_list(state, tab) = ids.clone();
+    }
+    if let Some(scene) = &patch.scene {
+        state.config.wallpaper.scene = scene.clone();
+    }
+    if let Some(fish) = patch.fish {
+        state.config.wallpaper.fish = fish;
+    }
+    if let Some(mood) = patch.mood {
+        state.config.wallpaper.mood = mood;
+    }
+    if let Some(menu) = &patch.menu {
+        state.menu = Some(MenuState {
+            page: menu.page,
+            index: menu.index,
+        });
+    }
+    if let Some(offset) = patch.now_offset_ms {
+        state.now += offset;
+    }
+    match patch.tweak.as_deref() {
+        None => {}
+        Some("limit-red-95") => limit_red_95(state),
+        Some(other) => panic!("unknown tweak {other}"),
+    }
+}
+
+pub fn first_visible_tool(state: &State) -> Option<ToolId> {
+    visible_tools(state).first().copied()
+}

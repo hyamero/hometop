@@ -3,6 +3,8 @@
 use crate::core::paths::Env;
 use crate::core::types::ToolId;
 use crate::tabs::{TabId, box_ids};
+use crate::wallpaper::fish::FishSetting;
+use crate::wallpaper::mood::MoodSetting;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::io;
@@ -36,92 +38,6 @@ impl Interval {
 impl Serialize for Interval {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_u64(self.ms())
-    }
-}
-
-/// `auto` stocks each place with the fish drawn for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum FishSetting {
-    Auto,
-    Koi,
-    Goldfish,
-    Medaka,
-    Turtles,
-    Frogs,
-    Catfish,
-    Ducks,
-    Axolotls,
-    Mixed,
-}
-
-impl FishSetting {
-    pub const ALL: [FishSetting; 10] = [
-        FishSetting::Auto,
-        FishSetting::Koi,
-        FishSetting::Goldfish,
-        FishSetting::Medaka,
-        FishSetting::Turtles,
-        FishSetting::Frogs,
-        FishSetting::Catfish,
-        FishSetting::Ducks,
-        FishSetting::Axolotls,
-        FishSetting::Mixed,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            FishSetting::Auto => "auto",
-            FishSetting::Koi => "koi",
-            FishSetting::Goldfish => "goldfish",
-            FishSetting::Medaka => "medaka",
-            FishSetting::Turtles => "turtles",
-            FishSetting::Frogs => "frogs",
-            FishSetting::Catfish => "catfish",
-            FishSetting::Ducks => "ducks",
-            FishSetting::Axolotls => "axolotls",
-            FishSetting::Mixed => "mixed",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<FishSetting> {
-        FishSetting::ALL
-            .into_iter()
-            .find(|setting| setting.as_str() == name)
-    }
-}
-
-/// `auto` follows the clock and the weather.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MoodSetting {
-    Auto,
-    Day,
-    Night,
-    Rain,
-}
-
-impl MoodSetting {
-    pub const ALL: [MoodSetting; 4] = [
-        MoodSetting::Auto,
-        MoodSetting::Day,
-        MoodSetting::Night,
-        MoodSetting::Rain,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MoodSetting::Auto => "auto",
-            MoodSetting::Day => "day",
-            MoodSetting::Night => "night",
-            MoodSetting::Rain => "rain",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<MoodSetting> {
-        MoodSetting::ALL
-            .into_iter()
-            .find(|setting| setting.as_str() == name)
     }
 }
 

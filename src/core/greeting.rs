@@ -2,8 +2,9 @@ use crate::core::num::js_trim;
 use crate::core::time::{local, local_day};
 
 /// Who the dashboard greets: a name set by hand, else the macOS account.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct Owner {
+    #[serde(rename = "override")]
     pub override_name: Option<String>,
     pub account: String,
 }

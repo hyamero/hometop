@@ -1,7 +1,11 @@
 pub mod config;
 pub mod core;
+pub mod keys;
+pub mod menu;
 pub mod prices;
+pub mod state;
 pub mod tabs;
 pub mod ui;
+pub mod wallpaper;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

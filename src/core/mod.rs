@@ -42,6 +42,17 @@ pub mod types {
             }
         }
 
+        /// What the options menu calls the tool.
+        pub fn display_name(self) -> &'static str {
+            match self {
+                ToolId::Claude => "Claude",
+                ToolId::Codex => "Codex",
+                ToolId::Opencode => "OpenCode",
+                ToolId::Gemini => "Gemini",
+                ToolId::Copilot => "Copilot",
+            }
+        }
+
         pub fn from_name(name: &str) -> Option<ToolId> {
             ToolId::ALL.into_iter().find(|tool| tool.as_str() == name)
         }
