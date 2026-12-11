@@ -25,6 +25,9 @@ const PORTED: &[&str] = &[
     "system-200x50",
     "proc-sort-mem",
     "proc-select-reverse",
+    "ai-80x24",
+    "ai-120x40",
+    "ai-200x50",
 ];
 
 /// What a scenario leaves on screen, run as the generator runs it.

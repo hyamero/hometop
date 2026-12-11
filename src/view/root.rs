@@ -10,6 +10,7 @@ use crate::tabs::{WALLPAPER_BOX, box_ids};
 use crate::ui::draw::paint;
 use crate::ui::layout::center;
 use crate::ui::text::text;
+use crate::view::ai::Ai;
 use crate::view::boxes::{BoxSize, BoxViews, Filler, Layout, Rows, Surface, layout_boxes};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::header::draw_header;
@@ -141,6 +142,8 @@ fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 
     match state.tab {
         0 => Some(Box::new(Overview::new(state, look))),
         1 => Some(Box::new(System::new(state, look))),
+        2 => Some(Box::new(Ai::new(state, look))),
+
         _ => None,
     }
 }
@@ -177,4 +180,115 @@ fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layo
         text(out.buf, x, y, ALL_HIDDEN, &look.hint_text, None);
     }
     layout
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core::types::ToolId;
+    use crate::state::{Indexing, fixture_state};
+    use crate::tabs::TabId;
+    use crate::view::testing::App;
+
+    fn open_tab(tab: usize, columns: u16, rows: u16) -> App {
+        let mut state = fixture_state();
+        state.tab = tab;
+        App::open(state, columns, rows)
+    }
+
+    fn first_process_row(lines: &[String]) -> &str {
+        let header = lines
+            .iter()
+            .position(|line| line.contains("PID") && line.contains("PROGRAM"))
+            .expect("the process header");
+        lines.get(header + 1).map_or("", String::as_str)
+    }
+
+    #[test]
+    fn left_and_right_change_the_process_sort() {
+        let mut app = open_tab(1, 80, 24);
+        assert!(first_process_row(&app.screen()).contains("WindowServer"));
+        app.press("right");
+        assert!(first_process_row(&app.screen()).contains("Google Chrome Helper"));
+        assert!(app.text().contains("← mem →"));
+        app.press("left");
+        assert!(first_process_row(&app.screen()).contains("WindowServer"));
+    }
+
+    #[test]
+    fn the_ai_tab_lists_every_limit_window_and_per_model_usage() {
+        let screen = open_tab(2, 80, 24).text();
+        for needle in [
+            "week Fable",
+            "2 banked resets",
+            "claude-opus-5-5",
+            "gpt-6.2-sol",
+        ] {
+            assert!(screen.contains(needle), "{needle}\n{screen}");
+        }
+    }
+
+    fn digits(text: &str) -> bool {
+        !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+    }
+
+    /// `^(—|\d+(\.\d)?[KMB]?|\$\d+(\.\d+)?[K]?)$`
+    fn is_table_cell(cell: &str) -> bool {
+        let tokens = cell.strip_suffix(['K', 'M', 'B']).unwrap_or(cell);
+        let tokens_ok = match tokens.split_once('.') {
+            Some((whole, fraction)) => digits(whole) && fraction.len() == 1 && digits(fraction),
+            None => digits(tokens),
+        };
+        let money_ok = cell.strip_prefix('$').is_some_and(|money| {
+            let money = money.strip_suffix('K').unwrap_or(money);
+            match money.split_once('.') {
+                Some((whole, fraction)) => digits(whole) && digits(fraction),
+                None => digits(money),
+            }
+        });
+        cell == "—" || tokens_ok || money_ok
+    }
+
+    #[test]
+    fn token_table_cells_stay_separate_at_the_minimum_width() {
+        let lines = open_tab(2, 60, 24).screen();
+        let row = lines
+            .iter()
+            .find(|line| line.contains("Claude   "))
+            .map_or("", String::as_str);
+        let flat = row.replace('│', "");
+        let cells: Vec<&str> = flat.split_whitespace().skip(2).collect();
+        assert!(cells.len() >= 3, "{row}");
+        for cell in cells {
+            assert!(is_table_cell(cell), "{cell:?} in {row}");
+        }
+    }
+
+    #[test]
+    fn boxes_that_dont_fit_step_aside_and_the_hint_bar_marks_them() {
+        let mut state = fixture_state();
+        state.detected = ToolId::ALL.to_vec();
+        state.indexing = Some(Indexing { done: 1, total: 2 });
+        let lines = App::open(state, 80, 20).screen();
+        assert!(lines.last().is_some_and(|line| line.contains("⁴github⋯")));
+        assert!(!lines.join("\n").contains("this year"));
+    }
+
+    #[test]
+    fn hiding_mem_and_net_gives_their_rows_to_disks_and_proc() {
+        let mut state = fixture_state();
+        state.tab = 1;
+        state
+            .config
+            .hidden
+            .get_mut(TabId::System)
+            .extend(["mem".to_string(), "net".to_string()]);
+        let screen = App::open(state, 80, 24).text();
+        assert!(!screen.contains("²mem├"));
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/golden/snapshots/hiding-mem-net-80x24.txt"
+        );
+        let expected = std::fs::read_to_string(path).expect("the 0.1.0 snapshot");
+        assert_eq!(screen, expected);
+    }
 }
