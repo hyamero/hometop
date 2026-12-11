@@ -53,6 +53,16 @@ pub mod types {
             }
         }
 
+        /// Whether the tool has a limits probe (`provider.limits`).
+        pub fn has_limits(self) -> bool {
+            matches!(self, ToolId::Claude | ToolId::Codex | ToolId::Copilot)
+        }
+
+        /// Whether the tool has a usage source (`provider.usage`).
+        pub fn has_usage(self) -> bool {
+            !matches!(self, ToolId::Copilot)
+        }
+
         pub fn from_name(name: &str) -> Option<ToolId> {
             ToolId::ALL.into_iter().find(|tool| tool.as_str() == name)
         }

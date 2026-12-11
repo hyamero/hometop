@@ -79,3 +79,7 @@ This file has 2000 rows for each of `sin cos tan exp log log10 sqrt atan2 pow hy
 ## `fixture-state.json`
 
 This is `fixtureState()` passed through `JSON.stringify`, with each `Map` turned into an object keyed by the pid as a string. It holds fractional doubles, so parse it with serde_json's `float_roundtrip` feature.
+
+## Charts and widgets: `charts.json`, `widgets.json`
+
+Written by `cd legacy && TZ=UTC node scripts/widget-goldens.ts ../tests/golden`. Each scene holds `text` (rows as `app.screen()` gives them) and `cells`, `[x, y, char, fg, bg, bold]` for every non-blank cell; `src/view/expected.rs` compares them.

@@ -208,7 +208,7 @@ pub fn local_day(ms: f64) -> String {
 }
 
 /// `dayKey.split("-").map(Number)`.
-fn day_parts(day_key: &str) -> (f64, Option<f64>, Option<f64>) {
+pub(crate) fn day_parts(day_key: &str) -> (f64, Option<f64>, Option<f64>) {
     let mut parts = day_key.split('-').map(js_to_number);
     (parts.next().unwrap_or(f64::NAN), parts.next(), parts.next())
 }
