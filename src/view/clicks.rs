@@ -10,6 +10,10 @@ pub enum Action {
     ToggleBox(&'static str),
     CycleSort,
     ReverseProcs,
+    /// The menu's backdrop: takes the click so nothing beneath it runs.
+    Swallow,
+    MenuItem(usize),
+    OptionPress(usize),
 }
 
 #[derive(Debug, Default)]

@@ -5,6 +5,7 @@ use ratatui::layout::Rect;
 
 use crate::core::greeting::display_name;
 use crate::core::num::utf16_len;
+use crate::menu::{MAIN_ITEMS, apply, choose_main, option_rows};
 use crate::state::{MenuPage, State, cycle_sort, hidden_boxes, open_menu, tab_spec, toggle_box};
 use crate::tabs::{WALLPAPER_BOX, box_ids};
 use crate::ui::draw::paint;
@@ -16,6 +17,7 @@ use crate::view::clicks::{Action, Clicks};
 use crate::view::header::draw_header;
 use crate::view::hints::draw_hint_bar;
 use crate::view::hover::Hover;
+use crate::view::menu::draw_menu;
 use crate::view::overview::Overview;
 use crate::view::palette::{Inks, inks};
 use crate::view::pixels::Pixels;
@@ -111,7 +113,9 @@ impl Ui {
         );
         let hints = Rect::new(screen.x, screen.bottom() - 1, screen.width, 1);
         draw_hint_bar(buf, hints, state, &layout.dropped, look, &mut self.clicks);
-        if state.menu.is_none() {
+        if state.menu.is_some() {
+            draw_menu(buf, &mut self.pixels, &mut self.clicks, state, look);
+        } else {
             self.hover.draw_tip(buf, look);
         }
         Drawn::default()
@@ -132,6 +136,20 @@ impl Ui {
                 cycle_sort(state, 1);
             }
             Action::ReverseProcs => state.proc_reverse = !state.proc_reverse,
+            Action::Swallow => {}
+            Action::MenuItem(index) => {
+                if let Some(item) = MAIN_ITEMS.get(index) {
+                    choose_main(state, item.target);
+                }
+            }
+            Action::OptionPress(index) => {
+                if let Some(menu) = &mut state.menu {
+                    menu.index = index;
+                }
+                if let Some(row) = option_rows(state).get(index) {
+                    apply(state, row.press, 1);
+                }
+            }
         }
         true
     }

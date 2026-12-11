@@ -230,7 +230,7 @@ fn move_index(state: &mut State, count: usize, step: i64) {
     }
 }
 
-fn choose_main(state: &mut State, target: MainTarget) {
+pub fn choose_main(state: &mut State, target: MainTarget) {
     match target {
         MainTarget::Quit => state.quitting = true,
         MainTarget::Page(page) => state.menu = Some(MenuState { page, index: 0 }),

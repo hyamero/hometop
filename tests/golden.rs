@@ -28,6 +28,10 @@ const PORTED: &[&str] = &[
     "ai-80x24",
     "ai-120x40",
     "ai-200x50",
+    "menu-main",
+    "menu-options",
+    "menu-help",
+    "options-scroll-down",
 ];
 
 /// What a scenario leaves on screen, run as the generator runs it.

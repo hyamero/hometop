@@ -14,6 +14,7 @@ pub mod header;
 pub mod hints;
 pub mod hover;
 pub mod machine;
+pub mod menu;
 pub mod overview;
 pub mod palette;
 pub mod pixels;
