@@ -35,6 +35,11 @@ pub trait Scene {
     fn busy(&self) -> bool {
         false
     }
+    /// Which load of its script a custom scene is. A scan that finds the file unchanged hands back
+    /// the same scene, so the same number; built-ins are never reloaded.
+    fn loading(&self) -> u64 {
+        0
+    }
     /// Why a custom scene stopped drawing, once it has.
     fn failure(&self) -> Option<&str> {
         None
@@ -132,6 +137,14 @@ impl Scenes {
             pond.stock(fish);
         }
         Some(scene)
+    }
+
+    /// The custom scene `id`, with no fallback.
+    pub fn custom(&self, id: &str) -> Option<&dyn Scene> {
+        self.customs
+            .iter()
+            .find(|scene| scene.id() == id)
+            .map(|scene| scene.as_ref())
     }
 
     pub fn set_custom(&mut self, scenes: Vec<Box<dyn Scene>>) {

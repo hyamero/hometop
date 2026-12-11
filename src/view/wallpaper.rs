@@ -13,7 +13,6 @@ use crate::view::frame::{BoxTitle, Button, box_inner, draw_box_frame};
 use crate::view::palette::Inks;
 use crate::wallpaper::canvas::{Canvas, grade, rain, snow};
 use crate::wallpaper::catalog::{SceneInfo, find_scene};
-use crate::wallpaper::custom::CUSTOM_PREFIX;
 use crate::wallpaper::mood::{Mood, Weather, ease_mood, mood_name, target_mood};
 use crate::wallpaper::ripples::Ripples;
 use crate::wallpaper::scenes::{Scene, Scenes, fish_shown_in};
@@ -125,13 +124,19 @@ fn show(buf: &mut Buffer, inner: Rect, pixels: &[u32], width: usize) {
 
 impl WallpaperView {
     /// Through `Ui::set_custom_scenes`, which also drops the kept frame. Returns every scene the
-    /// wallpaper can now show. Ripples on a script scene go with it, as 0.1.0 replaced every script
-    /// scene on each scan.
+    /// wallpaper can now show. Ripples on a script scene go when the scene is loaded afresh, and
+    /// stay when the scan handed back the scene they ran on.
     pub(crate) fn set_custom_scenes(&mut self, scenes: Vec<Box<dyn Scene>>) -> Vec<SceneInfo> {
-        if self.ripples_for.starts_with(CUSTOM_PREFIX) {
+        let rippling = |scenes: &Scenes| {
+            scenes
+                .custom(&self.ripples_for)
+                .map(|scene| scene.loading())
+        };
+        let before = rippling(&self.scenes);
+        self.scenes.set_custom(scenes);
+        if rippling(&self.scenes) != before {
             self.ripples = None;
         }
-        self.scenes.set_custom(scenes);
         self.scenes.listed()
     }
 
@@ -307,6 +312,8 @@ mod tests {
     use super::*;
     use crate::state::fixture_state;
     use crate::view::testing::{App, column_of};
+    use crate::wallpaper::custom::Library;
+    use crate::wallpaper::custom::tests::touch;
     use crate::wallpaper::fish::FishSetting;
     use crate::wallpaper::mood::MoodSetting;
     use std::cell::Cell;
@@ -333,7 +340,6 @@ mod tests {
         color: u32,
         draws: Rc<Cell<u32>>,
         failure: Option<&'static str>,
-        water: bool,
     }
 
     impl Scene for Script {
@@ -344,7 +350,7 @@ mod tests {
             self.name
         }
         fn water(&self) -> bool {
-            self.water
+            false
         }
         fn snows(&self) -> bool {
             false
@@ -365,7 +371,6 @@ mod tests {
             color,
             draws: Rc::default(),
             failure: None,
-            water: false,
         }
     }
 
@@ -508,17 +513,23 @@ mod tests {
         );
     }
 
-    fn open_luau(scene: &str) -> App {
+    fn fixtures() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wallpapers")
+    }
+
+    /// An overview showing `scene` from the scripts in `dir`, scanned by `library`.
+    fn open_luau_in(dir: &std::path::Path, library: &mut Library, scene: &str) -> App {
         let mut state = fixture_state();
         state.config.wallpaper.scene = scene.to_string();
         state.config.wallpaper.mood = MoodSetting::Day;
         let mut app = App::open(state, 200, 60);
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wallpapers");
-        let scenes = crate::wallpaper::custom::load_scenes(&dir, &Default::default());
-        app.ui.set_custom_scenes(&mut app.state, scenes);
+        app.ui.set_custom_scenes(&mut app.state, library.scan(dir));
         app.draw();
         app
+    }
+
+    fn open_luau(scene: &str) -> App {
+        open_luau_in(&fixtures(), &mut Library::default(), scene)
     }
 
     #[test]
@@ -538,17 +549,26 @@ mod tests {
     }
 
     #[test]
-    fn a_new_scan_drops_the_ripples_on_a_script_pond() {
-        let mut pond = script("custom:pond", "pond", 0x204060);
-        pond.water = true;
-        let mut app = open_script(pond);
-        let top = row_of(&app, &["pond├"]).unwrap() as u16;
+    fn a_new_scan_keeps_the_ripples_on_an_unchanged_script_pond_and_drops_them_on_an_edited_one() {
+        let dir = crate::core::test_dir("wallpaper-view");
+        let pond = dir.join("pond.luau");
+        std::fs::copy(fixtures().join("pond.luau"), &pond).expect("copy fixture");
+        let mut library = Library::default();
+        let mut app = open_luau_in(&dir, &mut library, "custom:pond");
+        let top = row_of(&app, &["still water├"]).unwrap() as u16;
         app.click(100, top + 4);
         assert!(app.ui.wallpaper_busy(&app.state));
-        let mut again = script("custom:pond", "pond", 0x204060);
-        again.water = true;
-        set_custom(&mut app.state, &mut app.ui, vec![again]);
-        assert!(!app.ui.wallpaper_busy(&app.state));
+        app.ui.set_custom_scenes(&mut app.state, library.scan(&dir));
+        assert!(
+            app.ui.wallpaper_busy(&app.state),
+            "the same scene keeps its ripples"
+        );
+        touch(&pond);
+        app.ui.set_custom_scenes(&mut app.state, library.scan(&dir));
+        assert!(
+            !app.ui.wallpaper_busy(&app.state),
+            "a reloaded scene starts calm"
+        );
     }
 
     #[test]

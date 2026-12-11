@@ -2,10 +2,14 @@
 //! `{ name?, surface? = "water", draw = function(canvas, seconds, mood) }` and runs in its own
 //! sandboxed VM, stopped when it is too slow or fails, until its file changes.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::{File, Metadata};
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
@@ -36,27 +40,53 @@ const NUDGE: Duration = Duration::from_millis(5);
 /// A script file as it was when loaded: its scene id and modification time.
 type Version = (String, SystemTime);
 
-/// What went wrong with each script version, kept across scans so reopening Options neither
-/// revives a broken script nor waits again on one that would not load. The app keeps one for its
-/// whole life.
-#[derive(Clone, Default)]
-pub struct Failures {
-    stopped: Rc<RefCell<HashMap<Version, String>>>,
-    unloadable: Rc<RefCell<HashSet<Version>>>,
+/// A script longer than this is left out rather than read.
+const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
+
+/// The scripts found so far, kept across scans. A file that has not changed hands back the scene
+/// already loaded, its VM, state and any failure included, as 0.1.0's module cache kept a
+/// module; a file that would not load is not run again until it changes. The app keeps one for
+/// its whole life.
+#[derive(Default)]
+pub struct Library {
+    loaded: HashMap<Version, Rc<CustomScene>>,
+    unloadable: HashSet<Version>,
 }
 
-/// Every `*.luau` script in `dir` that returns a table with a `draw` function, sorted by file name.
-/// Each runs its top level here, so this blocks for up to two seconds per script that hangs.
-pub fn load_scenes(dir: &Path, failures: &Failures) -> Vec<Box<dyn Scene>> {
-    load_scenes_within(dir, failures, LOAD_LIMIT)
-}
+impl Library {
+    /// Every `*.luau` script in `dir` that returns a table with a `draw` function, sorted by file
+    /// name. Runs the top level of each new or edited script here, for up to two seconds each.
+    pub fn scan(&mut self, dir: &Path) -> Vec<Box<dyn Scene>> {
+        self.scan_within(dir, LOAD_LIMIT)
+    }
 
-fn load_scenes_within(dir: &Path, failures: &Failures, limit: Duration) -> Vec<Box<dyn Scene>> {
-    list_scripts(dir)
-        .into_iter()
-        .filter_map(|path| load_script(&path, failures, limit))
-        .map(|scene| Box::new(scene) as Box<dyn Scene>)
-        .collect()
+    fn scan_within(&mut self, dir: &Path, limit: Duration) -> Vec<Box<dyn Scene>> {
+        let mut loaded = HashMap::new();
+        let mut unloadable = HashSet::new();
+        let mut scenes: Vec<Box<dyn Scene>> = Vec::new();
+        for path in list_scripts(dir) {
+            let Some((file, version)) = open_script(&path) else {
+                continue;
+            };
+            let scene = match self.loaded.remove(&version) {
+                Some(scene) => Some(scene),
+                None if self.unloadable.contains(&version) => None,
+                None => load_script(&path, file, &version, limit).map(Rc::new),
+            };
+            match scene {
+                Some(scene) => {
+                    scenes.push(Box::new(Rc::clone(&scene)));
+                    loaded.insert(version, scene);
+                }
+                None => {
+                    unloadable.insert(version);
+                }
+            }
+        }
+        self.loaded = loaded;
+        self.unloadable = unloadable;
+        scenes
+    }
 }
 
 /// Sorted as JavaScript's `sort()` compares names: by UTF-16 code units.
@@ -80,33 +110,49 @@ fn list_scripts(dir: &Path) -> Vec<PathBuf> {
     scripts.into_iter().map(|(_, path)| path).collect()
 }
 
-fn load_script(path: &Path, failures: &Failures, limit: Duration) -> Option<CustomScene> {
-    let modified = std::fs::metadata(path)
-        .and_then(|meta| meta.modified())
+/// The script at `path`, if it is a regular file, or a link to one. Opened without blocking, so a
+/// FIFO named like a script cannot hold up the scan.
+fn open_script(path: &Path) -> Option<(File, Version)> {
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
         .ok()?;
-    let stem = path.file_stem()?.to_string_lossy().into_owned();
-    let version = (format!("{CUSTOM_PREFIX}{stem}"), modified);
-    if failures.unloadable.borrow().contains(&version) {
-        return None;
-    }
-    let loaded = std::fs::read(path)
-        .ok()
-        .and_then(|source| Script::load(&path.file_name()?.to_string_lossy(), &source, limit));
-    let Some((script, exports)) = loaded else {
-        failures.unloadable.borrow_mut().insert(version);
-        return None;
-    };
-    let failure = failures.stopped.borrow().get(&version).cloned();
+    let meta = file.metadata().ok().filter(Metadata::is_file)?;
+    let stem = path.file_stem()?.to_string_lossy();
+    Some((
+        file,
+        (format!("{CUSTOM_PREFIX}{stem}"), meta.modified().ok()?),
+    ))
+}
+
+fn read_script(file: File) -> Option<Vec<u8>> {
+    let mut source = Vec::new();
+    file.take(MAX_SCRIPT_BYTES + 1)
+        .read_to_end(&mut source)
+        .ok()?;
+    (source.len() as u64 <= MAX_SCRIPT_BYTES).then_some(source)
+}
+
+fn load_script(path: &Path, file: File, version: &Version, limit: Duration) -> Option<CustomScene> {
+    let source = read_script(file)?;
+    let (script, exports) = Script::load(&path.file_name()?.to_string_lossy(), &source, limit)?;
+    let stem = version.0.strip_prefix(CUSTOM_PREFIX).unwrap_or(&version.0);
     Some(CustomScene {
-        name: exports.name.unwrap_or(stem),
+        id: version.0.clone(),
+        name: exports.name.unwrap_or_else(|| stem.to_string()),
         water: exports.water,
-        script,
-        guard: Guard::default(),
-        failure,
-        failures: failures.clone(),
-        version,
+        loading: LOADINGS.fetch_add(1, Ordering::Relaxed),
+        running: RefCell::new(Running {
+            script,
+            guard: Guard::default(),
+        }),
+        failure: OnceCell::new(),
     })
 }
+
+/// Counts every load of a script, so each loaded scene is told apart from the one before it.
+static LOADINGS: AtomicU64 = AtomicU64::new(1);
 
 /// A script's own VM and what it handed back. The runner goes first so its watchdog is joined
 /// before the VM it interrupts is closed.
@@ -217,10 +263,13 @@ fn watch(alarm: &(Mutex<Alarm>, Condvar), interrupt: &InterruptHandle) {
 
 /// A VM with only maths, strings, tables and bit32: no files, processes, loaders or terminal.
 /// Past its deadline the script is first yielded, which `pcall` cannot catch; where it cannot
-/// yield, inside a library function calling back into it, it is sent errors until one gets out.
+/// yield, inside a library function calling back into it, it is sent errors until one gets out,
+/// and its own `pcall` and `xpcall` pass them on.
 fn sandbox() -> mlua::Result<(Lua, Runner)> {
     let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::BIT;
     let lua = Lua::new_with(libs, LuaOptions::default())?;
+    let stopped = Rc::new(Cell::new(false));
+    pass_stops_through_catches(&lua, &stopped)?;
     let globals = lua.globals();
     // mlua adds a file-system `require` and `loadstring` to every Luau VM.
     globals.raw_set("require", Value::Nil)?;
@@ -229,7 +278,6 @@ fn sandbox() -> mlua::Result<(Lua, Runner)> {
     globals.raw_set("print", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
     lua.set_memory_limit(MEMORY_LIMIT)?;
     lua.sandbox(true)?;
-    let stopped = Rc::new(Cell::new(false));
     let flag = Rc::clone(&stopped);
     let interrupt = lua.set_interrupt_oneshot(move |_| {
         if flag.replace(true) {
@@ -246,6 +294,34 @@ fn sandbox() -> mlua::Result<(Lua, Runner)> {
         thread,
     };
     Ok((lua, runner))
+}
+
+/// Wraps `pcall` and `xpcall` in Luau functions, which stay yieldable, that raise the stop again
+/// once it has come. The originals live only in the wrappers' upvalues, out of the script's reach.
+const CATCHES: &str = "local pcall, xpcall, check = ...
+return function(...) return check(pcall(...)) end, function(...) return check(xpcall(...)) end";
+
+fn pass_stops_through_catches(lua: &Lua, stopped: &Rc<Cell<bool>>) -> mlua::Result<()> {
+    let stopped = Rc::clone(stopped);
+    let check = lua.create_function(move |_, results: MultiValue| {
+        if stopped.get() {
+            Err(mlua::Error::runtime("stopped"))
+        } else {
+            Ok(results)
+        }
+    })?;
+    let globals = lua.globals();
+    let originals = (
+        globals.raw_get::<Function>("pcall")?,
+        globals.raw_get::<Function>("xpcall")?,
+        check,
+    );
+    let (pcall, xpcall) = lua
+        .load(CATCHES)
+        .set_name("=hometop")
+        .call::<(Function, Function)>(originals)?;
+    globals.raw_set("pcall", pcall)?;
+    globals.raw_set("xpcall", xpcall)
 }
 
 impl Script {
@@ -434,31 +510,24 @@ fn too_slow(ms: f64) -> String {
 }
 
 /// A wallpaper script, guarded: it stops for good, until its file changes, when it fails or
-/// is too slow.
-pub struct CustomScene {
+/// is too slow. Shared between the library and the scene list, so a scan can hand it back.
+struct CustomScene {
+    id: String,
     name: String,
     water: bool,
+    loading: u64,
+    running: RefCell<Running>,
+    failure: OnceCell<String>,
+}
+
+struct Running {
     script: Script,
     guard: Guard,
-    failure: Option<String>,
-    failures: Failures,
-    version: Version,
 }
 
-impl CustomScene {
-    fn fail(&mut self, reason: &str) {
-        let failure = format!("{} stopped: {reason}", self.name);
-        self.failures
-            .stopped
-            .borrow_mut()
-            .insert(self.version.clone(), failure.clone());
-        self.failure = Some(failure);
-    }
-}
-
-impl Scene for CustomScene {
+impl Scene for Rc<CustomScene> {
     fn id(&self) -> &str {
-        &self.version.0
+        &self.id
     }
 
     fn name(&self) -> &str {
@@ -473,34 +542,39 @@ impl Scene for CustomScene {
         false
     }
 
+    fn loading(&self) -> u64 {
+        self.loading
+    }
+
     fn draw(&mut self, canvas: &mut Canvas, seconds: f64, mood: Mood) {
-        if self.failure.is_some() {
+        if self.failure.get().is_some() {
             return;
         }
+        let Running { script, guard } = &mut *self.running.borrow_mut();
         let started = Instant::now();
-        let outcome = self.script.draw(canvas, seconds, mood, started + STALL);
+        let outcome = script.draw(canvas, seconds, mood, started + STALL);
         let took_ms = started.elapsed().as_secs_f64() * 1000.0;
         let reason = match outcome {
-            Outcome::Drawn => self.guard.judge(took_ms),
+            Outcome::Drawn => guard.judge(took_ms),
             Outcome::Stalled => Some(too_slow(took_ms)),
             Outcome::Failed(reason) => Some(reason),
         };
         if let Some(reason) = reason {
-            self.fail(&reason);
+            let _ = self.failure.set(format!("{} stopped: {reason}", self.name));
         }
     }
 
     fn failure(&self) -> Option<&str> {
-        self.failure.as_deref()
+        self.failure.get().map(String::as_str)
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::wallpaper::canvas::Canvas;
     use crate::wallpaper::mood::Mood;
-    use std::fs::{File, write};
+    use std::fs::write;
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -524,7 +598,8 @@ mod tests {
     fn fixture(file: &str) -> Box<dyn Scene> {
         let dir = crate::core::test_dir("wallpaper");
         std::fs::copy(fixtures().join(file), dir.join(file)).expect("copy fixture");
-        load_scenes(&dir, &Failures::default())
+        Library::default()
+            .scan(&dir)
             .pop()
             .expect("the fixture loads")
     }
@@ -535,15 +610,25 @@ mod tests {
         path
     }
 
-    fn only(dir: &Path, failures: &Failures) -> Box<dyn Scene> {
-        let mut scenes = load_scenes(dir, failures);
+    /// Moves the file's modification time on, as an edit does.
+    pub(crate) fn touch(path: &Path) {
+        let edited = SystemTime::now() + Duration::from_secs(5);
+        File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(edited))
+            .expect("touch the script");
+    }
+
+    fn only(dir: &Path, library: &mut Library) -> Box<dyn Scene> {
+        let mut scenes = library.scan(dir);
         assert_eq!(scenes.len(), 1);
         scenes.pop().unwrap()
     }
 
     #[test]
     fn loads_name_and_draws() {
-        let scenes = load_scenes(&fixtures(), &Failures::default());
+        let scenes = Library::default().scan(&fixtures());
         assert_eq!(
             ids(&scenes),
             [
@@ -570,7 +655,7 @@ mod tests {
         std::fs::copy(fixtures().join("broken.luau"), dir.join("broken.luau")).unwrap();
         script(&dir, "number.luau", "return 7\n");
         script(&dir, "throws.luau", "error('no')\n");
-        assert!(load_scenes(&dir, &Failures::default()).is_empty());
+        assert!(Library::default().scan(&dir).is_empty());
     }
 
     #[test]
@@ -580,13 +665,13 @@ mod tests {
             .compile("return { draw = function() end }")
             .expect("compile");
         write(dir.join("compiled.luau"), bytecode).expect("write bytecode");
-        assert!(load_scenes(&dir, &Failures::default()).is_empty());
+        assert!(Library::default().scan(&dir).is_empty());
     }
 
     #[test]
     fn a_missing_wallpapers_folder_gives_no_scenes() {
         let dir = std::env::temp_dir().join("hometop-no-such-folder");
-        assert!(load_scenes(&dir, &Failures::default()).is_empty());
+        assert!(Library::default().scan(&dir).is_empty());
     }
 
     #[test]
@@ -602,7 +687,7 @@ mod tests {
             "b-number.luau",
             "return { name = 7, draw = function() end }\n",
         );
-        let scenes = load_scenes(&dir, &Failures::default());
+        let scenes = Library::default().scan(&dir);
         assert_eq!(
             ids(&scenes),
             [
@@ -636,7 +721,7 @@ mod tests {
                 canvas:set(2, 1, -1)
             end }\n",
         );
-        let mut scene = only(&dir, &Failures::default());
+        let mut scene = only(&dir, &mut Library::default());
         let mut canvas = Canvas::new(3, 2);
         let mood = Mood {
             daylight: 0.5,
@@ -671,7 +756,7 @@ mod tests {
                 error('boom')
             end }\n",
         );
-        let mut scene = only(&dir, &Failures::default());
+        let mut scene = only(&dir, &mut Library::default());
         let mut canvas = Canvas::new(1, 1);
         scene.draw(&mut canvas, 0.0, DAY);
         scene.draw(&mut canvas, 0.0, DAY);
@@ -687,7 +772,7 @@ mod tests {
             "paint.luau",
             "return { draw = function(canvas) canvas:paint(1) end }\n",
         );
-        let mut scene = only(&dir, &Failures::default());
+        let mut scene = only(&dir, &mut Library::default());
         scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
         let failure = scene.failure().unwrap();
         assert!(failure.starts_with("paint stopped: "), "{failure}");
@@ -744,7 +829,7 @@ mod tests {
     fn stops_within_300ms(file: &str, source: &str) {
         let dir = crate::core::test_dir("wallpaper");
         script(&dir, file, source);
-        let mut scene = only(&dir, &Failures::default());
+        let mut scene = only(&dir, &mut Library::default());
         let started = Instant::now();
         scene.draw(&mut Canvas::new(2, 2), 0.0, DAY);
         assert!(started.elapsed() < Duration::from_millis(300));
@@ -772,6 +857,103 @@ mod tests {
         );
     }
 
+    /// A loop that catches every error, run where the script cannot yield.
+    const CATCHER: &str =
+        "function() while true do pcall(function() while true do end end) end end";
+
+    #[test]
+    fn a_catching_loop_in_a_sort_comparator_is_stopped() {
+        stops_within_300ms(
+            "sort.luau",
+            &format!("return {{ draw = function() table.sort({{ 3, 2, 1 }}, {CATCHER}) end }}\n"),
+        );
+    }
+
+    #[test]
+    fn a_catching_loop_in_a_gsub_replacement_is_stopped() {
+        stops_within_300ms(
+            "gsub.luau",
+            &format!("return {{ draw = function() string.gsub('abc', '%w', {CATCHER}) end }}\n"),
+        );
+    }
+
+    #[test]
+    fn a_catching_loop_in_a_metamethod_is_stopped() {
+        stops_within_300ms(
+            "index.luau",
+            &format!(
+                "local t = setmetatable({{}}, {{ __index = {CATCHER} }})
+                return {{ draw = function() return t.x end }}\n"
+            ),
+        );
+        stops_within_300ms(
+            "less.luau",
+            &format!(
+                "local meta = {{ __lt = {CATCHER} }}
+                local a, b = setmetatable({{}}, meta), setmetatable({{}}, meta)
+                return {{ draw = function() return a < b end }}\n"
+            ),
+        );
+    }
+
+    #[test]
+    fn a_catching_loop_in_an_xpcall_handler_is_stopped() {
+        stops_within_300ms(
+            "handler.luau",
+            &format!(
+                "return {{ draw = function() xpcall(function() error('x') end, {CATCHER}) end }}\n"
+            ),
+        );
+    }
+
+    #[test]
+    fn pcall_and_xpcall_still_catch_errors() {
+        let dir = crate::core::test_dir("wallpaper");
+        script(
+            &dir,
+            "catch.luau",
+            "return { draw = function(canvas)
+                local ok, err = pcall(error, 'a')
+                local ok2, err2 = xpcall(function() error('b', 0) end, function(e) return e .. '!' end)
+                local ok3, a, b = pcall(function() return 1, 2 end)
+                if not ok and string.find(err, 'a') and not ok2 and err2 == 'b!' and ok3 and a + b == 3 then
+                    canvas:set(0, 0, 7)
+                end
+            end }\n",
+        );
+        let mut scene = only(&dir, &mut Library::default());
+        let mut canvas = Canvas::new(1, 1);
+        scene.draw(&mut canvas, 0.0, DAY);
+        assert_eq!(scene.failure(), None);
+        assert_eq!(canvas.pixels, [7]);
+    }
+
+    #[test]
+    fn a_fifo_a_device_and_an_oversized_file_are_left_out() {
+        let dir = crate::core::test_dir("wallpaper");
+        let made = std::process::Command::new("mkfifo")
+            .arg(dir.join("fifo.luau"))
+            .status()
+            .expect("run mkfifo");
+        assert!(made.success());
+        std::os::unix::fs::symlink("/dev/zero", dir.join("zero.luau")).expect("symlink");
+        let mut oversized = String::from("return { draw = function() end }\n");
+        oversized.push_str(&format!("--{}\n", "x".repeat(1024 * 1024)));
+        script(&dir, "huge.luau", &oversized);
+        script(
+            &dir,
+            "linked-target.txt",
+            "return { draw = function() end }\n",
+        );
+        std::os::unix::fs::symlink(dir.join("linked-target.txt"), dir.join("linked.luau"))
+            .expect("symlink");
+        assert_eq!(
+            ids(&Library::default().scan(&dir)),
+            [("custom:linked", "linked")],
+            "a link to a regular file still counts"
+        );
+    }
+
     #[test]
     fn a_script_that_hangs_while_loading_is_skipped_and_the_others_still_load() {
         let dir = crate::core::test_dir("wallpaper");
@@ -786,8 +968,13 @@ mod tests {
             "c-catch.luau",
             "while true do pcall(function() while true do end end) end\nreturn {}\n",
         );
+        script(
+            &dir,
+            "d-sort.luau",
+            &format!("table.sort({{ 3, 2, 1 }}, {CATCHER})\nreturn {{}}\n"),
+        );
         let started = Instant::now();
-        let scenes = load_scenes_within(&dir, &Failures::default(), Duration::from_millis(300));
+        let scenes = Library::default().scan_within(&dir, Duration::from_millis(300));
         assert_eq!(ids(&scenes), [("custom:a-good", "a-good")]);
         assert!(started.elapsed() < Duration::from_secs(1));
     }
@@ -797,24 +984,50 @@ mod tests {
         let dir = crate::core::test_dir("wallpaper");
         let source = "return { draw = function() error('boom') end }\n";
         let path = script(&dir, "bad.luau", source);
-        let failures = Failures::default();
-        only(&dir, &failures).draw(&mut Canvas::new(1, 1), 0.0, DAY);
+        let mut library = Library::default();
+        only(&dir, &mut library).draw(&mut Canvas::new(1, 1), 0.0, DAY);
         assert_eq!(
-            only(&dir, &failures).failure(),
+            only(&dir, &mut library).failure(),
             Some("bad stopped: bad.luau:1: boom"),
             "a scene stays off when the folder is scanned again"
         );
-        let edited = SystemTime::now() + Duration::from_secs(5);
-        File::options()
-            .write(true)
-            .open(&path)
-            .and_then(|file| file.set_modified(edited))
-            .expect("touch the script");
+        touch(&path);
         assert_eq!(
-            only(&dir, &failures).failure(),
+            only(&dir, &mut library).failure(),
             None,
             "an edited script gets another try"
         );
+    }
+
+    #[test]
+    fn an_unchanged_script_is_handed_back_and_an_edited_one_reloads() {
+        let dir = crate::core::test_dir("wallpaper");
+        let path = script(
+            &dir,
+            "count.luau",
+            "local frames = 0
+            return { draw = function(canvas) frames += 1; canvas:set(0, 0, frames) end }\n",
+        );
+        script(&dir, "gone.luau", "return { draw = function() end }\n");
+        let mut library = Library::default();
+        let mut canvas = Canvas::new(1, 1);
+        let mut first = library.scan(&dir);
+        first[0].draw(&mut canvas, 0.0, DAY);
+        std::fs::remove_file(dir.join("gone.luau")).unwrap();
+        let mut again = library.scan(&dir);
+        assert_eq!(
+            ids(&again),
+            [("custom:count", "count")],
+            "a removed file goes"
+        );
+        assert_eq!(again[0].loading(), first[0].loading());
+        again[0].draw(&mut canvas, 0.0, DAY);
+        assert_eq!(canvas.pixels, [2], "the same VM, its top level run once");
+        touch(&path);
+        let mut edited = library.scan(&dir);
+        assert_ne!(edited[0].loading(), first[0].loading());
+        edited[0].draw(&mut canvas, 0.0, DAY);
+        assert_eq!(canvas.pixels, [1], "an edited script starts afresh");
     }
 
     #[test]
@@ -833,7 +1046,7 @@ mod tests {
                 .. (table and 'table ' or '') .. (bit32 and 'bit32' or '')
             return { name = table.concat(seen, ',') .. '|' .. libs, draw = function() end }\n",
         );
-        let scene = only(&dir, &Failures::default());
+        let scene = only(&dir, &mut Library::default());
         assert_eq!(scene.name(), "|math string table bit32");
     }
 
@@ -845,7 +1058,7 @@ mod tests {
             "a.luau",
             "return { draw = function(canvas) math.floor = nil end }\n",
         );
-        let mut scene = only(&dir, &Failures::default());
+        let mut scene = only(&dir, &mut Library::default());
         scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
         assert!(
             scene
@@ -865,7 +1078,7 @@ mod tests {
                 while true do table.insert(kept, string.rep('x', 1000000) .. #kept) end
             end }\n",
         );
-        let mut scene = only(&dir, &Failures::default());
+        let mut scene = only(&dir, &mut Library::default());
         scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
         let failure = scene.failure().unwrap();
         assert!(failure.contains("memory"), "{failure}");
