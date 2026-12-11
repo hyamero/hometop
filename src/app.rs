@@ -1,7 +1,8 @@
-//! The running dashboard (`app.ts` and the parts of tui's `runApp` it relies on): one main thread
-//! that owns the state and draws, fed by the input, signal and collector threads over one channel.
-//! It sleeps in `recv_timeout` until an event or the next due tick (the clock's minute, a moving
-//! wallpaper's frame), so an idle dashboard without a wallpaper wakes once a minute.
+//! The running dashboard: one main thread that owns the state and draws, fed by the input, signal
+//! and collector threads over one channel. It sleeps in `recv_timeout` until an event or the next
+//! due tick (the clock's minute, a moving wallpaper's frame), so an idle dashboard without a
+//! wallpaper wakes only for the system sample, every 1, 2 or 5 seconds as the interval setting
+//! says, and for the clock's minute.
 
 mod collectors;
 mod terminal;
