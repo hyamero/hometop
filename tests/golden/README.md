@@ -83,3 +83,7 @@ This is `fixtureState()` passed through `JSON.stringify`, with each `Map` turned
 ## Charts and widgets: `charts.json`, `widgets.json`
 
 Written by `cd legacy && TZ=UTC node scripts/widget-goldens.ts ../tests/golden`. Each scene holds `text` (rows as `app.screen()` gives them) and `cells`, `[x, y, char, fg, bg, bold]` for every non-blank cell; `src/view/expected.rs` compares them.
+
+## Log index: `logs-cache.json`
+
+Written by `cd legacy && TZ=UTC node scripts/logs-golden.ts ../tests/golden`. It is the `index-v1.json` 0.1.0 saves after one scan of the scan tests' fixture home plus `tests/fixtures/logs`: the `home` tree copied over it, a `z-link` symlink to `p1` in `.claude/projects`, and an OpenCode database built from `opencode.sql`. The generator pretty-prints it, writes paths under the home as `$HOME`, and zeroes `mtimeMs` and `ino`, which differ on every run. `src/logs/scan.rs` builds the same home and compares.

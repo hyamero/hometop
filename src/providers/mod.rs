@@ -10,7 +10,7 @@ pub mod opencode;
 use crate::core::paths::Env;
 use crate::core::types::{Limits, ToolId, UsageRecord};
 use crate::state::LogLimits;
-use rusqlite::Connection;
+use opencode::ReadOnlyDb;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -59,7 +59,7 @@ pub enum UsageSource {
     /// A database opened with [`opencode::open_read_only`] and read from `since`.
     Sqlite {
         path: fn(&Env) -> PathBuf,
-        read: fn(&Connection, f64) -> SqliteRead,
+        read: fn(&ReadOnlyDb, f64) -> SqliteRead,
     },
 }
 

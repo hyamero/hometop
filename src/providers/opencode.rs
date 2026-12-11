@@ -5,6 +5,7 @@ use crate::core::paths::{Env, exists};
 use crate::core::types::{TokenCounts, ToolId, UsageRecord};
 use rusqlite::types::{Value as Column, ValueRef};
 use rusqlite::{Connection, OpenFlags, Row};
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -15,8 +16,13 @@ pub const MESSAGES_SINCE: &str =
     "SELECT id, time_updated, data FROM message WHERE time_updated > ? ORDER BY time_updated";
 
 /// A `file:` URI for `path` with `mode=ro`; `?`, `#` and `%` are escaped so SQLite reads them as part of the name.
+/// An absolute path gets an empty authority (`file://`), or a path starting `//` would be read as a host name.
 fn read_only_uri(path: &Path) -> PathBuf {
-    let mut uri = b"file:".to_vec();
+    let mut uri = if path.is_absolute() {
+        b"file://".to_vec()
+    } else {
+        b"file:".to_vec()
+    };
     for &byte in path.as_os_str().as_bytes() {
         match byte {
             b'?' | b'#' | b'%' => uri.extend(format!("%{byte:02X}").bytes()),
@@ -27,16 +33,19 @@ fn read_only_uri(path: &Path) -> PathBuf {
     PathBuf::from(OsString::from_vec(uri))
 }
 
+/// A connection [`open_read_only`] made; nothing else can build one, so a writable connection can't be read from.
+pub struct ReadOnlyDb(Connection);
+
 /// Opens the database read-only (`mode=ro` and `query_only`), so hometop can never change it. Like node:sqlite,
 /// it does not wait on a busy database.
-pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+pub fn open_read_only(path: &Path) -> rusqlite::Result<ReadOnlyDb> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
         | OpenFlags::SQLITE_OPEN_URI
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let db = Connection::open_with_flags(read_only_uri(path), flags)?;
     db.busy_timeout(Duration::ZERO)?;
     db.pragma_update(None, "query_only", true)?;
-    Ok(db)
+    Ok(ReadOnlyDb(db))
 }
 
 /// node:sqlite refuses integers a JS number can't hold exactly, failing the whole query.
@@ -67,12 +76,6 @@ fn js_number(value: &Column) -> f64 {
     }
 }
 
-struct MessageRow {
-    id: Column,
-    time_updated: Column,
-    data: Column,
-}
-
 /// A column as node:sqlite reads it, invalid UTF-8 in TEXT replaced rather than refused.
 fn column(row: &Row, index: usize) -> rusqlite::Result<Column> {
     Ok(match row.get_ref(index)? {
@@ -84,34 +87,15 @@ fn column(row: &Row, index: usize) -> rusqlite::Result<Column> {
     })
 }
 
-fn rows_since(db: &Connection, since: f64) -> Option<Vec<MessageRow>> {
-    let mut statement = db.prepare(MESSAGES_SINCE).ok()?;
-    let rows = statement
-        .query_map([since], |row| {
-            Ok(MessageRow {
-                id: column(row, 0)?,
-                time_updated: column(row, 1)?,
-                data: column(row, 2)?,
-            })
-        })
-        .ok()?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .ok()?;
-    let fits_a_js_number = |value: &Column| match value {
-        Column::Integer(n) => n.unsigned_abs() <= MAX_SAFE_INTEGER,
+fn fits_a_js_number(value: ValueRef) -> bool {
+    match value {
+        ValueRef::Integer(n) => n.unsigned_abs() <= MAX_SAFE_INTEGER,
         _ => true,
-    };
-    rows.iter()
-        .all(|row| {
-            [&row.id, &row.time_updated, &row.data]
-                .into_iter()
-                .all(fits_a_js_number)
-        })
-        .then_some(rows)
+    }
 }
 
-fn to_record(row: &MessageRow) -> Option<UsageRecord> {
-    let data = parse_json_object(&js_string(&row.data))?;
+fn to_record(data: &str, id: &Column) -> Option<UsageRecord> {
+    let data = parse_json_object(data)?;
     let time = as_object(data.get("time"))?;
     let tokens = as_object(data.get("tokens"))?;
     if as_string(data.get("role")) != Some("assistant") || !js_truthy(time.get("completed")) {
@@ -132,24 +116,45 @@ fn to_record(row: &MessageRow) -> Option<UsageRecord> {
             .unwrap_or("unknown")
             .to_string(),
         time: as_number(time.get("created")),
-        dedup_key: Some(format!("opencode:{}", js_string(&row.id))),
+        dedup_key: Some(format!("opencode:{}", js_string(id))),
     })
 }
 
-/// Completed assistant messages updated after `since`; a database it can't query reads as nothing new.
-pub fn read_opencode(db: &Connection, since: f64) -> SqliteRead {
-    let Some(rows) = rows_since(db, since) else {
-        return SqliteRead {
-            records: Vec::new(),
-            next: since,
-        };
+/// node:sqlite's `.all()` then a map and a reduce, worked out row by row so a large table's messages are never all
+/// held at once; any failing row still fails the whole read.
+fn records_since(db: &Connection, since: f64) -> Option<SqliteRead> {
+    let mut statement = db.prepare(MESSAGES_SINCE).ok()?;
+    let mut rows = statement.query([since]).ok()?;
+    let mut read = SqliteRead {
+        records: Vec::new(),
+        next: since,
     };
-    SqliteRead {
-        records: rows.iter().filter_map(to_record).collect(),
-        next: rows
-            .iter()
-            .fold(since, |max, row| js_max(max, js_number(&row.time_updated))),
+    while let Some(row) = rows.next().ok()? {
+        let columns = [
+            row.get_ref(0).ok()?,
+            row.get_ref(1).ok()?,
+            row.get_ref(2).ok()?,
+        ];
+        if !columns.into_iter().all(fits_a_js_number) {
+            return None;
+        }
+        let id = column(row, 0).ok()?;
+        let data = match columns[2] {
+            ValueRef::Text(bytes) => String::from_utf8_lossy(bytes),
+            _ => Cow::Owned(js_string(&column(row, 2).ok()?)),
+        };
+        read.records.extend(to_record(&data, &id));
+        read.next = js_max(read.next, js_number(&column(row, 1).ok()?));
     }
+    Some(read)
+}
+
+/// Completed assistant messages updated after `since`; a database it can't query reads as nothing new.
+pub fn read_opencode(db: &ReadOnlyDb, since: f64) -> SqliteRead {
+    records_since(&db.0, since).unwrap_or(SqliteRead {
+        records: Vec::new(),
+        next: since,
+    })
 }
 
 fn database_path(env: &Env) -> PathBuf {
@@ -229,7 +234,7 @@ mod tests {
         path
     }
 
-    fn open(tag: &str) -> Connection {
+    fn open(tag: &str) -> ReadOnlyDb {
         open_read_only(&make_db(tag)).expect("open")
     }
 
@@ -269,9 +274,10 @@ mod tests {
 
     #[test]
     fn read_opencode_without_a_message_table_returns_nothing() {
-        let db = Connection::open_in_memory().expect("memory db");
+        let path = crate::core::test_dir("oc-empty").join("opencode.db");
+        Connection::open(&path).expect("create db");
         assert_eq!(
-            read_opencode(&db, 42.0),
+            read_opencode(&open_read_only(&path).expect("open"), 42.0),
             SqliteRead {
                 records: vec![],
                 next: 42.0,
@@ -287,7 +293,7 @@ mod tests {
         let mut db = open("oc-tables");
         let tables = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&tables);
-        db.authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
+        db.0.authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
             if let AuthAction::Read { table_name, .. } = context.action {
                 seen.lock().expect("tables").push(table_name.to_string());
             }
@@ -409,8 +415,8 @@ mod tests {
     #[test]
     fn open_read_only_refuses_writes_and_never_creates_the_file() {
         let db = open("oc-readonly");
-        assert!(db.execute("DELETE FROM credential", []).is_err());
-        assert!(db.execute_batch("CREATE TABLE extra (x)").is_err());
+        assert!(db.0.execute("DELETE FROM credential", []).is_err());
+        assert!(db.0.execute_batch("CREATE TABLE extra (x)").is_err());
         let missing = crate::core::test_dir("oc-missing").join("opencode.db");
         assert!(open_read_only(&missing).is_err());
         assert!(!missing.exists());
@@ -429,6 +435,18 @@ mod tests {
             )
             .records
             .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn open_read_only_takes_a_path_starting_with_two_slashes() {
+        let path = make_db("oc-slashes");
+        let doubled = PathBuf::from(format!("/{}", path.display()));
+        assert_eq!(
+            read_opencode(&open_read_only(&doubled).expect("open"), 0.0)
+                .records
+                .len(),
             1
         );
     }

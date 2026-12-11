@@ -123,7 +123,26 @@ pub struct UsageSnapshot {
     pub last_activity: HashMap<ToolId, f64>,
     pub codex_limits: Option<LogLimits>,
     #[serde(skip)]
-    pub summaries: SummaryCache,
+    summaries: SummaryCache,
+}
+
+impl UsageSnapshot {
+    pub fn new(
+        entries: Vec<RollupEntry>,
+        last_activity: HashMap<ToolId, f64>,
+        codex_limits: Option<LogLimits>,
+    ) -> UsageSnapshot {
+        UsageSnapshot {
+            entries,
+            last_activity,
+            codex_limits,
+            summaries: SummaryCache::default(),
+        }
+    }
+
+    pub fn summaries(&self) -> &SummaryCache {
+        &self.summaries
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

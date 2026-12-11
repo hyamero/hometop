@@ -44,11 +44,11 @@ pub fn summary_of(usage: Option<&UsageSnapshot>, filter: &SummaryFilter) -> Summ
         return summarize(&[], filter);
     };
     let key = key_of(filter);
-    if let Some(summary) = usage.summaries.0.borrow().get(&key) {
+    if let Some(summary) = usage.summaries().0.borrow().get(&key) {
         return *summary;
     }
     let summary = summarize(&usage.entries, filter);
-    usage.summaries.0.borrow_mut().insert(key, summary);
+    usage.summaries().0.borrow_mut().insert(key, summary);
     summary
 }
 

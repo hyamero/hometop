@@ -1,7 +1,9 @@
 pub mod collectors;
 pub mod config;
 pub mod core;
+pub mod event;
 pub mod keys;
+pub mod logs;
 pub mod menu;
 pub mod prices;
 pub mod providers;

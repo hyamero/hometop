@@ -15,9 +15,12 @@ panic = "abort"
 strip = true
 
 [dependencies]
+icu_collator = "2.4.1"
+indexmap = "2.14.2"
 libc = "0.2.191"
 libm = "0.2.16"
 mach2 = "0.8.1"
+memchr = "2.8.4"
 mlua = { version = "0.12.3", features = ["luau", "vendored"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFBase", "CFArray", "CFDictionary", "CFNumber", "CFString"] }
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "hidsystem", "ps"] }
