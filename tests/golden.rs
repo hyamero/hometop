@@ -9,6 +9,7 @@ use hometop::ui::screen::Screen;
 use hometop::view::Ui;
 use hometop::wallpaper::canvas::{Canvas, grade, rain, snow};
 use hometop::wallpaper::catalog::builtin_scenes;
+use hometop::wallpaper::fish::FishSetting;
 use hometop::wallpaper::mood::{Mood, MoodSetting, target_mood};
 use hometop::wallpaper::scenes::{Scene, Scenes};
 use ratatui::buffer::Buffer;
@@ -202,7 +203,15 @@ fn clicking_a_tab_label_opens_it() {
 }
 
 /// The scenes whose pixels the port draws so far; each scene task adds the ones it makes pass.
-const PORTED_SCENES: &[&str] = &["nebula", "ridgeline", "meadow", "orbit"];
+const PORTED_SCENES: &[&str] = &[
+    "nebula",
+    "ridgeline",
+    "meadow",
+    "orbit",
+    "lily",
+    "shallows",
+    "maple",
+];
 
 const FRAME_MS: f64 = 125.0;
 
@@ -394,10 +403,6 @@ fn pixels() {
         if !PORTED_SCENES.contains(&fixture.scene.as_str()) {
             continue;
         }
-        assert!(
-            fixture.fish.is_none(),
-            "{name}: stocking a pond is not ported yet"
-        );
         let source =
             std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
         let (width, height, theirs) =
@@ -407,6 +412,15 @@ fn pixels() {
             .find(&fixture.scene)
             .filter(|scene| scene.id() == fixture.scene)
             .unwrap_or_else(|| panic!("{name}: no scene {}", fixture.scene));
+        if let Some(fish) = &fixture.fish {
+            let kind = FishSetting::from_name(fish)
+                .and_then(FishSetting::kind)
+                .unwrap_or_else(|| panic!("{name}: no fish {fish}"));
+            scene
+                .as_pond()
+                .unwrap_or_else(|| panic!("{name}: {} holds no fish", fixture.scene))
+                .stock(kind);
+        }
         let look = target_mood(fixture.mood, fixture_now());
         let ours = render_pixels(scene, look, fixture.seconds, width, height);
         if let Some(difference) = pixel_differences(width, &ours, &theirs) {

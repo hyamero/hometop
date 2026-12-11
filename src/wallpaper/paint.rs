@@ -166,7 +166,7 @@ pub struct Round {
 /// Darkens each pixel under a set of overlapping discs once, so where they overlap the shadow does not deepen.
 pub fn shadow_of(
     canvas: &mut Canvas,
-    rounds: &[Round],
+    rounds: impl IntoIterator<Item = Round>,
     dx: f64,
     dy: f64,
     mut paint: impl FnMut(f64, f64, u32) -> u32,
@@ -443,7 +443,7 @@ mod tests {
                 radius: 3.5,
             },
         ];
-        shadow_of(&mut canvas, &rounds, 1.5, 0.5, |_, _, color| {
+        shadow_of(&mut canvas, rounds, 1.5, 0.5, |_, _, color| {
             (color >> 1) & 0x7f7f7f
         });
         glow(&mut canvas, 14.2, 9.7, 6.5, 0xffd080, 0.8);

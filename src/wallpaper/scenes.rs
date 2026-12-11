@@ -2,9 +2,12 @@
 
 use crate::config::WallpaperConfig;
 use crate::wallpaper::canvas::Canvas;
-use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, scene_choices};
+use crate::wallpaper::catalog::{
+    NO_SCENE_ID, SceneInfo, builtin_scenes, scene_choices, shown_fish,
+};
 use crate::wallpaper::mood::Mood;
 use crate::wallpaper::places;
+use crate::wallpaper::pond::Pond;
 
 /// A wallpaper: built in, or a script in the wallpapers folder. hometop grades the light and adds rain
 /// afterwards.
@@ -32,6 +35,10 @@ pub trait Scene {
     fn failure(&self) -> Option<&str> {
         None
     }
+    /// The pond this scene is, so it can be stocked with other fish.
+    fn as_pond(&mut self) -> Option<&mut dyn Pond> {
+        None
+    }
 }
 
 type Build = fn() -> Box<dyn Scene>;
@@ -42,6 +49,9 @@ const BUILDERS: &[(&str, Build)] = &[
     ("ridgeline", places::ridgeline::create),
     ("meadow", places::meadow::create),
     ("orbit", places::orbit::create),
+    ("lily", places::lily::create),
+    ("shallows", places::shallows::create),
+    ("maple", places::maple::create),
 ];
 
 /// The scenes the wallpaper can show, made fresh for each registry.
@@ -74,15 +84,19 @@ impl Scenes {
         }
     }
 
-    /// What the scene option steps through: the built-ins, the customs, then none.
-    pub fn choices(&self) -> Vec<SceneInfo> {
+    /// The built-ins, then the customs.
+    fn listed(&self) -> Vec<SceneInfo> {
         let customs = self.customs.iter().map(|scene| SceneInfo {
             id: scene.id().to_string(),
             name: scene.name().to_string(),
             pond_fish: None,
         });
-        let listed: Vec<SceneInfo> = builtin_scenes().into_iter().chain(customs).collect();
-        scene_choices(&listed)
+        builtin_scenes().into_iter().chain(customs).collect()
+    }
+
+    /// What the scene option steps through: the built-ins, the customs, then none.
+    pub fn choices(&self) -> Vec<SceneInfo> {
+        scene_choices(&self.listed())
     }
 
     /// `none` shows nothing; an id that matches no scene falls back on the first built-in.
@@ -106,8 +120,14 @@ impl Scenes {
         scene.map(|scene| scene.as_mut() as &mut dyn Scene)
     }
 
+    /// The scene the wallpaper shows, with its pond stocked with the chosen fish.
     pub fn wallpaper_scene(&mut self, wallpaper: &WallpaperConfig) -> Option<&mut dyn Scene> {
-        self.find(&wallpaper.scene)
+        let fish = shown_fish(wallpaper, &self.listed());
+        let scene = self.find(&wallpaper.scene)?;
+        if let (Some(fish), Some(pond)) = (fish, scene.as_pond()) {
+            pond.stock(fish);
+        }
+        Some(scene)
     }
 
     pub fn set_custom(&mut self, scenes: Vec<Box<dyn Scene>>) {
@@ -120,6 +140,7 @@ mod tests {
     use super::*;
     use crate::config::default_config;
     use crate::wallpaper::catalog::no_scene;
+    use crate::wallpaper::fish::{FishKind, FishSetting};
 
     struct Flat {
         id: &'static str,
@@ -207,6 +228,39 @@ mod tests {
         scenes.set_custom(vec![flat("custom:b", "B")]);
         assert!(scenes.find("custom:a").is_none());
         assert!(scenes.find("custom:b").is_some());
+    }
+
+    fn pond_picture(scene: &mut dyn Scene) -> Vec<u32> {
+        let mut canvas = Canvas::new(120, 40);
+        for seconds in [0.0, 0.5, 1.0] {
+            scene.draw(
+                &mut canvas,
+                seconds,
+                Mood {
+                    daylight: 1.0,
+                    rain: 0.0,
+                    warmth: 0.0,
+                },
+            );
+        }
+        canvas.pixels
+    }
+
+    #[test]
+    fn the_wallpaper_scene_stocks_its_pond_with_the_chosen_fish() {
+        let mut config = default_config().wallpaper;
+        config.scene = "maple".to_string();
+        config.fish = FishSetting::Frogs;
+        let mut shown = Scenes::new();
+        let frogs = pond_picture(shown.wallpaper_scene(&config).unwrap());
+        let mut stocked = Scenes::new();
+        let maple = stocked.find("maple").unwrap();
+        maple.as_pond().unwrap().stock(FishKind::Frogs);
+        assert_eq!(frogs, pond_picture(maple));
+        config.fish = FishSetting::Auto;
+        let ducks = pond_picture(Scenes::new().wallpaper_scene(&config).unwrap());
+        assert_eq!(ducks, pond_picture(Scenes::new().find("maple").unwrap()));
+        assert_ne!(ducks, frogs);
     }
 
     #[test]
