@@ -3,9 +3,12 @@
 
 use std::collections::HashSet;
 
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::ui::layout::{Dir, split};
+use crate::view::clicks::Clicks;
+use crate::view::hover::Hover;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rows {
@@ -42,6 +45,22 @@ pub struct Layout<'a> {
     pub placed: Vec<Placed<'a>>,
     pub dropped: Vec<&'a str>,
     pub filler: Option<Rect>,
+}
+
+/// What a box draws into: the screen, and the frame's click targets and tip.
+pub struct Surface<'a> {
+    pub buf: &'a mut Buffer,
+    pub clicks: &'a mut Clicks,
+    pub hover: &'a mut Hover,
+    /// A box showed the greeting and clock, so the header leaves them out.
+    pub greeted: bool,
+}
+
+/// A tab's boxes (`BoxView`): how big each wants to be, and how it draws once placed.
+pub trait BoxViews {
+    /// `None` for an id the tab has no view for.
+    fn size(&self, id: &str, columns: i32) -> Option<BoxSize>;
+    fn draw(&self, id: &str, rect: Rect, number: u32, out: &mut Surface);
 }
 
 const GAP: u16 = 1;

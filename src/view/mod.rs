@@ -1,5 +1,7 @@
 //! 0.1.0's screen drawn through `ui`: the header, a tab's boxes, the hint bar, tips and clicks.
 
+pub mod ai;
+pub mod banner;
 pub mod boxes;
 pub mod braille;
 pub mod chart;
@@ -11,8 +13,14 @@ pub mod frame;
 pub mod header;
 pub mod hints;
 pub mod hover;
+pub mod machine;
+pub mod overview;
 pub mod palette;
+pub mod pixels;
 pub mod root;
+pub mod summaries;
+#[cfg(test)]
+mod testing;
 pub mod wallpaper;
 pub mod widgets;
 

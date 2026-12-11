@@ -10,7 +10,17 @@ use ratatui::layout::Rect;
 use support::{Scenario, apply_patch, key, load_fixture_state, scenarios};
 
 /// The scenarios the port draws so far; each view task adds the ones it makes pass.
-const PORTED: &[&str] = &["too-small-59x16", "all-hidden-overview"];
+const PORTED: &[&str] = &[
+    "too-small-59x16",
+    "all-hidden-overview",
+    "overview-80x24",
+    "overview-120x40",
+    "overview-200x50",
+    "hidden-tokens",
+    "hover-tokens-chart",
+    "hover-github-day",
+    "limit-red-95",
+];
 
 /// What a scenario leaves on screen, run as the generator runs it.
 struct Run {

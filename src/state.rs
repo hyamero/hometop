@@ -5,6 +5,7 @@ use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
 use crate::tabs::{TABS, TabSpec, box_ids};
+use crate::view::summaries::SummaryCache;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, shown_fish};
 use crate::wallpaper::fish::FishSetting;
 use serde::{Deserialize, Deserializer};
@@ -121,6 +122,8 @@ pub struct UsageSnapshot {
     pub entries: Vec<RollupEntry>,
     pub last_activity: HashMap<ToolId, f64>,
     pub codex_limits: Option<LogLimits>,
+    #[serde(skip)]
+    pub summaries: SummaryCache,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

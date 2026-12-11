@@ -6,16 +6,18 @@ use ratatui::layout::Rect;
 use crate::core::greeting::display_name;
 use crate::core::num::utf16_len;
 use crate::state::{MenuPage, State, hidden_boxes, open_menu, tab_spec, toggle_box};
-use crate::tabs::WALLPAPER_BOX;
+use crate::tabs::{WALLPAPER_BOX, box_ids};
 use crate::ui::draw::paint;
 use crate::ui::layout::center;
 use crate::ui::text::text;
-use crate::view::boxes::{BoxSize, Filler, Layout, Rows, layout_boxes};
+use crate::view::boxes::{BoxSize, BoxViews, Filler, Layout, Rows, Surface, layout_boxes};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::header::draw_header;
 use crate::view::hints::draw_hint_bar;
 use crate::view::hover::Hover;
+use crate::view::overview::Overview;
 use crate::view::palette::{Inks, inks};
+use crate::view::pixels::Pixels;
 use crate::view::wallpaper::{WALLPAPER_MIN_ROWS, wants_wallpaper};
 
 pub const MIN_COLUMNS: u16 = 60;
@@ -46,6 +48,7 @@ pub struct Drawn {
 pub struct Ui {
     pub clicks: Clicks,
     pub hover: Hover,
+    pub pixels: Pixels,
 }
 
 impl Ui {
@@ -68,6 +71,7 @@ impl Ui {
             text(buf, x, y, &too_small, &look.screen, None);
             return Drawn::default();
         }
+        self.pixels.begin(screen);
         let login = state
             .github
             .calendar
@@ -80,9 +84,16 @@ impl Ui {
             screen.width - 2,
             screen.height - HEADER_ROWS - 1,
         );
-        let layout = draw_boxes(buf, area, state, look);
+        let mut out = Surface {
+            buf,
+            clicks: &mut self.clicks,
+            hover: &mut self.hover,
+            greeted: false,
+        };
+        let layout = draw_boxes(&mut out, area, state, look);
+        let greeted = out.greeted;
         let header = Rect::new(screen.x, screen.y, screen.width, HEADER_ROWS);
-        let now = Some(state.now);
+        let now = (!greeted).then_some(state.now);
         draw_header(
             buf,
             header,
@@ -116,26 +127,44 @@ impl Ui {
     }
 }
 
-fn draw_boxes(buf: &mut Buffer, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
+/// The views of the boxes on `state`'s tab; a tab not yet drawn has none.
+fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 'a>> {
+    match state.tab {
+        0 => Some(Box::new(Overview::new(state, look))),
+        _ => None,
+    }
+}
+
+fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
+    let views = tab_boxes(state, look);
     let spec = tab_spec(state);
     let hidden = hidden_boxes(state);
     let filler = (wants_wallpaper(state) && !hidden.contains(WALLPAPER_BOX)).then_some(Filler {
         before: spec.wallpaper_before,
         min_rows: WALLPAPER_MIN_ROWS,
     });
-    let layout = layout_boxes(
-        area,
-        spec.rows,
-        spec.drop,
-        &hidden,
-        |_, _| EMPTY_BOX,
-        filler,
-    );
+    let sizer = |id: &str, columns: i32| {
+        views
+            .as_ref()
+            .and_then(|views| views.size(id, columns))
+            .unwrap_or(EMPTY_BOX)
+    };
+    let layout = layout_boxes(area, spec.rows, spec.drop, &hidden, sizer, filler);
+    let ids = box_ids(state.tab);
+    for placed in &layout.placed {
+        let number = ids
+            .iter()
+            .position(|id| *id == placed.id)
+            .map_or(0, |at| at + 1);
+        if let Some(views) = &views {
+            views.draw(placed.id, placed.rect, number as u32, out);
+        }
+    }
     if layout.placed.is_empty() {
         let columns = i32::from(area.width).min(utf16_len(ALL_HIDDEN) as i32);
         let line = center(area, columns, 1);
         let (x, y) = (i32::from(line.x), i32::from(line.y));
-        text(buf, x, y, ALL_HIDDEN, &look.hint_text, None);
+        text(out.buf, x, y, ALL_HIDDEN, &look.hint_text, None);
     }
     layout
 }

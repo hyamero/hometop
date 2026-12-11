@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::core::color::mix;
-use crate::core::cost::{Summary, SummaryFilter, summarize};
+use crate::core::cost::{Summary, SummaryFilter};
 use crate::core::format::{compact_tokens, meter_tone, money};
 use crate::core::num::{js_max, js_min, js_number_string, js_round, js_trim, pad_end, pad_start};
 use crate::core::time::{
@@ -20,6 +20,7 @@ use crate::view::hover::{Hover, Tip, TipLine};
 use crate::view::palette::{
     AMBER, BLUE, CONTRIBUTION_GREENS, Inks, PANEL, RED, ink, tone_color, tool_color,
 };
+use crate::view::summaries::summary_of;
 
 pub const METER_LABEL_WIDTH: i32 = 6;
 
@@ -275,12 +276,8 @@ pub fn has_usage(tool: ToolId) -> bool {
 pub fn tool_summary(state: &State, tool: ToolId, days: i64) -> Summary {
     let today = local_day(state.now);
     let from = day_offset(&today, 1 - days);
-    let entries = state
-        .usage
-        .as_ref()
-        .map_or(&[][..], |usage| &usage.entries[..]);
-    summarize(
-        entries,
+    summary_of(
+        state.usage.as_ref(),
         &SummaryFilter {
             tool: Some(tool),
             from: &from,
