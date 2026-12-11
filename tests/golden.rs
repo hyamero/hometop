@@ -202,7 +202,7 @@ fn clicking_a_tab_label_opens_it() {
 }
 
 /// The scenes whose pixels the port draws so far; each scene task adds the ones it makes pass.
-const PORTED_SCENES: &[&str] = &[];
+const PORTED_SCENES: &[&str] = &["nebula", "ridgeline", "meadow", "orbit"];
 
 const FRAME_MS: f64 = 125.0;
 

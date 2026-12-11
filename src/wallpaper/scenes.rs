@@ -4,6 +4,7 @@ use crate::config::WallpaperConfig;
 use crate::wallpaper::canvas::Canvas;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, scene_choices};
 use crate::wallpaper::mood::Mood;
+use crate::wallpaper::places;
 
 /// A wallpaper: built in, or a script in the wallpapers folder. hometop grades the light and adds rain
 /// afterwards.
@@ -36,7 +37,12 @@ pub trait Scene {
 type Build = fn() -> Box<dyn Scene>;
 
 /// How to make each built-in scene, by its catalog id.
-const BUILDERS: &[(&str, Build)] = &[];
+const BUILDERS: &[(&str, Build)] = &[
+    ("nebula", places::nebula::create),
+    ("ridgeline", places::ridgeline::create),
+    ("meadow", places::meadow::create),
+    ("orbit", places::orbit::create),
+];
 
 /// The scenes the wallpaper can show, made fresh for each registry.
 pub struct Scenes {
