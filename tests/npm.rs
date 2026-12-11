@@ -19,14 +19,29 @@ fn npm(dir: &Path, cache: &Path) -> Command {
 }
 
 /// `npm pack --json` prints an array on npm 11 and an object keyed by package name on npm 12.
-fn packed_filename(json: &str) -> String {
+fn first_pack(json: &str) -> serde_json::Value {
     let value: serde_json::Value = serde_json::from_str(json).expect("npm pack json");
-    let pack = match &value {
-        serde_json::Value::Array(packs) => &packs[0],
-        serde_json::Value::Object(packs) => packs.values().next().expect("one pack"),
+    match value {
+        serde_json::Value::Array(mut packs) => packs.swap_remove(0),
+        serde_json::Value::Object(packs) => packs.into_iter().next().expect("one pack").1,
         other => panic!("unexpected npm pack output: {other}"),
-    };
-    pack["filename"].as_str().expect("filename").to_owned()
+    }
+}
+
+fn packed_filename(json: &str) -> String {
+    first_pack(json)["filename"]
+        .as_str()
+        .expect("filename")
+        .to_owned()
+}
+
+fn packed_files(json: &str) -> Vec<String> {
+    first_pack(json)["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .map(|file| file["path"].as_str().expect("path").to_owned())
+        .collect()
 }
 
 #[test]
@@ -71,6 +86,13 @@ fn launcher_runs_the_binary() {
             "--pack-destination",
             &tarballs.display().to_string(),
         ]));
+        let files = packed_files(&json);
+        for notice in ["NOTICE", "THIRD_PARTY_NOTICES"] {
+            assert!(
+                files.iter().any(|file| file == notice),
+                "{package} lacks {notice}: {files:?}"
+            );
+        }
         if package == "hometop" || package == host {
             tarball_args.push(tarballs.join(packed_filename(&json)).display().to_string());
         }

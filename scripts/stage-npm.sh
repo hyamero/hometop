@@ -24,7 +24,7 @@ stage_platform x64 "$3"
 cp -R "$root/npm/hometop" "$out/hometop"
 
 for dir in "$out"/*; do
-  for file in README.md LICENSE NOTICE; do
+  for file in README.md LICENSE NOTICE THIRD_PARTY_NOTICES; do
     cp "$root/$file" "$dir/$file"
   done
 done
