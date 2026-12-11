@@ -1,13 +1,19 @@
 # Golden fixtures from hometop 0.1.0
 
-These files record what the TypeScript app (`legacy/`) draws, so the Rust port can prove it draws the same thing.
-`scenarios.json` is written by hand. Everything else is generated:
+These files record what the TypeScript app (hometop 0.1.0) draws, so the Rust port can prove it draws the same thing.
+`scenarios.json` is written by hand. Everything else is generated, and the app that generated it is gone from this tree.
+
+## Regenerating
+
+The TypeScript app and its generator scripts (`scripts/golden.ts`, `widget-goldens.ts`, `js-sort.ts` and `logs-golden.ts`, with the test that checks `golden.ts` is deterministic) were written during the port, so they exist only in the history of the Rust port, under `legacy/`. Check out the parent of the commit titled `feat!: replace the TypeScript app with the Rust port`, then:
 
 ```sh
-cd legacy && TZ=UTC node scripts/golden.ts ../tests/golden
+git checkout <that commit>^
+cd legacy && npm install && TZ=UTC node scripts/golden.ts ../tests/golden
 ```
 
-The generator refuses to run without `TZ=UTC`. `legacy/test/golden.test.ts` runs it twice and checks that both runs are byte-identical.
+`legacy/` there holds the `v0.1.0` tag's `src`, `test` and `helpers` unchanged, plus those scripts and `test/golden.test.ts`; the tag itself (`git checkout v0.1.0`) has the app at the repository root and none of the generators.
+The generator refuses to run without `TZ=UTC`, and `legacy/test/golden.test.ts` runs it twice and checks that both runs are byte-identical.
 To compare, the Rust harness must follow the conventions below.
 
 ## Screens: `screens/<name>.txt`
@@ -82,8 +88,8 @@ This is `fixtureState()` passed through `JSON.stringify`, with each `Map` turned
 
 ## Charts and widgets: `charts.json`, `widgets.json`
 
-Written by `cd legacy && TZ=UTC node scripts/widget-goldens.ts ../tests/golden`. Each scene holds `text` (rows as `app.screen()` gives them) and `cells`, `[x, y, char, fg, bg, bold]` for every non-blank cell; `src/view/expected.rs` compares them.
+Written by `scripts/widget-goldens.ts` (run like `golden.ts`, above). Each scene holds `text` (rows as `app.screen()` gives them) and `cells`, `[x, y, char, fg, bg, bold]` for every non-blank cell; `src/view/expected.rs` compares them.
 
 ## Log index: `logs-cache.json`
 
-Written by `cd legacy && TZ=UTC node scripts/logs-golden.ts ../tests/golden`. It is the `index-v1.json` 0.1.0 saves after one scan of the scan tests' fixture home plus `tests/fixtures/logs`: the `home` tree copied over it, a `z-link` symlink to `p1` in `.claude/projects`, and an OpenCode database built from `opencode.sql`. The generator pretty-prints it, writes paths under the home as `$HOME`, and zeroes `mtimeMs` and `ino`, which differ on every run. `src/logs/scan.rs` builds the same home and compares.
+Written by `scripts/logs-golden.ts` (run like `golden.ts`, above). It is the `index-v1.json` 0.1.0 saves after one scan of the scan tests' fixture home plus `tests/fixtures/logs`: the `home` tree copied over it, a `z-link` symlink to `p1` in `.claude/projects`, and an OpenCode database built from `opencode.sql`. The generator pretty-prints it, writes paths under the home as `$HOME`, and zeroes `mtimeMs` and `ino`, which differ on every run. `src/logs/scan.rs` builds the same home and compares.

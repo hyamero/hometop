@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(calls, 1);
     }
 
-    /// `fixtureHome()` plus `tests/fixtures/logs`, as `legacy/scripts/logs-golden.ts` builds it.
+    /// `fixtureHome()` plus `tests/fixtures/logs`, as 0.1.0's `logs-golden.ts` builds it (see tests/golden/README.md).
     fn golden_home() -> Env {
         fn copy_tree(from: &Path, to: &Path) {
             for entry in std::fs::read_dir(from).expect("read fixture dir") {

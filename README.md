@@ -1,6 +1,6 @@
 # hometop
 
-A btop-style home dashboard for your terminal. One glance shows how your Mac is
+A home dashboard for your terminal. One glance shows how your Mac is
 doing, how close you are to the plan limits of the AI coding tools you use, how
 many tokens you spent (with the API-equivalent cost), and your GitHub
 contribution grid.
@@ -40,8 +40,9 @@ is what the tokens would cost on the API, not what your subscription costs.
 
 ## Requirements
 
-- macOS
-- Node.js 24 or newer
+- macOS, on Apple silicon or Intel
+- Node.js 18 or newer, only for `npx hometop`; hometop itself is a single native
+  program
 - Optional: `claude`, `codex`, `opencode`, `gemini`, and `gh` (signed in) for
   the panels that use them. Each panel works on its own; a missing tool only
   hides or quiets its own panel.
@@ -107,48 +108,61 @@ five minutes without input, and costs nothing when there is no room for it.
 
 ### Make your own
 
-A wallpaper is a JavaScript module in `~/.config/hometop/wallpapers/` (or
-`$XDG_CONFIG_HOME/hometop/wallpapers/`). It shows up under Scene the next time
-you open Options. It runs inside hometop with your permissions, like any
-script you run, so only add scripts you trust.
+A wallpaper is a [Luau](https://luau.org) script in
+`~/.config/hometop/wallpapers/` (or `$XDG_CONFIG_HOME/hometop/wallpapers/`),
+saved with the `.luau` extension. It shows up under Scene the next time you
+open Options. Files with other extensions, `.js` included, are ignored.
 
-```js
-export const name = "Lava lamp"          // optional: the name in Options
-export const surface = "water"           // optional: rain makes ripples on it
+The script returns a table:
 
-// Called about eight times a second. Paint every pixel, in daylight colours:
-// hometop darkens them for night and adds rain afterwards.
-export function draw(canvas, seconds, mood) {
-  // canvas.width, canvas.height: pixels; each terminal cell is two pixels tall
-  // canvas.set(x, y, 0xrrggbb), canvas.get(x, y), canvas.fill(0xrrggbb)
-  // canvas.light(x, y, 0xrrggbb): a pixel that glows, so night leaves it bright
-  // mood.daylight, mood.rain, mood.warmth: 0 to 1, for scenes that react to them
+```lua
+return {
+  name = "Lava lamp", -- optional: the name in Options
+  surface = "water", -- optional: rain makes ripples on it
+
+  -- Called about eight times a second. Paint every pixel, in daylight colours:
+  -- hometop darkens them for night and adds rain afterwards.
+  draw = function(canvas, seconds, mood)
+    -- canvas.width, canvas.height: pixels; each terminal cell is two pixels tall
+    -- canvas:set(x, y, 0xrrggbb), canvas:get(x, y), canvas:fill(0xrrggbb)
+    -- canvas:light(x, y, 0xrrggbb): a pixel that glows, so night leaves it bright
+    -- mood.daylight, mood.rain, mood.warmth: 0 to 1, for scenes that react to them
+  end,
 }
 ```
 
-`draw` must be synchronous. A wallpaper that throws, returns a promise, takes
-more than 25 ms a frame on average, or 250 ms in a single frame is turned off
-until you edit the file, and its box says why. A script that hasn't finished
-loading after 2 seconds is skipped.
+Only `draw` is required. `name` defaults to the file name without its
+extension. Colours are numbers like `0xff6a3d`, pixels are square, and
+`seconds` counts up from when the wallpaper started.
+
+Scripts run in a sandbox: `math`, `string`, `table` and `bit32` are there, but
+no `io`, `os` or `require`, so a script can't read files or run programs.
+A wallpaper that errors, takes more than 25 ms a frame on average, or 250 ms in
+a single frame is turned off until you edit the file, and its box says why. A
+script that hasn't finished loading after 2 seconds is skipped, as is one over
+1 MiB.
 
 To have an agent write one, give it this prompt:
 
-> Write a hometop wallpaper: one ES module saved as
-> `~/.config/hometop/wallpapers/<name>.js` that exports `draw(canvas, seconds, mood)`
-> and optionally `name` and `surface = "water"`. `canvas` has `width`, `height`,
-> `set(x, y, color)`, `get(x, y)`, `fill(color)` and `light(x, y, color)`;
-> colours are `0xrrggbb` numbers and pixels are square (a terminal cell is two
-> pixels tall). Paint every pixel each call, in daylight colours, and animate
-> from `seconds`. Keep each call under 5 ms for a 200 × 60 canvas: no
-> allocation in the pixel loops, no imports, no I/O. The scene is: <describe it>.
+> Write a hometop wallpaper: one Luau script saved as
+> `~/.config/hometop/wallpapers/<name>.luau` that returns a table
+> `{ name = "...", surface = "water", draw = function(canvas, seconds, mood) ... end }`
+> where `name` and `surface` are optional. `canvas` has `width` and `height`
+> fields and the methods `canvas:set(x, y, color)`, `canvas:get(x, y)`,
+> `canvas:fill(color)` and `canvas:light(x, y, color)`; colours are `0xrrggbb`
+> numbers and pixels are square (a terminal cell is two pixels tall). `mood`
+> has `daylight`, `rain` and `warmth`, each 0 to 1. Paint every pixel each
+> call, in daylight colours, and animate from `seconds`. Only `math`, `string`,
+> `table` and `bit32` exist: no `io`, `os` or `require`. Keep each call under
+> 5 ms for a 200 × 60 canvas: no allocation in the pixel loops. The scene is:
+> <describe it>.
 
 ## Temperatures
 
-hometop shows CPU, SSD and battery temperatures when the Xcode command-line
-tools are installed (`xcode-select --install`). It reads them with a small
-Swift helper (`helpers/temps.swift`) that asks macOS's sensor service, with no
-`sudo`. Without the command-line tools the temperatures stay hidden, and
-hometop never starts the helper.
+hometop shows CPU, SSD and battery temperatures. It reads them from macOS's
+sensor service with no `sudo` and nothing to install. When a Mac reports no
+sensors, the temperatures stay hidden. You can also turn them off under
+Options.
 
 ## Privacy
 
@@ -160,23 +174,25 @@ Its own cache lives in `~/.cache/hometop`.
 ## Development
 
 ```sh
-npm install
-npm run dev         # run from source
-npm test            # tests and layout snapshots
-npm run typecheck
-npm run build:js    # compile to dist/ for npm
+cargo run                    # run from source
+cargo test                   # tests, including the 0.1.0 golden fixtures
+cargo clippy --all-targets -- -D warnings
+python3 -I scripts/bench.py out.json -- target/release/hometop   # CPU, memory and startup
 ```
 
-`npm run update-prices` regenerates `src/prices.ts` from LiteLLM.
+`cargo xtask update-prices` regenerates `data/prices.json` from LiteLLM.
+After adding or updating a dependency, run
+`cargo about generate about.hbs -o THIRD_PARTY_NOTICES` (install with
+`cargo install cargo-about --locked --features cli`); a test fails while that
+file is out of date.
 
 ## Credits
 
-hometop's look takes its inspiration from [btop](https://github.com/aristocratos/btop)
-by aristocratos (Apache-2.0): numbered boxes with hotkeys in their titles,
-braille graphs, and a menu. hometop is a separate TypeScript program and
-contains no btop code.
+hometop's layout, text and colour code is ported from Vercel's
+[tui](https://github.com/vercel-labs/tui) (Apache-2.0).
 
 ## License
 
 Apache-2.0. Model price data from [LiteLLM](https://github.com/BerriAI/litellm)
-(MIT); see `NOTICE`.
+(MIT). See `NOTICE`, and `THIRD_PARTY_NOTICES` for the licences of the crates
+built into the binary.
