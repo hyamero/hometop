@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 
 use crate::core::color::mix;
 use crate::core::jsmath;
-use crate::core::num::{js_cmp, js_max, js_round};
+use crate::core::num::{js_max, js_round, js_sort_by};
 use crate::ui::text::{text, width_of};
 use crate::view::braille::{braille_bits, braille_glyph};
 use crate::view::clicks::Clicks;
@@ -227,7 +227,9 @@ fn shade(color: u32, row: i32, plot: Plot) -> u32 {
 fn draw_series(buf: &mut Buffer, plot: Plot, spec: &ChartSpec, points: i32, ceiling: f64) {
     let screen_columns = i64::from(buf.area.width);
     let mut tallest_first: Vec<&Series> = spec.series.iter().collect();
-    tallest_first.sort_by(|a, b| js_cmp(peak_of(&b.values), peak_of(&a.values)));
+    js_sort_by(&mut tallest_first, |a, b| {
+        peak_of(&b.values) - peak_of(&a.values)
+    });
     let mut cells: BTreeMap<i64, (u32, u32)> = BTreeMap::new();
     for series in tallest_first {
         let share = f64::from(plot.columns) * series.values.len() as f64 / f64::from(points);

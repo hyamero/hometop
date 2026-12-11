@@ -1,6 +1,6 @@
 use crate::config::{Config, default_config};
 use crate::core::greeting::Owner;
-use crate::core::num::truthy;
+use crate::core::num::{js_sort_by, truthy};
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
@@ -314,13 +314,7 @@ pub fn visible_tools(state: &State) -> Vec<ToolId> {
             has_limits || has_recent_usage(state, *tool) || state.indexing.is_some()
         })
         .collect();
-    for index in 1..visible.len() {
-        let mut at = index;
-        while at > 0 && busier_first(state, visible[at - 1], visible[at]) > 0.0 {
-            visible.swap(at - 1, at);
-            at -= 1;
-        }
-    }
+    js_sort_by(&mut visible, |&a, &b| busier_first(state, a, b));
     visible
 }
 

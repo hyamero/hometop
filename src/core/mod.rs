@@ -5,6 +5,7 @@ pub mod format;
 pub mod greeting;
 pub mod jsmath;
 pub mod json;
+pub mod jssort;
 pub mod lines;
 pub mod num;
 pub mod paths;

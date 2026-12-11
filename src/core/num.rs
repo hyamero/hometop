@@ -1,6 +1,6 @@
 //! JavaScript number and string semantics that 0.1.0's output depends on.
 
-use std::cmp::Ordering;
+pub use super::jssort::js_sort_by;
 
 /// `Math.round`: halves round toward +∞, so `-2.5` gives `-2`.
 pub fn js_round(x: f64) -> f64 {
@@ -151,18 +151,6 @@ pub fn js_min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// A `(a, b) => a - b` sort comparator, under which NaN compares equal to everything.
-pub fn js_cmp(a: f64, b: f64) -> Ordering {
-    let difference = a - b;
-    if difference < 0.0 {
-        Ordering::Less
-    } else if difference > 0.0 {
-        Ordering::Greater
-    } else {
-        Ordering::Equal
-    }
-}
-
 /// JavaScript truthiness of a number.
 pub fn truthy(x: f64) -> bool {
     x != 0.0 && !x.is_nan()
@@ -289,7 +277,6 @@ pub fn to_int32(x: f64) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cmp::Ordering;
 
     #[test]
     fn to_fixed_rounds_the_exact_binary_value_half_up() {
@@ -376,15 +363,6 @@ mod tests {
         assert_eq!(js_min(-1.0, 2.0), -1.0);
         assert!(js_max(-0.0, 0.0).is_sign_positive());
         assert!(js_min(0.0, -0.0).is_sign_negative());
-    }
-
-    #[test]
-    fn js_cmp_nan_is_equal() {
-        assert_eq!(js_cmp(f64::NAN, 1.0), Ordering::Equal);
-        assert_eq!(js_cmp(1.0, f64::NAN), Ordering::Equal);
-        assert_eq!(js_cmp(f64::INFINITY, f64::INFINITY), Ordering::Equal);
-        assert_eq!(js_cmp(1.0, 2.0), Ordering::Less);
-        assert_eq!(js_cmp(2.0, 1.0), Ordering::Greater);
     }
 
     #[test]

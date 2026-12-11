@@ -4,7 +4,7 @@
 use ratatui::layout::Rect;
 
 use crate::core::format::compact_bytes;
-use crate::core::num::{js_cmp, js_max, js_min, to_fixed};
+use crate::core::num::{js_max, js_min, js_sort_by, to_fixed};
 use crate::state::{Proc, ProcSort, State};
 use crate::ui::text::{text, truncate, width_of};
 use crate::view::boxes::Surface;
@@ -15,9 +15,9 @@ use crate::view::palette::{FAINT, HOTKEY, Inks, MUTED, PANEL, RAISED, TEXT, WHIT
 
 pub fn sorted_processes(processes: &[Proc], sort: ProcSort, reverse: bool) -> Vec<Proc> {
     let mut sorted = processes.to_vec();
-    sorted.sort_by(|a, b| match sort {
-        ProcSort::Cpu => js_cmp(b.cpu, a.cpu),
-        ProcSort::Mem => js_cmp(b.rss, a.rss),
+    js_sort_by(&mut sorted, |a, b| match sort {
+        ProcSort::Cpu => b.cpu - a.cpu,
+        ProcSort::Mem => b.rss - a.rss,
     });
     if reverse {
         sorted.reverse();

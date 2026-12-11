@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 
 use crate::core::cost::SummaryFilter;
 use crate::core::format::{compact_tokens, money};
-use crate::core::num::{js_cmp, pad_end, pad_start, utf16_len};
+use crate::core::num::{js_sort_by, pad_end, pad_start, utf16_len};
 use crate::core::time::{day_offset, format_day, local_day};
 use crate::core::types::ToolId;
 use crate::state::{State, visible_tools};
@@ -180,7 +180,7 @@ fn model_rows(state: &State, tools: &[ToolId]) -> Vec<ModelRow> {
             summary_of(usage, &filter)
         };
         let month = |model: &str| summarize(model, &month_start).tokens;
-        models.sort_by(|a, b| js_cmp(month(b), month(a)));
+        js_sort_by(&mut models, |a, b| month(b) - month(a));
         for model in models {
             let cells = PERIODS
                 .iter()
