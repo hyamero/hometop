@@ -58,9 +58,18 @@ fn place_beside(pointer: i32, size: i32, screen: i32, gap: i32, floor: i32) -> i
 impl Hover {
     pub fn begin(&mut self, pointer: Option<(u16, u16)>) {
         self.current = None;
+        self.point(pointer);
+    }
+
+    /// Moves the pointer without dropping the tip, for a draw that keeps the last full frame.
+    pub fn point(&mut self, pointer: Option<(u16, u16)>) {
         if let Some((x, y)) = pointer {
             self.pointer = (i32::from(x), i32::from(y));
         }
+    }
+
+    pub fn pointer(&self) -> (i32, i32) {
+        self.pointer
     }
 
     /// The pointer when it is over `rect`.

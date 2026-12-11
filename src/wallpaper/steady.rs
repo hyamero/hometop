@@ -20,6 +20,11 @@ impl Steady {
         }
         &self.shown
     }
+
+    /// What the last `settle` returned.
+    pub fn shown(&self) -> &[u32] {
+        &self.shown
+    }
 }
 
 const VISIBLE_STEP: u32 = 4;

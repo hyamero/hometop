@@ -6,7 +6,7 @@ use hometop::core::num::js_round;
 use hometop::core::time::local_time;
 use hometop::state::{State, handle_key};
 use hometop::ui::screen::Screen;
-use hometop::view::Ui;
+use hometop::view::{Drawn, Ui};
 use hometop::wallpaper::canvas::{Canvas, grade, rain, snow};
 use hometop::wallpaper::catalog::builtin_scenes;
 use hometop::wallpaper::fish::FishSetting;
@@ -41,6 +41,9 @@ const PORTED: &[&str] = &[
     "menu-options",
     "menu-help",
     "options-scroll-down",
+    "wallpaper-nebula-200x50",
+    "wallpaper-lily-click-120x40",
+    "wallpaper-night-rain-120x40",
 ];
 
 /// What a scenario leaves on screen, run as the generator runs it.
@@ -49,6 +52,7 @@ struct Run {
     ui: Ui,
     buf: Buffer,
     pointer: Option<(u16, u16)>,
+    drawn: Drawn,
 }
 
 impl Run {
@@ -59,43 +63,54 @@ impl Run {
             ui: Ui::default(),
             buf: Buffer::empty(Rect::new(0, 0, columns, rows)),
             pointer: None,
+            drawn: Drawn::default(),
         };
         run.redraw();
         run
     }
 
     fn redraw(&mut self) {
-        self.ui.draw(&mut self.buf, &mut self.state, self.pointer);
+        self.drawn = self.ui.draw(&mut self.buf, &mut self.state, self.pointer);
     }
 }
 
 /// Keys, the pointer move and the click redraw only when they are handled, as in tui. A click's
-/// release is never handled.
+/// release is never handled. Every key and mouse report drops the kept frame first, as `onKey` does;
+/// each frame is the wallpaper timer's tick.
 fn run(scenario: &Scenario) -> Run {
-    assert!(
-        scenario.frames.is_none(),
-        "{}: frames need the wallpaper",
-        scenario.name
-    );
     let mut state = load_fixture_state();
     if let Some(patch) = &scenario.patch {
         apply_patch(&mut state, patch);
     }
     let mut run = Run::open(state, scenario.columns, scenario.rows);
     for name in &scenario.keys {
+        run.ui.invalidate_still();
         if handle_key(&mut run.state, &key(name)) {
             run.redraw();
         }
     }
     if let Some(at) = scenario.hover {
+        run.ui.invalidate_still();
         run.pointer = Some(at);
         run.redraw();
     }
     if let Some((x, y)) = scenario.click {
+        run.ui.invalidate_still();
         run.pointer = Some((x, y));
         if run.ui.click(x, y, &mut run.state) {
             run.redraw();
         }
+        run.ui.invalidate_still();
+    }
+    for _ in 0..scenario.frames.unwrap_or(0) {
+        assert!(
+            run.drawn.animating,
+            "{}: frames need a wallpaper on screen",
+            scenario.name
+        );
+        run.state.now += FRAME_MS;
+        run.ui.request_wallpaper_frame();
+        run.redraw();
     }
     run
 }

@@ -2,9 +2,8 @@
 
 use crate::config::WallpaperConfig;
 use crate::wallpaper::canvas::Canvas;
-use crate::wallpaper::catalog::{
-    NO_SCENE_ID, SceneInfo, builtin_scenes, scene_choices, shown_fish,
-};
+use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, scene_choices};
+use crate::wallpaper::fish::{FishKind, FishSetting};
 use crate::wallpaper::mood::Mood;
 use crate::wallpaper::places;
 use crate::wallpaper::pond::Pond;
@@ -122,8 +121,8 @@ impl Scenes {
 
     /// The scene the wallpaper shows, with its pond stocked with the chosen fish.
     pub fn wallpaper_scene(&mut self, wallpaper: &WallpaperConfig) -> Option<&mut dyn Scene> {
-        let fish = shown_fish(wallpaper, &self.listed());
         let scene = self.find(&wallpaper.scene)?;
+        let fish = fish_shown_in(scene, wallpaper.fish);
         if let (Some(fish), Some(pond)) = (fish, scene.as_pond()) {
             pond.stock(fish);
         }
@@ -135,12 +134,21 @@ impl Scenes {
     }
 }
 
+/// The fish `fish` puts in `scene`, or `None` when it is no pond. Asks the scene itself, so a frame
+/// builds no list of scenes.
+pub fn fish_shown_in(scene: &mut dyn Scene, fish: FishSetting) -> Option<FishKind> {
+    let pond = scene.as_pond()?;
+    match fish {
+        FishSetting::Auto => Some(pond.fish()),
+        chosen => chosen.kind(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::default_config;
-    use crate::wallpaper::catalog::no_scene;
-    use crate::wallpaper::fish::{FishKind, FishSetting};
+    use crate::wallpaper::catalog::{no_scene, shown_fish};
 
     struct Flat {
         id: &'static str,
@@ -261,6 +269,41 @@ mod tests {
         let ducks = pond_picture(Scenes::new().wallpaper_scene(&config).unwrap());
         assert_eq!(ducks, pond_picture(Scenes::new().find("maple").unwrap()));
         assert_ne!(ducks, frogs);
+    }
+
+    #[test]
+    fn the_fish_a_frame_shows_matches_the_listed_scenes() {
+        let mut scenes = Scenes::new();
+        scenes.set_custom(vec![flat("custom:lava", "Lava")]);
+        let ids = [
+            "nebula",
+            "lily",
+            "shallows",
+            "maple",
+            "custom:lava",
+            "custom:gone",
+            "none",
+        ];
+        let mut config = default_config().wallpaper;
+        for id in ids {
+            for fish in FishSetting::ALL {
+                config.scene = id.to_string();
+                config.fish = fish;
+                let listed = shown_fish(&config, &scenes.listed());
+                let shown = scenes.find(id).and_then(|scene| fish_shown_in(scene, fish));
+                assert_eq!(shown, listed, "{id} {fish:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_pond_draws_the_fish_its_catalog_entry_names() {
+        let mut scenes = Scenes::new();
+        for info in builtin_scenes() {
+            let scene = scenes.find(&info.id).unwrap();
+            let own = scene.as_pond().map(|pond| pond.fish());
+            assert_eq!(own, info.pond_fish, "{}", info.id);
+        }
     }
 
     #[test]

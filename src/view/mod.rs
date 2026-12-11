@@ -20,6 +20,7 @@ pub mod palette;
 pub mod pixels;
 pub mod proc;
 pub mod root;
+pub mod still;
 pub mod summaries;
 pub mod system;
 #[cfg(test)]

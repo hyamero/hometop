@@ -5,8 +5,11 @@ use ratatui::layout::Rect;
 
 use crate::core::greeting::display_name;
 use crate::core::num::utf16_len;
-use crate::menu::{MAIN_ITEMS, apply, choose_main, option_rows};
-use crate::state::{MenuPage, State, cycle_sort, hidden_boxes, open_menu, tab_spec, toggle_box};
+use crate::menu::{MAIN_ITEMS, apply, choose_main, option_rows, step_mood};
+use crate::state::{
+    MenuPage, State, cycle_sort, hidden_boxes, next_fish, next_scene, open_menu, tab_spec,
+    toggle_box,
+};
 use crate::tabs::{WALLPAPER_BOX, box_ids};
 use crate::ui::draw::paint;
 use crate::ui::layout::center;
@@ -21,8 +24,9 @@ use crate::view::menu::draw_menu;
 use crate::view::overview::Overview;
 use crate::view::palette::{Inks, inks};
 use crate::view::pixels::Pixels;
+use crate::view::still::Still;
 use crate::view::system::System;
-use crate::view::wallpaper::{WALLPAPER_MIN_ROWS, wants_wallpaper};
+use crate::view::wallpaper::{Pass, Placement, WALLPAPER_MIN_ROWS, WallpaperView, wants_wallpaper};
 
 pub const MIN_COLUMNS: u16 = 60;
 pub const MIN_ROWS: u16 = 16;
@@ -38,24 +42,39 @@ const EMPTY_BOX: BoxSize = BoxSize {
     weight: None,
 };
 
-/// What one draw leaves for the app loop.
+/// What one draw leaves for the app loop, which times the next wallpaper tick with
+/// `wallpaper::delay_ms(idle_ms, busy)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Drawn {
-    /// The wallpaper moves, so the loop keeps drawing frames.
+    /// The wallpaper moves, so the loop keeps ticking.
     pub animating: bool,
-    /// The next timer tick may restore this frame and redraw only the wallpaper.
-    pub wallpaper_only_next: bool,
+    /// A ripple or a click on the scene is still playing out, so ticks come faster.
+    pub busy: bool,
 }
 
-/// What the views keep between frames: the click targets and the tip of the last full frame.
-#[derive(Debug, Default)]
+/// What the views keep between frames: the click targets and the tip of the last full frame, the
+/// wallpaper, and the copy of the last full frame a wallpaper tick starts from.
+#[derive(Default)]
 pub struct Ui {
     pub clicks: Clicks,
     pub hover: Hover,
     pub pixels: Pixels,
+    pub wallpaper: WallpaperView,
+    still: Still,
 }
 
 impl Ui {
+    /// The next draw is a timer tick: it may copy back the last full frame and redraw only the
+    /// wallpaper.
+    pub fn request_wallpaper_frame(&mut self) {
+        self.still.request_wallpaper_frame();
+    }
+
+    /// Every key and mouse report drops the kept frame, so the next draw is a full one.
+    pub fn invalidate_still(&mut self) {
+        self.still.invalidate();
+    }
+
     pub fn draw(
         &mut self,
         buf: &mut Buffer,
@@ -63,6 +82,18 @@ impl Ui {
         pointer: Option<(u16, u16)>,
     ) -> Drawn {
         let look = inks();
+        if let Some(rect) = self.still.restore(buf) {
+            self.hover.point(pointer);
+            let at = Placement {
+                rect,
+                pass: Pass::Still,
+                number: None,
+            };
+            let animating =
+                self.wallpaper
+                    .draw(buf, &mut self.clicks, self.hover.pointer(), at, state, look);
+            return self.drawn(animating, state);
+        }
         let screen = buf.area;
         paint(buf, screen, &look.screen);
         self.hover.begin(pointer);
@@ -73,7 +104,7 @@ impl Ui {
             let line = center(screen, columns, 1);
             let (x, y) = (i32::from(line.x), i32::from(line.y));
             text(buf, x, y, &too_small, &look.screen, None);
-            return Drawn::default();
+            return self.drawn(false, state);
         }
         self.pixels.begin(screen);
         let login = state
@@ -95,7 +126,7 @@ impl Ui {
             greeted: false,
             proc_offset: None,
         };
-        let layout = draw_boxes(&mut out, area, state, look);
+        let (layout, animating) = draw_boxes(&mut out, &mut self.wallpaper, area, state, look);
         let greeted = out.greeted;
         if let Some(offset) = out.proc_offset {
             state.proc_offset = offset;
@@ -118,7 +149,18 @@ impl Ui {
         } else {
             self.hover.draw_tip(buf, look);
         }
-        Drawn::default()
+        match layout.filler {
+            Some(wallpaper) if animating && !self.hover.shown() => self.still.keep(buf, wallpaper),
+            _ => self.still.invalidate(),
+        }
+        self.drawn(animating, state)
+    }
+
+    fn drawn(&mut self, animating: bool, state: &State) -> Drawn {
+        Drawn {
+            animating,
+            busy: self.wallpaper.busy(state),
+        }
     }
 
     /// Runs what the target under (`x`, `y`) does; false when there is none.
@@ -150,6 +192,15 @@ impl Ui {
                     apply(state, row.press, 1);
                 }
             }
+            Action::NextScene => {
+                next_scene(state);
+            }
+            Action::NextFish => {
+                next_fish(state);
+            }
+            Action::StepMood => step_mood(state, 1),
+            Action::Stir(inner) => self.wallpaper.stir(inner, x, y),
+            Action::Touch(inner) => self.wallpaper.touch(state, inner, x, y),
         }
         true
     }
@@ -166,7 +217,14 @@ fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 
     }
 }
 
-fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
+/// The boxes and the wallpaper, and whether the wallpaper moves.
+fn draw_boxes(
+    out: &mut Surface,
+    wallpaper: &mut WallpaperView,
+    area: Rect,
+    state: &State,
+    look: &Inks,
+) -> (Layout<'static>, bool) {
     let views = tab_boxes(state, look);
     let spec = tab_spec(state);
     let hidden = hidden_boxes(state);
@@ -191,13 +249,25 @@ fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layo
             views.draw(placed.id, placed.rect, number as u32, out);
         }
     }
+    let animating = layout.filler.is_some_and(|rect| {
+        let number = ids.iter().position(|id| *id == WALLPAPER_BOX);
+        let number = Some(number.map_or(0, |at| at as u32 + 1));
+        let pass = if state.menu.is_some() {
+            Pass::Frozen
+        } else {
+            Pass::Live
+        };
+        let at = Placement { rect, pass, number };
+        let pointer = out.hover.pointer();
+        wallpaper.draw(out.buf, out.clicks, pointer, at, state, look)
+    });
     if layout.placed.is_empty() {
         let columns = i32::from(area.width).min(utf16_len(ALL_HIDDEN) as i32);
         let line = center(area, columns, 1);
         let (x, y) = (i32::from(line.x), i32::from(line.y));
         text(out.buf, x, y, ALL_HIDDEN, &look.hint_text, None);
     }
-    layout
+    (layout, animating)
 }
 
 #[cfg(test)]
