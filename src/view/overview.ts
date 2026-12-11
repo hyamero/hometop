@@ -28,7 +28,7 @@ function bannerBeside(state: State, innerColumns: number): boolean {
 
 function macSize(state: State, columns: number): BoxSize {
   const rows = machineRowCount(state)
-  const tallest = Math.max(rows, bannerBeside(state, columns - 4) ? bannerRows.large : 0)
+  const tallest = Math.max(rows, bannerBeside(state, columns - 4) ? bannerRows : 0)
   return { minRows: frameRows + Math.min(rows, machineRowsShown.least), minColumns: 40, rows: "grow", maxRows: frameRows + tallest }
 }
 

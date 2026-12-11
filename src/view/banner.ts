@@ -131,8 +131,6 @@ const bitmapWidth = (bitmap: string[]) => bitmap[0]?.length ?? 0
 
 export const bannerColors = { letters: WHITE, stop: 0x39d353 }
 
-export const bannerRows = { small: 4, large: 7 }
-
 type Mark = { bitmap: string[]; stop: number; columns: number; height: number }
 
 /** The big wordmark ends in a two-pixel stop two columns after its last letter; the small one in a single pixel. */
@@ -155,24 +153,9 @@ function drawMark(mark: Mark, left: number, top: number): void {
   block(stopX, stopY, stopX + mark.stop, stopY + mark.stop, bannerColors.stop)
 }
 
-const textRoom = 22
-const textGap = 5
+export const bannerRows = 4
 
-function pickMark(name: string, rect: Rect): Mark | null {
-  const room = rect.rows * 2
-  const large = wordmarkMark(name)
-  if (large.height <= room && large.columns + textGap + textRoom <= rect.columns) return large
-  if (glyphHeight > room) return null
-  const small = smallMark(name)
-  if (small.columns + textGap + textRoom <= rect.columns) return small
-  return smallMark(fittingName(name, rect.columns - 3))
-}
-
-function fittingName(name: string, columns: number): string {
-  let shown = name
-  while (shown.length > 1 && smallMark(shown).columns > columns) shown = shown.slice(0, -1)
-  return shown
-}
+const bannerIndent = 2
 
 function todayParts(state: State): string[] {
   const today = localDay(state.now)
@@ -194,28 +177,20 @@ export function beginBanner(): void {
 }
 
 export function drawBanner(frame: Frame, rect: Rect, state: State, name: string, background = BACKGROUND): void {
-  const area = { ...rect, x: rect.x + 1, columns: rect.columns - 1 }
-  const mark = pickMark(name, area)
-  if (!mark) return
-  const top = area.y * 2 + Math.max(0, Math.floor((area.rows * 2 - mark.height) / 2))
-  fillCells(area, background)
-  drawMark(mark, area.x, top)
-  flush(frame, area)
-  const right = area.x + mark.columns
-  const textX = right + textGap
-  const room = area.x + area.columns - textX
+  const textX = rect.x + bannerIndent
+  const room = rect.x + rect.columns - textX
   const today = todayParts(state)
   const joined = today.join(" · ")
   const faint = ink(frame, FAINT, background)
-  const todayLines = widthOf(joined) <= room || area.rows < 3 ? [joined] : today
+  const todayLines = widthOf(joined) <= room || rect.rows < 3 ? [joined] : today
   const lines = [
-    { text: `${greeting(state.now)},`, style: ink(frame, WHITE, background, true) },
+    { text: greeting(state.now, name), style: ink(frame, WHITE, background, true) },
     { text: clockText(state.now), style: ink(frame, MUTED, background) },
     ...todayLines.map((line) => ({ text: line, style: faint })),
   ].filter((line) => line.text !== "")
-  const firstY = area.y + Math.max(0, Math.floor((area.rows - lines.length) / 2))
-  const fits = lines.every((line) => textX + widthOf(line.text) <= area.x + area.columns)
-  if (!fits || firstY + lines.length > area.y + area.rows) return
+  const firstY = rect.y + Math.max(0, Math.floor((rect.rows - lines.length) / 2))
+  const fits = lines.every((line) => widthOf(line.text) <= room)
+  if (!fits || firstY + lines.length > rect.y + rect.rows) return
   lines.forEach((line, index) => text(frame, textX, firstY + index, line.text, line.style))
   greeted = true
 }
