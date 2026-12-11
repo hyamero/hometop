@@ -8,9 +8,11 @@ import { availableParallelism } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { type State, visibleTools } from "../src/state.ts"
+import { createTestApp, type TestCell } from "tui"
+import { handleKey, type State, visibleTools } from "../src/state.ts"
 import type { TabId } from "../src/tabs.ts"
-import { requestWallpaperFrame } from "../src/view/still.ts"
+import { drawApp } from "../src/view/root.ts"
+import { invalidateStill, requestWallpaperFrame } from "../src/view/still.ts"
 import { wallpaperShown } from "../src/view/wallpaper.ts"
 import { createCanvas, grade, rain, snow } from "../src/wallpaper/canvas.ts"
 import { type FishKind, fishKinds, type FishSetting } from "../src/wallpaper/fish.ts"
@@ -18,7 +20,7 @@ import { type MoodSetting, targetMood } from "../src/wallpaper/mood.ts"
 import { createScenes } from "../src/wallpaper/places/index.ts"
 import { builtInScenes } from "../src/wallpaper/scenes.ts"
 import { fixtureNow, fixtureState } from "../test/view/fixture-state.ts"
-import { hover, open } from "../test/view/helpers.ts"
+import { hover } from "../test/view/helpers.ts"
 
 type Patch = {
   tab?: 0 | 1 | 2
@@ -106,6 +108,20 @@ function colorText(color: string | number): string {
   throw new Error(`a cell has colour ${color}, which the fixture format cannot hold`)
 }
 
+const attributeFlags: [keyof TestCell, string][] = [
+  ["bold", "b"],
+  ["dim", "d"],
+  ["italic", "i"],
+  ["underline", "u"],
+  ["strikethrough", "s"],
+  ["inverse", "r"],
+]
+
+function flagsOf(cell: TestCell): string {
+  const flags = attributeFlags.filter(([attribute]) => cell[attribute] === true).map(([, flag]) => flag)
+  return flags.length > 0 ? flags.join("") : "-"
+}
+
 function readScenarios(): Scenario[] {
   return JSON.parse(readFileSync(scenariosPath, "utf8")) as Scenario[]
 }
@@ -116,7 +132,17 @@ function recordScreen(name: string, outDir: string): void {
   const state = fixtureState()
   applyPatch(state, scenario.patch ?? {})
   const { columns, rows } = scenario
-  const app = open(state, columns, rows)
+  const app = createTestApp({
+    columns,
+    rows,
+    mouse: true,
+    view: (frame) => drawApp(frame, state),
+    keys: (key) => {
+      // app.ts onKey drops the still cache on every key and mouse report, a click's release included.
+      invalidateStill()
+      return handleKey(state, key)
+    },
+  })
   for (const key of scenario.keys ?? []) app.press(checkedKey(key))
   if (scenario.hover) hover(app, scenario.hover[0], scenario.hover[1])
   if (scenario.click) app.click(scenario.click[0], scenario.click[1])
@@ -131,7 +157,8 @@ function recordScreen(name: string, outDir: string): void {
   if (text.length !== rows) throw new Error(`${name}: screen has ${text.length} rows`)
   const colors = (pick: "fg" | "bg") =>
     Array.from({ length: rows }, (_, y) => runs(Array.from({ length: columns }, (_, x) => colorText(app.cell(x, y)[pick]))))
-  const lines = [`${columns} ${rows}`, ...text, ...colors("fg"), ...colors("bg")]
+  const attributes = Array.from({ length: rows }, (_, y) => runs(Array.from({ length: columns }, (_, x) => flagsOf(app.cell(x, y)))))
+  const lines = [`${columns} ${rows}`, ...text, ...colors("fg"), ...colors("bg"), ...attributes]
   writeFileSync(join(outDir, "screens", `${name}.txt`), `${lines.join("\n")}\n`)
 }
 
@@ -142,7 +169,10 @@ const fishSeconds = 3
 const fishMood: MoodSetting = "day"
 const fishSize = { width: 120, height: 60 }
 
-/** One frame of a scene made fresh for it, so no frame depends on the frames drawn before it. */
+/**
+ * The last of a fresh scene's frames drawn every `frameMs` from 0 to `seconds`, as the wallpaper timer would, so a
+ * pond's phase and its swimmers' travel build up.
+ */
 function pixels(sceneId: string, mood: MoodSetting, seconds: number, width: number, height: number, fish: FishKind | null): string {
   const { scenes, ponds } = createScenes()
   const scene = scenes.find((entry) => entry.id === sceneId)
@@ -154,12 +184,17 @@ function pixels(sceneId: string, mood: MoodSetting, seconds: number, width: numb
   }
   const look = targetMood(mood, new Date(fixtureNow))
   const canvas = createCanvas(width, height)
-  scene.draw(canvas, seconds, look)
-  grade(canvas, look)
-  scene.lights?.(canvas, seconds, look)
   const water = scene.surface === "water"
-  if (scene.weather === "snow") snow(canvas, seconds, look)
-  else rain(canvas, seconds, look, water ? (scene.wet?.bind(scene) ?? (() => true)) : null)
+  const frames = Math.round((seconds * 1000) / frameMs)
+  if (frames * frameMs !== seconds * 1000) throw new Error(`${seconds}s is not a whole number of frames`)
+  for (let frame = 0; frame <= frames; frame++) {
+    const at = (frame * frameMs) / 1000
+    scene.draw(canvas, at, look)
+    grade(canvas, look)
+    scene.lights?.(canvas, at, look)
+    if (scene.weather === "snow") snow(canvas, at, look)
+    else rain(canvas, at, look, water ? (scene.wet?.bind(scene) ?? (() => true)) : null)
+  }
   const lines = [`${width} ${height}`]
   for (let y = 0; y < height; y++) lines.push(runs(Array.from(canvas.pixels.subarray(y * width, (y + 1) * width), hex6)))
   return `${lines.join("\n")}\n`
