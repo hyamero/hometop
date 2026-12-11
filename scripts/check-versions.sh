@@ -1,6 +1,8 @@
 #!/bin/sh
-# Usage: check-versions.sh <tag>. Fails unless the tag, Cargo.toml and the launcher agree.
+# Usage: check-versions.sh <tag> [staged-dir]. Fails unless the tag, Cargo.toml, the launcher and its pins
+# (and, given stage-npm.sh output, every staged package) agree.
 set -eu
+staged_dir=${2:+$(cd "$2" && pwd)}
 cd "$(dirname "$0")/.."
 
 cargo_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
@@ -20,4 +22,14 @@ fi
 if [ "${1:-}" != "v$cargo_version" ]; then
   echo "Tag ${1:-<none>} does not match version v$cargo_version"
   exit 1
+fi
+
+if [ -n "$staged_dir" ]; then
+  for manifest in "$staged_dir"/*/package.json; do
+    staged=$(node -p "require('$manifest').version")
+    if [ "$staged" != "$cargo_version" ]; then
+      echo "$manifest is $staged but Cargo.toml is $cargo_version"
+      exit 1
+    fi
+  done
 fi

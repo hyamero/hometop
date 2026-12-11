@@ -2,6 +2,11 @@
   "name": "hometop",
   "version": "0.2.0",
   "description": "A terminal dashboard for your Mac",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hyamero/hometop.git"
+  },
+  "homepage": "https://github.com/hyamero/hometop",
   "license": "Apache-2.0",
   "bin": { "hometop": "bin/hometop.js" },
   "optionalDependencies": {

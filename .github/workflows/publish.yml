@@ -34,11 +34,20 @@ jobs:
           target/aarch64-apple-darwin/release/hometop
           target/x86_64-apple-darwin/release/hometop
 
+      - run: scripts/check-versions.sh "$GITHUB_REF_NAME" npm/dist
+
       # Trusted publishing needs npm 11.5.1 or newer; the major is pinned so a new npm can't change a release.
       - run: npm install -g npm@11
 
-      # The launcher depends on the platform packages, so they go first.
+      # The launcher depends on the platform packages, so they go first. A version that is already
+      # on the registry is skipped so a failed release can be re-run.
       - run: |
           for package in darwin-arm64 darwin-x64 hometop; do
+            name=$(node -p "require('./npm/dist/$package/package.json').name")
+            version=$(node -p "require('./npm/dist/$package/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already published, skipping"
+              continue
+            fi
             (cd "npm/dist/$package" && npm publish --access public)
           done

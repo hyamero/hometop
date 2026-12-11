@@ -54,6 +54,14 @@ fn launcher_runs_the_binary() {
     } else {
         "darwin-x64"
     };
+    for package in ["darwin-arm64", "darwin-x64", "hometop"] {
+        let manifest = fs::read_to_string(dist.join(package).join("package.json")).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(
+            manifest["repository"]["url"], "git+https://github.com/hyamero/hometop.git",
+            "{package}"
+        );
+    }
     let mut tarball_args = vec!["install".to_owned()];
     for package in ["darwin-arm64", "darwin-x64", "hometop"] {
         let json = run(npm(&dist.join(package), &cache).args([

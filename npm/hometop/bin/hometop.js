@@ -17,6 +17,10 @@ if (!binary) {
   process.exit(1)
 }
 
-const { status, signal } = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" })
+const { status, signal, error } = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" })
+if (error) {
+  console.error(error.message)
+  process.exit(1)
+}
 if (signal) process.kill(process.pid, signal)
 process.exit(status ?? 1)
