@@ -184,11 +184,16 @@ Its own cache lives in `~/.cache/hometop`.
 ## Development
 
 ```sh
-cargo run                    # run from source
+cargo build && target/debug/hometop   # run from source
 cargo test                   # tests, including the 0.1.0 golden fixtures
 cargo clippy --all-targets -- -D warnings
 python3 -I scripts/bench.py out.json -- target/release/hometop   # CPU, memory and startup
 ```
+
+`.cargo/config.toml` sets `TZ=UTC` for every cargo command, overriding your
+own `TZ`, because the golden fixtures were recorded in UTC and the tests run in
+parallel threads that must not change the environment. `cargo run` therefore
+shows a UTC clock; run the built binary, as above, to see your own.
 
 `cargo xtask update-prices` regenerates `data/prices.json` from LiteLLM.
 After adding or updating a dependency, run

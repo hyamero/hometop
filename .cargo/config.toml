@@ -1,4 +1,5 @@
 [env]
+# The golden fixtures were recorded in UTC. This applies to `cargo run` too; see README's Development section.
 TZ = { value = "UTC", force = true }
 
 [alias]
