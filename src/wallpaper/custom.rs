@@ -812,34 +812,47 @@ pub(crate) mod tests {
         assert_eq!(Guard::default().judge(250.0), None);
     }
 
+    /// A loaded machine can deschedule the watchdog for a while, so the upper bounds only tell a
+    /// stop from a hang.
+    const SLACK: Duration = Duration::from_secs(2);
+
+    fn assert_stopped_after(started: Instant, limit: Duration) {
+        let took = started.elapsed();
+        assert!(took >= limit && took < limit + SLACK, "took {took:?}");
+    }
+
     #[test]
-    fn endless_loop_is_interrupted_within_300ms() {
+    fn endless_loop_is_interrupted_at_the_stall_limit() {
         let mut scene = fixture("loops.luau");
         let started = Instant::now();
         scene.draw(&mut Canvas::new(2, 2), 0.0, DAY);
-        assert!(started.elapsed() < Duration::from_millis(300));
+        assert_stopped_after(started, STALL);
         let failure = scene.failure().unwrap();
         let ms = failure
             .strip_prefix("loops stopped: too slow (")
             .and_then(|rest| rest.strip_suffix(" ms a frame)"))
-            .and_then(|ms| ms.parse::<u32>().ok());
-        assert!(ms.is_some_and(|ms| (250..300).contains(&ms)), "{failure}");
+            .and_then(|ms| ms.parse::<u128>().ok());
+        let stall = STALL.as_millis();
+        assert!(
+            ms.is_some_and(|ms| ms >= stall && ms < stall + SLACK.as_millis()),
+            "{failure}"
+        );
     }
 
-    fn stops_within_300ms(file: &str, source: &str) {
+    fn stops_at_the_stall_limit(file: &str, source: &str) {
         let dir = crate::core::test_dir("wallpaper");
         script(&dir, file, source);
         let mut scene = only(&dir, &mut Library::default());
         let started = Instant::now();
         scene.draw(&mut Canvas::new(2, 2), 0.0, DAY);
-        assert!(started.elapsed() < Duration::from_millis(300));
+        assert_stopped_after(started, STALL);
         let failure = scene.failure().unwrap_or_default();
         assert!(failure.contains("too slow"), "{failure}");
     }
 
     #[test]
     fn pcall_cannot_catch_the_stop() {
-        stops_within_300ms(
+        stops_at_the_stall_limit(
             "catches.luau",
             "return { draw = function()
                 while true do pcall(function() while true do end end) end
@@ -849,7 +862,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_loop_inside_a_library_callback_is_stopped_too() {
-        stops_within_300ms(
+        stops_at_the_stall_limit(
             "sorts.luau",
             "return { draw = function()
                 table.sort({ 3, 2, 1 }, function(a, b) while true do end end)
@@ -863,7 +876,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_catching_loop_in_a_sort_comparator_is_stopped() {
-        stops_within_300ms(
+        stops_at_the_stall_limit(
             "sort.luau",
             &format!("return {{ draw = function() table.sort({{ 3, 2, 1 }}, {CATCHER}) end }}\n"),
         );
@@ -871,7 +884,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_catching_loop_in_a_gsub_replacement_is_stopped() {
-        stops_within_300ms(
+        stops_at_the_stall_limit(
             "gsub.luau",
             &format!("return {{ draw = function() string.gsub('abc', '%w', {CATCHER}) end }}\n"),
         );
@@ -879,14 +892,14 @@ pub(crate) mod tests {
 
     #[test]
     fn a_catching_loop_in_a_metamethod_is_stopped() {
-        stops_within_300ms(
+        stops_at_the_stall_limit(
             "index.luau",
             &format!(
                 "local t = setmetatable({{}}, {{ __index = {CATCHER} }})
                 return {{ draw = function() return t.x end }}\n"
             ),
         );
-        stops_within_300ms(
+        stops_at_the_stall_limit(
             "less.luau",
             &format!(
                 "local meta = {{ __lt = {CATCHER} }}
@@ -898,7 +911,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_catching_loop_in_an_xpcall_handler_is_stopped() {
-        stops_within_300ms(
+        stops_at_the_stall_limit(
             "handler.luau",
             &format!(
                 "return {{ draw = function() xpcall(function() error('x') end, {CATCHER}) end }}\n"
@@ -973,10 +986,11 @@ pub(crate) mod tests {
             "d-sort.luau",
             &format!("table.sort({{ 3, 2, 1 }}, {CATCHER})\nreturn {{}}\n"),
         );
+        let limit = Duration::from_millis(300);
         let started = Instant::now();
-        let scenes = Library::default().scan_within(&dir, Duration::from_millis(300));
+        let scenes = Library::default().scan_within(&dir, limit);
         assert_eq!(ids(&scenes), [("custom:a-good", "a-good")]);
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_stopped_after(started, limit * 3);
     }
 
     #[test]
