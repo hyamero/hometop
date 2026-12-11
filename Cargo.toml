@@ -17,11 +17,15 @@ strip = true
 [dependencies]
 libc = "0.2.191"
 libm = "0.2.16"
+mach2 = "0.8.1"
 mlua = { version = "0.12.3", features = ["luau", "vendored"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFBase", "CFArray", "CFDictionary", "CFNumber", "CFString"] }
+objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "hidsystem", "ps"] }
 ratatui = { version = "0.30", default-features = false }
 ryu-js = "1.0.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["gpu"] }
 
 # Unoptimised, Luau and mlua's call path run a wallpaper script several times slower in dev builds,
 # so scripts trip the frame-time limits that release builds meet. luau0-src turns Luau's asserts
