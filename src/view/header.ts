@@ -29,7 +29,7 @@ export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number | 
   if (now === null) return
   const clock = clockText(now)
   const rightEdge = rect.x + rect.columns - 1
-  const prefixes = name ? [`${greeting(now)}, ${name} · `, `${name} · `, ""] : [""]
+  const prefixes = name ? [`${greeting(now, name)} · `, `${name} · `, ""] : [""]
   const prefix = prefixes.find((candidate) => rightEdge - widthOf(candidate) - widthOf(clock) > x)
   if (prefix === undefined) return
   const clockX = text(frame, rightEdge - widthOf(prefix) - widthOf(clock), rect.y, prefix, look.muted)
