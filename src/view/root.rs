@@ -1,4 +1,4 @@
-//! The whole screen (`root.ts`): the header, the current tab's boxes, the hint bar, and the tip.
+//! The whole screen: the header, the current tab's boxes, the hint bar, and the tip.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -70,7 +70,7 @@ impl Ui {
 
     /// Drops the kept frame, so the next draw is a full one even if a tick was requested. Call it
     /// for every key, paste and mouse report and for every change to the state a tick does not make
-    /// (data, the clock), as 0.1.0's `onKey` and `redraw` do; otherwise a tick shows stale boxes.
+    /// (data, the clock); otherwise a tick shows stale boxes.
     pub fn invalidate_still(&mut self) {
         self.still.invalidate();
     }
@@ -83,8 +83,8 @@ impl Ui {
     }
 
     /// True while a ripple or a click on the scene is still playing out. A tick reads it before
-    /// drawing to arm the next one with `wallpaper::delay_ms`, as `tickWallpaper` does, so the tick
-    /// on which the ripples come to rest still came at 30 fps.
+    /// drawing to arm the next one with `wallpaper::delay_ms`, so the tick on which the ripples
+    /// come to rest still came at 30 fps.
     pub fn wallpaper_busy(&mut self, state: &State) -> bool {
         self.wallpaper.busy(state)
     }

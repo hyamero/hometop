@@ -1,4 +1,5 @@
-//! JavaScript number and string semantics that 0.1.0's output depends on.
+//! JavaScript number and string semantics, which the golden fixtures and the files shared with
+//! 0.1.0 were written with.
 
 pub use super::jssort::js_sort_by;
 

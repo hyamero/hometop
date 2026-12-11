@@ -1,4 +1,4 @@
-//! Waves on a height field (`ripples.ts`).
+//! Waves on a height field.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{exp, pow};
@@ -18,7 +18,8 @@ const HIGHLIGHT: u32 = 0xe8f6ff;
 const SHINE: f64 = 0.12;
 
 /// Waves on a height field: each pixel is pulled toward its neighbours' average and overshoots, so a drop
-/// rings outward. Heights are stored as `f32`, as 0.1.0's `Float32Array`s round them, and computed in `f64`.
+/// rings outward. Heights are computed in `f64` and stored as `f32`, the rounding the golden frames were
+/// drawn with.
 #[derive(Clone, Debug)]
 pub struct Ripples {
     width: usize,
@@ -71,7 +72,7 @@ impl Ripples {
     }
 
     /// `x` and `y` pick the pixel through its linear index, so a column left of the edge reads the row
-    /// above's last pixel, as 0.1.0 does.
+    /// above's last pixel, which the golden frames depend on.
     pub fn drop(&mut self, x: f64, y: f64, strength: f64) {
         let width = self.width as f64;
         let height = self.height as f64;

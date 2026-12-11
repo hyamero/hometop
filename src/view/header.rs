@@ -1,4 +1,4 @@
-//! The top rows (`header.ts`): the brand, the tabs with the active one underlined, and the
+//! The top rows: the brand, the tabs with the active one underlined, and the
 //! greeting and clock on the right.
 
 use ratatui::buffer::Buffer;

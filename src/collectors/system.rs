@@ -1,4 +1,4 @@
-//! Machine stats for the System tab (`collectors/system.ts`), read from the kernel instead of
+//! Machine stats for the System tab, read from the kernel instead of
 //! `vm_stat`, `sysctl`, `netstat`, `df`, `pmset` and `ioreg`, with each command's arithmetic kept.
 
 use crate::core::num::{js_max, js_round};
@@ -41,7 +41,7 @@ const MEGABYTE: f64 = 1024.0 * 1024.0;
 /// `df -k`'s block size.
 const DF_BLOCK: u64 = 1024;
 
-/// The page counts `vm_stat` prints that 0.1.0's memory split reads.
+/// The page counts `vm_stat` prints that the memory split reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VmStats {
     pub page_size: u64,
@@ -57,7 +57,7 @@ pub struct VmStats {
     pub file_backed: u64,
 }
 
-/// Splits memory into Activity Monitor's categories (`parseVmStat`). Swap comes from its own sysctl,
+/// Splits memory into Activity Monitor's categories. Swap comes from its own sysctl,
 /// so its fields are left at zero here.
 pub fn memory_from_vm_stats(stats: &VmStats, total: f64) -> Memory {
     let bytes = |pages: u64| pages as f64 * stats.page_size as f64;
@@ -85,7 +85,8 @@ pub struct Swap {
     pub total: f64,
 }
 
-/// `sysctl vm.swapusage` prints megabytes with `%.2f`, and 0.1.0 read that figure back.
+/// Swap in megabytes rounded with `%.2f`, as `sysctl vm.swapusage` prints them, so the figures
+/// match `sysctl`'s.
 pub fn swap_from_usage(total_bytes: u64, used_bytes: u64) -> Swap {
     let printed = |bytes: u64| {
         format!("{:.2}", bytes as f64 / MEGABYTE)
@@ -122,7 +123,7 @@ fn busy_and_total(ticks: &CpuTicks) -> (f64, f64) {
     (busy, busy + ticks.idle)
 }
 
-/// Total and per-core busy percentages between two readings (`cpuUsage`).
+/// Total and per-core busy percentages between two readings.
 pub fn cpu_usage(prev: &[CpuTicks], next: &[CpuTicks]) -> (f64, Vec<f64>) {
     let mut busy_sum = 0.0;
     let mut total_sum = 0.0;
@@ -154,7 +155,7 @@ pub fn cpu_usage(prev: &[CpuTicks], next: &[CpuTicks]) -> (f64, Vec<f64>) {
     (total, cores)
 }
 
-/// Bytes in and out summed over every interface but loopback, each name once (`parseNetstat`).
+/// Bytes in and out summed over every interface but loopback, each name once.
 pub fn net_totals<'a>(interfaces: impl IntoIterator<Item = (&'a str, u64, u64)>) -> (f64, f64) {
     let mut seen = HashSet::new();
     interfaces
@@ -175,7 +176,7 @@ fn is_user_volume(mount: &str) -> bool {
     mount.starts_with("/Volumes/") && mount != "/Volumes/Recovery"
 }
 
-/// The main disk and the user's volumes out of `df -kl`'s list (`parseDf`).
+/// The main disk and the user's volumes out of `df -kl`'s list.
 pub fn pick_disks(all: Vec<Volume>) -> Disks {
     let main = all
         .iter()
@@ -211,7 +212,7 @@ pub struct PowerSource {
     pub is_finishing_charge: bool,
 }
 
-/// The first internal battery with a percentage, as `parsePmset` found it in `pmset -g batt`'s lines.
+/// The first internal battery with a percentage.
 pub fn battery_from_sources(sources: &[PowerSource]) -> Option<Battery> {
     sources.iter().find_map(|source| {
         if !source.name.as_deref()?.contains("InternalBattery") {
@@ -236,7 +237,7 @@ pub fn battery_from_sources(sources: &[PowerSource]) -> Option<Battery> {
     })
 }
 
-/// Swap, battery and volumes change slowly, so 0.1.0 read them every 30 seconds.
+/// Swap, battery and volumes change slowly, so they are read every 30 seconds.
 pub fn slow_sources_due(last: Option<f64>, now: f64) -> bool {
     last.is_none_or(|at| now - at >= SLOW_SOURCES_EVERY_MS)
 }
@@ -529,8 +530,8 @@ fn space_used(path: &CStr) -> Option<u64> {
     (result == 0).then_some(reply.bytes)
 }
 
-/// One `df -kl` row as 0.1.0 parsed it, or `None` when its regex would have skipped the row
-/// (a file system without inodes prints `-` where it wanted a percentage).
+/// One volume as `df -kl` lists it, or `None` for a file system without inodes, where `df` prints
+/// `-` for the percentage and the list leaves the volume out.
 fn df_volume(path: &CStr, mount: String, listed: &libc::statfs) -> Option<Volume> {
     let mut stats = *listed;
     // SAFETY: `path` is NUL-terminated and `stats` is a writable `statfs`.
@@ -772,7 +773,7 @@ mod tests {
         std::fs::read_to_string(path).expect("fixture")
     }
 
-    /// `vm_stat`'s page counts by the names it prints, as `vmStatPages` read them.
+    /// `vm_stat`'s page counts by the names it prints.
     fn vm_stats_from_text(text: &str) -> VmStats {
         let count = |name: &str| {
             text.lines()
@@ -871,7 +872,8 @@ mod tests {
         assert_eq!(cpu_usage(&[], &[cpu(1.0, 1.0, 1.0)]), (0.0, vec![0.0]));
     }
 
-    /// `netstat -ib`'s `<Link#` rows as (name, in bytes, out bytes), read from the right as 0.1.0 did.
+    /// `netstat -ib`'s `<Link#` rows as (name, in bytes, out bytes), read from the right, as rows
+    /// without a hardware address (lo0) have one column fewer.
     fn link_rows(text: &str) -> Vec<(String, u64, u64)> {
         text.lines()
             .filter(|line| line.contains("<Link#"))

@@ -1,4 +1,4 @@
-//! `config.json`, read and written exactly as 0.1.0 does so either version can open the other's file.
+//! `config.json`, in the format 0.1.0 reads and writes too, so either version can open the other's file.
 
 use crate::core::paths::Env;
 use crate::core::types::ToolId;
@@ -104,7 +104,7 @@ pub fn default_config() -> Config {
 const RETIRED_SCENES: [&str; 5] = ["garden", "lanterns", "frozen", "stream", "zen"];
 const RETIRED_SCENE_HOME: &str = "lily";
 
-/// The strings of a JSON array that are in `allowed`, in order and with repeats, as 0.1.0 kept them.
+/// The strings of a JSON array that are in `allowed`, in order and with repeats.
 fn strings_in<'a>(value: Option<&'a Value>, allowed: &[&str]) -> Vec<&'a str> {
     value
         .and_then(Value::as_array)
@@ -118,7 +118,7 @@ fn strings_in<'a>(value: Option<&'a Value>, allowed: &[&str]) -> Vec<&'a str> {
         .unwrap_or_default()
 }
 
-/// Mirrors 0.1.0's `parseConfig`: a JSON object or array is a config and each field that is missing or wrong
+/// A JSON object or array is a config and each field that is missing or wrong
 /// falls back on its own; anything else gives `defaults`. Read through `Value` so a duplicate key keeps its last
 /// value and `2000.0` is 2000, as `JSON.parse` has it.
 pub fn parse_config(text: &str, defaults: Config) -> Config {

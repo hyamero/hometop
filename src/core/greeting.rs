@@ -77,7 +77,8 @@ pub fn phrases_for(now: f64) -> Vec<String> {
     phrases
 }
 
-/// FNV-1a over the first UTF-16 unit of each character, as 0.1.0 hashed it.
+/// FNV-1a over the first UTF-16 unit of each character: the hash the golden screens' greetings were
+/// picked with.
 fn hash(text: &str) -> u32 {
     let mut value = 2_166_136_261u32 as i32;
     for c in text.chars() {

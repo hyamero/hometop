@@ -1,4 +1,4 @@
-//! Mountain ranges under a sky that follows the clock (`ridgeline.ts`).
+//! Mountain ranges under a sky that follows the clock.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{pow, sin};

@@ -1,4 +1,4 @@
-//! The System tab's boxes (`system.ts`): cpu, mem, net, disks and proc.
+//! The System tab's boxes: cpu, mem, net, disks and proc.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

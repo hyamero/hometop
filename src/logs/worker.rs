@@ -1,4 +1,4 @@
-//! The usage scanner's thread (`worker.ts`): loads the index, scans, reports, saves, and rescans every 30 s.
+//! The usage scanner's thread: loads the index, scans, reports, saves, and rescans every 30 s.
 
 use super::cache::{IndexCache, load_cache, save_cache};
 use super::scan::scan_all;

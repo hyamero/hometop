@@ -1,4 +1,4 @@
-//! The greeting beside the mac rows and the pixel-lettered logo (`banner.ts`).
+//! The greeting beside the mac rows and the pixel-lettered logo.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

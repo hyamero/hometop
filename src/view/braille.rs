@@ -1,5 +1,4 @@
-//! Braille graphs: two values side by side in each cell, four dot rows to a cell row
-//! (`braille.ts`).
+//! Braille graphs: two values side by side in each cell, four dot rows to a cell row.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

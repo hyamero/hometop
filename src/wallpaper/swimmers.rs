@@ -1,4 +1,4 @@
-//! Paths, bodies and schools the pond's swimmers are made of (`swimmers.ts`).
+//! Paths, bodies and schools the pond's swimmers are made of.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{hypot, sin};
@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 pub type Point = (f64, f64);
 
-/// The box fish swim in (`Box` in `swimmers.ts`).
+/// The box fish swim in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Area {
     pub x: f64,

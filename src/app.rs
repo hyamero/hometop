@@ -128,7 +128,8 @@ impl Dashboard {
         now.saturating_duration_since(self.input_at).as_millis() as u64
     }
 
-    /// 0.1.0's `redraw()`: for a state change a tick doesn't make (data, the clock).
+    /// For a state change a wallpaper tick doesn't make (data, the clock): the kept frame goes, so
+    /// the next draw is a full one at the current time.
     pub fn changed(&mut self) {
         self.ui.invalidate_still();
         self.state.now = now_ms();
@@ -158,8 +159,8 @@ impl Dashboard {
         reaction
     }
 
-    /// What `onKey` does before anything else, for every key, paste and mouse report: the kept
-    /// frame is stale, and input after an idle spell brings the wallpaper back to speed at once.
+    /// Before anything else, for every key, paste and mouse report: the kept frame is stale, and
+    /// input after an idle spell brings the wallpaper back to speed at once.
     fn touched(&mut self, now: Instant) {
         self.ui.invalidate_still();
         let was_idle = is_idle(self.idle_ms(now));
@@ -215,8 +216,8 @@ impl Dashboard {
         }
     }
 
-    /// `tickWallpaper`: a frame where only the wallpaper moves, and the next tick armed from now
-    /// with busy read before this one draws.
+    /// A frame where only the wallpaper moves, and the next tick armed from now with busy read
+    /// before this one draws.
     fn tick(&mut self, now: Instant) {
         if self.wallpaper_due.is_none_or(|due| due > now) {
             return;
@@ -289,8 +290,7 @@ impl App {
         Ok(())
     }
 
-    /// `scanWallpapers`: the scripts in the wallpapers folder, run on this thread since a Luau VM
-    /// can't leave it.
+    /// The scripts in the wallpapers folder, run on this thread since a Luau VM can't leave it.
     fn scan_wallpapers(&mut self) {
         let scenes = self.library.scan(&wallpapers_dir(&self.env));
         let dashboard = &mut self.dashboard;
@@ -507,8 +507,8 @@ pub fn run() -> io::Result<()> {
     started
 }
 
-/// The first frame, then everything 0.1.0 starts after it: the cached calendar, the threads, the
-/// clock and the wallpaper scripts.
+/// The first frame, then what can wait until it is on screen: the cached calendar, the threads,
+/// the clock and the wallpaper scripts.
 fn start(app: &mut App, temps: Option<TempsReader>, tx: mpsc::Sender<Event>) -> io::Result<()> {
     terminal::spawn_input(tx.clone())?;
     terminal::spawn_signals(tx.clone())?;

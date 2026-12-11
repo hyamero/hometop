@@ -1,4 +1,4 @@
-//! Clicks on a scene, played out on the scene's own clock (`touches.ts`).
+//! Clicks on a scene, played out on the scene's own clock.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {

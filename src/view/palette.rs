@@ -1,4 +1,4 @@
-//! 0.1.0's colours and the inks the views draw with (`palette.ts`). These go through tui's style
+//! The colours and the inks the views draw with. These go through tui's style
 //! tables, not packed colours, so they reach the terminal exactly as written.
 
 use ratatui::style::Modifier;

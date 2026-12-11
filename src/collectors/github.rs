@@ -1,4 +1,4 @@
-//! The GitHub contribution calendar (`collectors/github.ts`).
+//! The GitHub contribution calendar.
 
 use std::collections::HashMap;
 use std::fs;
@@ -80,7 +80,7 @@ pub fn parse_calendar(body: &Value) -> Result<Calendar, String> {
     })
 }
 
-/// What 0.1.0 said about a failed `gh`, from the error's code and stderr.
+/// The message a failed `gh` shows, from the error's code and stderr.
 fn gh_failure(error: ExecError) -> String {
     let (code, stderr) = match error {
         ExecError::NotFound => return "gh not installed".to_string(),
@@ -197,7 +197,8 @@ fn read_calendar(value: &Value) -> Option<Calendar> {
     })
 }
 
-/// The cache 0.1.0 wrote, or `None` when it is missing, unreadable, or not shaped like one.
+/// The saved calendar, a file 0.1.0 reads and writes too, or `None` when it is missing,
+/// unreadable, or not shaped like one.
 pub fn load_calendar_cache(dir: &Path) -> Option<CachedCalendar> {
     let bytes = fs::read(dir.join(CACHE_FILE)).ok()?;
     let value = parse_json(&String::from_utf8_lossy(&bytes))?;
@@ -216,7 +217,8 @@ fn number(n: f64) -> String {
     }
 }
 
-/// `JSON.stringify(value)` with 0.1.0's key order.
+/// `JSON.stringify(value)`, keys in the order 0.1.0 writes them, so the file the two versions share
+/// reads the same whichever wrote it.
 fn cache_json(value: &CachedCalendar) -> String {
     let calendar = &value.calendar;
     let days: Vec<String> = calendar

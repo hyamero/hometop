@@ -1,4 +1,4 @@
-//! Gas panning under twinkling stars (`nebula.ts`).
+//! Gas panning under twinkling stars.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{cos, pow, sin};

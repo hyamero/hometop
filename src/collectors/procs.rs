@@ -1,4 +1,4 @@
-//! The process list from `/bin/ps` (`processes()` in `collectors/system.ts`).
+//! The process list from `/bin/ps`.
 
 use crate::core::exec;
 use crate::core::num::{is_js_space, js_to_number};
@@ -81,8 +81,8 @@ pub fn with_commands(processes: Vec<Proc>, args: &str) -> Vec<Proc> {
         .collect()
 }
 
-/// Every process, busiest first, with its command line. 0.1.0 showed an empty list when `ps` failed,
-/// so a caller records `unwrap_or_default()`; the error says why for logging.
+/// Every process, busiest first, with its command line. A failed `ps` shows as an empty list, so a
+/// caller records `unwrap_or_default()`; the error says why for logging.
 pub fn processes() -> io::Result<Vec<Proc>> {
     let (list, args) = thread::scope(|scope| {
         let args = scope.spawn(|| exec::run(PS, &["-Aeo", "pid,args"], PS_TIMEOUT));

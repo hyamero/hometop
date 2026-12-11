@@ -1,4 +1,4 @@
-//! The AI tab's boxes (`ai.ts`): limits, the daily token chart (which the Overview shares) and models.
+//! The AI tab's boxes: limits, the daily token chart (which the Overview shares) and models.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -299,7 +299,7 @@ fn draw_models(
     }
 }
 
-/// `formatDay` without a trailing ` yyyy`.
+/// `format_day` without a trailing ` yyyy`.
 fn short_day(day: &str) -> String {
     let formatted = format_day(day);
     let bytes = formatted.as_bytes();

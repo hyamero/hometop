@@ -1,4 +1,4 @@
-//! Catfish trailing their barbels (`species/catfish.ts`).
+//! Catfish trailing their barbels.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, cos, hypot, sin};

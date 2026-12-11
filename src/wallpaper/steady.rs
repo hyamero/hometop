@@ -1,4 +1,4 @@
-//! Shimmer damping for the wallpaper's pixels (`steady.ts`).
+//! Shimmer damping for the wallpaper's pixels.
 
 /// Holds each pixel's shown colour until the picture moves it visibly, so faint shimmer does not rewrite
 /// terminal cells.

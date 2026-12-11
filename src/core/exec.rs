@@ -1,4 +1,4 @@
-//! `execFile` as 0.1.0 called it: stdout on a zero exit, an error otherwise.
+//! Commands run with Node `execFile`'s contract: stdout on a zero exit, an error otherwise.
 
 use std::collections::HashMap;
 use std::io::Read;

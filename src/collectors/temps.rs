@@ -42,12 +42,13 @@ unsafe extern "C" {
     fn IOHIDEventGetFloatValue(event: &IOHIDEvent, field: u32) -> f64;
 }
 
-/// `temps.ts` drops anything outside (0, 130] once the helper's line is parsed.
+/// A reading outside (0, 130] °C is not a real temperature.
 fn plausible(value: f64) -> Option<f64> {
     (value.is_finite() && value > 0.0 && value <= 130.0).then_some(value)
 }
 
-/// The helper printed each figure with `%.1f`, and `temps.ts` read that text back.
+/// One decimal, rounded through text as `%.1f` prints it, so a reading carries no float noise past
+/// the tenths.
 fn printed(value: f64) -> f64 {
     format!("{value:.1}").parse().unwrap_or(f64::NAN)
 }

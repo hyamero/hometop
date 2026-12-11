@@ -1,4 +1,4 @@
-//! Line charts drawn as braille dots, with axes, a legend and a hover crosshair (`chart.ts`).
+//! Line charts drawn as braille dots, with axes, a legend and a hover crosshair.
 
 use std::collections::BTreeMap;
 

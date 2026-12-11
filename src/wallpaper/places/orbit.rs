@@ -1,4 +1,4 @@
-//! A planet's lit edge and a sunrise over it (`orbit.ts`).
+//! A planet's lit edge and a sunrise over it.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, cos, exp, hypot, pow, sin, sqrt};

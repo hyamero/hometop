@@ -1,4 +1,4 @@
-//! The click targets one full frame registered (`clicks.ts`).
+//! The click targets one full frame registered.
 
 use ratatui::layout::Rect;
 

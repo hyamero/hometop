@@ -1,4 +1,4 @@
-//! A red bridge over a stream under autumn maples (`maple.ts`).
+//! A red bridge over a stream under autumn maples.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{cos, hypot, sin};

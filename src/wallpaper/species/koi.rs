@@ -1,4 +1,4 @@
-//! Koi (`species/koi.ts`).
+//! Koi.
 
 use crate::core::color::mix;
 use crate::core::jsmath::sin;

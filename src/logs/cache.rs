@@ -1,5 +1,5 @@
-//! The scan index kept between runs (`cache.ts`): 0.1.0's `index-v1.json` shape, saved as `index-v2.json` with
-//! `version: 2`.
+//! The scan index kept between runs: the shape of 0.1.0's `index-v1.json`, saved as `index-v2.json`
+//! with `version: 2`.
 
 use super::rollup::Rollup;
 use crate::core::json::parse_json;
@@ -57,8 +57,7 @@ pub fn load_cache(dir: &Path) -> IndexCache {
     }
 }
 
-/// `hasCacheShape` and then `{ ...emptyCache(), ...parsed }`: a missing field is empty, but one of the wrong kind
-/// (`files: null`) drops the whole index.
+/// A missing field is empty, but one of the wrong kind (`files: null`) drops the whole index.
 fn parse_cache(text: &str, version: f64) -> Option<IndexCache> {
     let parsed = parse_json(text)?;
     let object = parsed.as_object()?;
@@ -217,7 +216,7 @@ pub(crate) fn uv_error(errno: i32) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// `JSON.stringify(cache)`, streamed: numbers as JS prints them, NaN and infinities as `null`, keys in 0.1.0's order.
+/// `JSON.stringify(cache)`, streamed: numbers as JS prints them, NaN and infinities as `null`, keys in `index-v1.json`'s order.
 fn write_cache(out: &mut impl Write, cache: &IndexCache) -> io::Result<()> {
     out.write_all(b"{\"version\":")?;
     number(out, VERSION)?;

@@ -1,4 +1,4 @@
-//! A hen and her ducklings, and a drake on a big pond, paddling on the surface (`species/ducks.ts`).
+//! A hen and her ducklings, and a drake on a big pond, paddling on the surface.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, hypot, sin};

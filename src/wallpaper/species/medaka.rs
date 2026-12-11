@@ -1,4 +1,4 @@
-//! Schools of medaka (`species/medaka.ts`).
+//! Schools of medaka.
 
 use crate::core::color::mix;
 use crate::core::jsmath::sin;

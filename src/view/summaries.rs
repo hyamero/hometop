@@ -1,4 +1,4 @@
-//! Usage summaries as the views ask for them (`summaries.ts`), worked out once per snapshot.
+//! Usage summaries as the views ask for them, worked out once per snapshot.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,7 +10,7 @@ use crate::state::UsageSnapshot;
 
 /// The summaries already worked out from one snapshot's entries. Usage only changes when the
 /// worker sends a new snapshot, but the dashboard redraws on every sample, key and mouse move.
-/// A copy of a snapshot starts with none, as a new entries array did in 0.1.0.
+/// A copy of a snapshot starts with none and works its own out.
 #[derive(Default)]
 pub struct SummaryCache(RefCell<HashMap<String, Summary>>);
 
@@ -52,7 +52,8 @@ pub fn summary_of(usage: Option<&UsageSnapshot>, filter: &SummaryFilter) -> Summ
     summary
 }
 
-/// Sums each tool's summary in `tools` order, as 0.1.0 adds them.
+/// Sums each tool's summary in `tools` order, the order the golden totals were added in: float
+/// sums depend on it.
 pub fn summary_across(
     usage: Option<&UsageSnapshot>,
     tools: &[ToolId],

@@ -1,4 +1,4 @@
-//! A screen of half-cell pixels (`pixels.ts`): blocks of colour drawn as `▀` cells, two pixels a cell.
+//! A screen of half-cell pixels: blocks of colour drawn as `▀` cells, two pixels a cell.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

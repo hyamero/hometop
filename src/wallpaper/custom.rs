@@ -1,4 +1,4 @@
-//! Wallpapers written in Luau, from the wallpapers folder (`custom.ts`). A script returns
+//! Wallpapers written in Luau, from the wallpapers folder. A script returns
 //! `{ name?, surface? = "water", draw = function(canvas, seconds, mood) }` and runs in its own
 //! sandboxed VM, stopped when it is too slow or fails, until its file changes.
 
@@ -44,8 +44,8 @@ type Version = (String, SystemTime);
 const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
 
 /// The scripts found so far, kept across scans. A file that has not changed hands back the scene
-/// already loaded, its VM, state and any failure included, as 0.1.0's module cache kept a
-/// module; a file that would not load is not run again until it changes. The app keeps one for
+/// already loaded, its VM, state and any failure included; a file that would not load is not run
+/// again until it changes. The app keeps one for
 /// its whole life.
 #[derive(Default)]
 pub struct Library {
@@ -481,7 +481,7 @@ impl UserData for ScriptCanvas {
     }
 }
 
-/// The times of the last 30 frames, judged as 0.1.0's `guardScene` judges them.
+/// The times of the last 30 frames, from which a scene is judged too slow to keep.
 #[derive(Default)]
 struct Guard {
     spent: VecDeque<f64>,

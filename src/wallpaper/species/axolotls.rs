@@ -1,4 +1,4 @@
-//! Axolotls walking along the bottom (`species/axolotls.ts`).
+//! Axolotls walking along the bottom.
 
 use crate::core::color::mix;
 use crate::core::jsmath::sin;

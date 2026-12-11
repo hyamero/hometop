@@ -1,4 +1,4 @@
-//! Usage records summed per local day, tool and model (`rollup.ts`).
+//! Usage records summed per local day, tool and model.
 
 use crate::core::json::total_tokens;
 use crate::core::num::{js_max, js_sort_by};

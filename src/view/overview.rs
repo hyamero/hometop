@@ -1,4 +1,4 @@
-//! The Overview tab's boxes (`overview.ts`): mac, ai, tokens and github.
+//! The Overview tab's boxes: mac, ai, tokens and github.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

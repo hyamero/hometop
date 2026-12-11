@@ -1,4 +1,4 @@
-//! The backdrop behind the menu (`dim.ts`): every cell's colours blended toward the background.
+//! The backdrop behind the menu: every cell's colours blended toward the background.
 
 use ratatui::buffer::Buffer;
 
@@ -37,7 +37,7 @@ mod tests {
         let screen = Screen::from_buffer(&buf);
         assert_eq!(screen.text[0], "ab");
         assert_eq!(screen.attrs[0], [Modifier::empty(); 3]);
-        // Values from 0.1.0's dimScreen at share 0.5 under Node.
+        // Recorded from 0.1.0 under Node, at share 0.5.
         assert_eq!(
             screen.fg[0],
             [Some(0x848484), Some(0x848484), Some(0x737373)]

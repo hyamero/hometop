@@ -1,4 +1,4 @@
-//! A field of tall grass, flowers and butterflies (`meadow.ts`).
+//! A field of tall grass, flowers and butterflies.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, cos, hypot, pow, sin};

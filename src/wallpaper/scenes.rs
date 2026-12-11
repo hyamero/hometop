@@ -1,4 +1,4 @@
-//! What a wallpaper scene is, and the registry of built-in and custom scenes (`scenes.ts`).
+//! What a wallpaper scene is, and the registry of built-in and custom scenes.
 
 use crate::config::WallpaperConfig;
 use crate::wallpaper::canvas::Canvas;

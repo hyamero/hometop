@@ -1,4 +1,4 @@
-//! The last full frame, kept so a wallpaper tick redraws only the wallpaper (`still.ts`).
+//! The last full frame, kept so a wallpaper tick redraws only the wallpaper.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

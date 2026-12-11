@@ -1,4 +1,4 @@
-//! The collector threads and their pacing (`app.ts`'s pollers, `syncTemps` and the usage worker).
+//! The collector threads and their pacing: the pollers, the temperature reader and the usage worker.
 //! `State` stays on the main thread; what a thread's schedule needs from it is shared through
 //! atomics the main thread keeps current.
 
@@ -42,7 +42,7 @@ pub fn earliest_reset(limits: Option<&Limits>, now: f64) -> Option<f64> {
         .reduce(f64::min)
 }
 
-/// `limitPoller`'s delay: the pace, cut short to just after the next reset, never under 5 s.
+/// The limits probe's delay: the pace, cut short to just after the next reset, never under 5 s.
 pub fn probe_delay(
     pace: Pace,
     last_activity: f64,
@@ -201,7 +201,7 @@ impl Collectors {
         }
     }
 
-    /// `syncTemps`: drops the reading shown and starts afresh when temperatures are shown.
+    /// Drops the reading shown and starts afresh when temperatures are shown.
     fn sync_temps(&self, state: &mut State) {
         state.temps = None;
         let Some(temps) = &self.temps else {
@@ -257,7 +257,7 @@ fn system_poller(
 }
 
 /// A fetched calendar is shown even when saving it fails; the failure is shown too and counts
-/// against the poller, as in 0.1.0.
+/// against the poller.
 fn github_poller(env: &Env, tx: Sender<Event>) -> io::Result<Poller> {
     let dir = cache_dir(env);
     Poller::spawn(

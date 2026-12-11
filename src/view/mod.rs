@@ -1,4 +1,4 @@
-//! 0.1.0's screen drawn through `ui`: the header, a tab's boxes, the hint bar, tips and clicks.
+//! The screen drawn through `ui`: the header, a tab's boxes, the hint bar, tips and clicks.
 
 pub mod ai;
 pub mod banner;

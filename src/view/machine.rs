@@ -1,4 +1,4 @@
-//! The mac box's rows (`machine.ts`): CPU, GPU, memory, network and disk, one dotted meter each.
+//! The mac box's rows: CPU, GPU, memory, network and disk, one dotted meter each.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

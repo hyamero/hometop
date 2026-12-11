@@ -1,4 +1,4 @@
-//! The tip a view shows while the pointer is over it (`hover.ts`); one a frame, drawn last.
+//! The tip a view shows while the pointer is over it; one a frame, drawn last.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -147,7 +147,7 @@ mod tests {
     use crate::ui::screen::Screen;
     use crate::view::palette::inks;
 
-    /// One frame of 0.1.0's tip test app: a target at the top right with a tip over it.
+    /// One frame of the recorded tip scene: a target at the top right with a tip over it.
     fn frame(hover: &mut Hover, pointer: Option<(u16, u16)>) -> Vec<String> {
         let mut buf = Buffer::empty(Rect::new(0, 0, 40, 10));
         hover.begin(pointer);

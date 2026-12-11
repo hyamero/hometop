@@ -1,4 +1,4 @@
-//! The wallpaper box (`wallpaper.ts`): the scene in half-block pixels inside its frame, with the
+//! The wallpaper box: the scene in half-block pixels inside its frame, with the
 //! buttons that step the scene, the fish and the mood.
 
 use ratatui::buffer::Buffer;
@@ -37,7 +37,8 @@ pub fn is_idle(idle_ms: u64) -> bool {
     idle_ms >= IDLE_AFTER_MS
 }
 
-/// Milliseconds to the next wallpaper tick, unrounded as 0.1.0 hands it to `setTimeout`.
+/// Milliseconds to the next wallpaper tick, unrounded: the caller rounds up to whole milliseconds,
+/// as `setTimeout` does.
 pub fn delay_ms(idle_ms: u64, busy: bool) -> f64 {
     let fps = if busy {
         BUSY_FPS
@@ -868,7 +869,7 @@ mod tests {
         assert!(row_of(&app, &["┤⁵plain├"]).is_some());
     }
 
-    /// 0.1.0's `tickWallpaper`: busy is read before the tick's frame is drawn, so the tick on which
+    /// Busy is read before the tick's frame is drawn, so the tick on which
     /// the ripples come to rest was still armed at 30 fps.
     #[test]
     fn the_tick_that_stills_the_ripples_is_timed_by_busy_read_before_it() {

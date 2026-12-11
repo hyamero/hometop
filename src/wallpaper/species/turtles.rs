@@ -1,4 +1,4 @@
-//! Turtles paddling slowly (`species/turtles.ts`).
+//! Turtles paddling slowly.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, sin};

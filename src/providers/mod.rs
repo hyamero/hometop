@@ -14,7 +14,7 @@ use opencode::ReadOnlyDb;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// How long a probe's CLI gets to answer before it is SIGKILLed (0.1.0's `firstJsonReply` and `runCommand`).
+/// How long a probe's CLI gets to answer before it is SIGKILLed.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What a log parser keeps between the lines of one file.

@@ -1,4 +1,4 @@
-//! The whole app drawn into a buffer, as 0.1.0's view tests open it (`test/view/helpers.ts`).
+//! The whole app drawn into a buffer, opened as the golden scenarios were recorded.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -49,8 +49,8 @@ impl App {
         self.draw();
     }
 
-    /// A key press, which redraws when it is handled. Every key drops the kept frame, as 0.1.0's
-    /// `onKey` does.
+    /// A key press, which redraws when it is handled. Every key drops the kept frame, as the app's
+    /// key handling does.
     pub fn press(&mut self, shortcut: &str) {
         self.ui.invalidate_still();
         if handle_key(&mut self.state, &Key::press(shortcut)) {

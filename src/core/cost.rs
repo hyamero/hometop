@@ -10,7 +10,7 @@ pub struct Summary {
     pub unpriced: bool,
 }
 
-/// `from` and `to` are inclusive day keys; an empty `model` filters nothing, as `""` was falsy in 0.1.0.
+/// `from` and `to` are inclusive day keys; an empty `model` filters nothing.
 #[derive(Clone, Copy, Debug)]
 pub struct SummaryFilter<'a> {
     pub tool: Option<ToolId>,

@@ -1,4 +1,4 @@
-//! A collector thread on its own schedule (`core/poller.ts`): it runs at once, then again after
+//! A collector thread on its own schedule: it runs at once, then again after
 //! `delay`, read when each run ends, stretched by failures.
 
 use std::io;
@@ -12,7 +12,7 @@ use crate::core::num::js_min;
 pub const MAX_BACKOFF: Duration = Duration::from_secs(600);
 
 /// `min(base * 2 ** (failures - 1), 600 s)` after failures, `base` after a success. Computed in
-/// f64 milliseconds as 0.1.0 does, so a huge power is Infinity and still capped.
+/// f64 milliseconds, so a huge power is Infinity and still capped.
 pub fn backoff(base: Duration, failures: u32) -> Duration {
     if failures == 0 {
         return base;
@@ -125,7 +125,7 @@ impl Poller {
         })
     }
 
-    /// Runs now, as 0.1.0's `now()`; dropped while a run is under way.
+    /// Runs now; dropped, not queued, while a run is under way.
     pub fn wake(&self) {
         let mut control = self.shared.lock();
         if !control.running {

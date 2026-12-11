@@ -282,7 +282,7 @@ pub fn initial_state(now: f64, owner: Owner, config: Config) -> State {
     }
 }
 
-/// `tests/golden/fixture-state.json`, 0.1.0's `fixtureState()`.
+/// The state the golden screens were recorded with (`tests/golden/fixture-state.json`).
 pub fn fixture_state() -> State {
     serde_json::from_str(include_str!("../tests/golden/fixture-state.json"))
         .expect("fixture-state.json")
@@ -303,7 +303,8 @@ fn registry_position(tool: ToolId) -> usize {
         .unwrap_or(0)
 }
 
-/// Busiest first, then registry order. A NaN activity difference is falsy, as `||` has it in 0.1.0's comparator.
+/// Busiest first, then registry order. A NaN activity difference falls through to registry order, as
+/// JavaScript's `||` treats NaN as false and the golden screens were ordered that way.
 fn busier_first(state: &State, a: ToolId, b: ToolId) -> f64 {
     let activity = |tool| last_activity(state, tool).unwrap_or(-1.0);
     let difference = activity(b) - activity(a);

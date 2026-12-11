@@ -1,4 +1,4 @@
-//! The bottom row (`hints.ts`): each box's number and name, struck through when hidden and dim
+//! The bottom row: each box's number and name, struck through when hidden and dim
 //! when dropped, then the key hints on the right as far as they fit.
 
 use ratatui::buffer::Buffer;

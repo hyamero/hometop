@@ -1,5 +1,5 @@
 //! The drawing layer every view draws through. It reproduces Vercel tui's layout, text, cells and
-//! colours, not ratatui's: the golden fixtures compare its cells with 0.1.0's.
+//! colours, not ratatui's: the golden fixtures, recorded from 0.1.0, compare its cells one by one.
 
 pub mod color;
 pub mod draw;

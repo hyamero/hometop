@@ -1,4 +1,4 @@
-//! A place for fish, painted in layers around them (`pond.ts`).
+//! A place for fish, painted in layers around them.
 
 use crate::wallpaper::canvas::Canvas;
 use crate::wallpaper::fish::FishKind;

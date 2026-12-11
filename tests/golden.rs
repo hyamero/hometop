@@ -326,7 +326,7 @@ fn file_name(path: &std::path::Path) -> &str {
         .expect("utf-8 name")
 }
 
-/// `fixtureNow` in 0.1.0's generator: 9 Dec 2026, 18:42 local.
+/// The time the golden screens were recorded at: 9 Dec 2026, 18:42 local.
 fn fixture_now() -> f64 {
     local_time(2026.0, 11.0, 9.0, 18.0, 42.0, 0.0, 0.0)
 }

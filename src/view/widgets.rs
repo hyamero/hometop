@@ -1,4 +1,4 @@
-//! The pieces the tabs share (`widgets.ts`): meters and bars, a tool's limits and usage, and the
+//! The pieces the tabs share: meters and bars, a tool's limits and usage, and the
 //! contribution grid.
 
 use ratatui::buffer::Buffer;

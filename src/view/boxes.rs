@@ -1,4 +1,4 @@
-//! Where a tab's boxes go (`boxes.ts`): rows of boxes sharing the width by weight, boxes dropped
+//! Where a tab's boxes go: rows of boxes sharing the width by weight, boxes dropped
 //! in the tab's order when the screen can't hold them, and leftover rows for a filler.
 
 use std::collections::HashSet;

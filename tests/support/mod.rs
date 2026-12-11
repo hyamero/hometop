@@ -1,4 +1,4 @@
-//! What the golden-screen tests share: the fixture state, scenarios and the 0.1.0 generator's patch and key handling.
+//! What the golden-screen tests share: the fixture state, scenarios and the golden generator's patch and key handling.
 
 use hometop::keys::Key;
 use hometop::state::{MenuPage, MenuState, State, visible_tools};

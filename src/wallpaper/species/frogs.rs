@@ -1,4 +1,4 @@
-//! Frogs kicking through a school of tadpoles (`species/frogs.ts`).
+//! Frogs kicking through a school of tadpoles.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, sin};

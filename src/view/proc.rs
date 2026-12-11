@@ -1,4 +1,4 @@
-//! The process list (`proc.ts`): PID, program, command, user, memory, a braille CPU history and
+//! The process list: PID, program, command, user, memory, a braille CPU history and
 //! CPU, for the sort and selection the state holds.
 
 use ratatui::layout::Rect;
@@ -356,7 +356,7 @@ mod tests {
             .expect("the PID PROGRAM header")
     }
 
-    /// Each run of spaces as one, which is what the `/ +/` of 0.1.0's patterns match.
+    /// Each run of spaces as one, so a row matches whatever its columns are padded to.
     fn squeezed(line: &str) -> String {
         line.split(' ')
             .filter(|word| !word.is_empty())

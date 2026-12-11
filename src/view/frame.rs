@@ -1,4 +1,4 @@
-//! A box's border and title row (`frame.ts`): its raised number and name, buttons, and a label
+//! A box's border and title row: its raised number and name, buttons, and a label
 //! on the right.
 
 use ratatui::buffer::Buffer;

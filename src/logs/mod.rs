@@ -5,7 +5,7 @@ pub mod rollup;
 pub mod scan;
 pub mod worker;
 
-/// The scan tests' fixture home (`test/logs/helpers.ts`).
+/// The scan tests' fixture home, the same tree the logs golden was recorded from.
 #[cfg(test)]
 pub(crate) mod testing {
     use crate::core::paths::Env;

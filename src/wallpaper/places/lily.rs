@@ -1,4 +1,4 @@
-//! Koi under lily pads, with reeds and a dragonfly (`lily.ts`).
+//! Koi under lily pads, with reeds and a dragonfly.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, cos, hypot, sin, sqrt};

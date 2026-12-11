@@ -1,4 +1,5 @@
-//! Readers that treat parsed JSON the way 0.1.0's `asNumber`/`asString` helpers do.
+//! `JSON.parse`, and readers that take numbers and strings out of its values with JavaScript's
+//! coercions.
 
 use crate::core::num::{js_number_string, truthy};
 use crate::core::types::TokenCounts;

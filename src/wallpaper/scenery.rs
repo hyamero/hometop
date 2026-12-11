@@ -1,4 +1,4 @@
-//! Leaves, flowers, lights and shores the scenes share (`scenery.ts`).
+//! Leaves, flowers, lights and shores the scenes share.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, cos, hypot, pow, sin};

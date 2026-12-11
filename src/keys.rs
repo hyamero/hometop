@@ -77,7 +77,7 @@ pub fn matches_shortcut(key: &Key, shortcut: &str) -> bool {
     }
 }
 
-/// Where 0.1.0's `onKey` decides to quit, before the key reaches `handleKey`.
+/// Quit keys, checked before a key reaches `handle_key`, so no menu or mode can swallow them.
 pub fn is_quit(key: &Key) -> bool {
     matches_shortcut(key, "q") || matches_shortcut(key, "ctrl+c")
 }

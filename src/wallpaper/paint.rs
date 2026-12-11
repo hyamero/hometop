@@ -1,4 +1,4 @@
-//! Noise, dithering and shapes the scenes paint with (`paint.ts`).
+//! Noise, dithering and shapes the scenes paint with.
 
 use crate::core::jsmath::{cos, hypot, pow, sin};
 use crate::core::num::{js_max, js_min, js_round, to_int32, truthy};

@@ -1,4 +1,4 @@
-//! Fancy goldfish with fanned tails (`species/goldfish.ts`).
+//! Fancy goldfish with fanned tails.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{atan2, cos, sin};

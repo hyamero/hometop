@@ -1,4 +1,4 @@
-//! A clear, shallow pond over sand and pebbles, running dry up a beach (`shallows.ts`).
+//! A clear, shallow pond over sand and pebbles, running dry up a beach.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{cos, hypot, sin};
@@ -35,8 +35,8 @@ struct Tuft {
 pub struct Layout {
     width: usize,
     height: usize,
-    /// Water depth per pixel: below 0 is dry sand, 1 is the deep corner. Stored as `f32`, as 0.1.0's
-    /// `Float32Array` rounds it.
+    /// Water depth per pixel: below 0 is dry sand, 1 is the deep corner. Stored as `f32`: the
+    /// golden frames were drawn from depths rounded to single precision.
     depth: Vec<f32>,
     /// The sand and pebbles under the water.
     floor: Vec<u32>,

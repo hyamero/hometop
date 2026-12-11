@@ -1,4 +1,4 @@
-//! The sky the land scenes share: gradient, stars, sun, moon and clouds (`sky.ts`).
+//! The sky the land scenes share: gradient, stars, sun, moon and clouds.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{hypot, sin};

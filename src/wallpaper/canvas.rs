@@ -1,4 +1,4 @@
-//! The pixels a wallpaper paints (`canvas.ts`), light grading, rain and snow.
+//! The pixels a wallpaper paints, light grading, rain and snow.
 
 use crate::core::color::mix;
 use crate::core::jsmath::{cos, sin};
@@ -218,14 +218,14 @@ pub(crate) mod tests {
         }
     }
 
-    /// Rain in the evening light, as the 0.1.0 oracle used it.
+    /// Rain in the evening light, as the recorded wallpaper fixtures use it.
     pub(crate) const RAINY: Mood = Mood {
         daylight: 0.766_666_666_666_666_6,
         rain: 1.0,
         warmth: 0.466_666_666_666_666_7,
     };
 
-    /// A canvas of hashed colours, as the 0.1.0 oracle builds it.
+    /// A canvas of hashed colours, as the recorded wallpaper fixtures build it.
     pub(crate) fn noisy(width: usize, height: usize) -> Canvas {
         let mut canvas = Canvas::new(width, height);
         for y in 0..height {

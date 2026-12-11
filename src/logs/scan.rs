@@ -1,4 +1,4 @@
-//! Walks the AI tools' logs and reads only what changed since the last scan (`scan.ts`).
+//! Walks the AI tools' logs and reads only what changed since the last scan.
 
 use super::cache::{FileCursor, IndexCache};
 use crate::core::paths::Env;
@@ -714,7 +714,8 @@ mod tests {
         assert_eq!(calls, 1);
     }
 
-    /// `fixtureHome()` plus `tests/fixtures/logs`, as 0.1.0's `logs-golden.ts` builds it (see tests/golden/README.md).
+    /// The home the logs golden was recorded from: the scan tests' fixture home plus
+    /// `tests/fixtures/logs` (see tests/golden/README.md).
     fn golden_home() -> Env {
         fn copy_tree(from: &Path, to: &Path) {
             for entry in std::fs::read_dir(from).expect("read fixture dir") {

@@ -1,4 +1,4 @@
-//! The menu drawn over a dimmed dashboard (`menu.ts`): the main page, the options and the help.
+//! The menu drawn over a dimmed dashboard: the main page, the options and the help.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
