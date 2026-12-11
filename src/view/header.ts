@@ -23,7 +23,8 @@ export function drawHeader(frame: Frame, rect: Rect, tab: number, now: number | 
     text(frame, x, rect.y, " ", active ? look.tabActive : look.tab)
     text(frame, x + 1, rect.y, spec.label.charAt(0), active ? look.tabActiveHotkey : look.tabHotkey)
     text(frame, x + 2, rect.y, `${spec.label.slice(1)} `, active ? look.tabActive : look.tab)
-    onClick({ x, y: rect.y, columns: width, rows: 1 }, () => select(index))
+    if (active && rect.rows > 1) text(frame, x, rect.y + 1, "▔".repeat(width), look.tabUnderline)
+    onClick({ x, y: rect.y, columns: width, rows: rect.rows }, () => select(index))
     x += width
   })
   if (now === null) return

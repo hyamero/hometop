@@ -73,8 +73,8 @@ test("with the name box shown, the greeting and clock live only in it", () => {
 
 test("the 80×24 overview has no banner", () => {
   const lines = open(fixtureState(), 80, 24).screen()
-  assert.match(lines[1] ?? "", /¹mac/)
-  assert.doesNotMatch(lines.slice(2, 8).join("\n"), /▀/)
+  assert.match(lines[2] ?? "", /¹mac/)
+  assert.doesNotMatch(lines.slice(3, 9).join("\n"), /▀/)
 })
 
 test("a narrow header still shows the name beside the clock", () => {
@@ -88,4 +88,14 @@ test("the banner stacks today's stats when they do not fit on one line", () => {
   const lines = open(state, 160, 50).screen().slice(1, 14).join("\n")
   assert.match(lines, /2-day streak/)
   assert.match(lines, /2\.0M tokens today/)
+})
+
+test("the active tab is underlined in a padding row above the boxes", () => {
+  const state = fixtureState()
+  state.tab = 1
+  const lines = open(state, 120, 40).screen()
+  const system = (lines[0] ?? "").indexOf("System")
+  assert.equal(lines[1]?.slice(system - 1, system + 7), "▔".repeat(8))
+  assert.equal(lines[1]?.replaceAll("▔", "").trim(), "")
+  assert.match(lines[2] ?? "", /¹cpu/)
 })

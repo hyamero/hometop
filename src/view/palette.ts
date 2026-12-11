@@ -5,6 +5,7 @@ import type { ToolId } from "../core/types.ts"
 export const BACKGROUND = 0x000000
 export const PANEL = 0x0a0a0a
 export const RAISED = 0x1f1f1f
+const TAB_ACTIVE = 0x2e2e2e
 export const WHITE = 0xffffff
 export const TEXT = 0xededed
 export const MUTED = 0xa1a1a1
@@ -65,9 +66,10 @@ export function makeInks(frame: Frame) {
     teal: ink(frame, TEAL, PANEL),
     track: ink(frame, 0x2e2e2e, PANEL),
     tab: ink(frame, MUTED, BACKGROUND),
-    tabActive: ink(frame, WHITE, RAISED, true),
+    tabActive: ink(frame, WHITE, TAB_ACTIVE, true),
+    tabUnderline: ink(frame, HOTKEY, BACKGROUND),
     tabHotkey: ink(frame, HOTKEY, BACKGROUND, true),
-    tabActiveHotkey: ink(frame, HOTKEY, RAISED, true),
+    tabActiveHotkey: ink(frame, HOTKEY, TAB_ACTIVE, true),
     hotkey: ink(frame, HOTKEY, PANEL, true),
     menuBorder: ink(frame, HOTKEY, PANEL),
     selected: ink(frame, WHITE, RAISED, true),
