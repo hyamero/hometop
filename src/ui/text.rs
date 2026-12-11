@@ -1,0 +1,311 @@
+//! Text as tui measures, cuts, wraps and draws it: `text/text.js` and `text` in `app/frame.js`.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+
+use crate::core::num::js_trim_end;
+use crate::ui::draw::{Ink, write};
+use crate::ui::width::{is_control, scan};
+
+const ELLIPSIS: &str = "…";
+
+/// The character a control code is drawn as, so it never reaches the terminal: C0 as its control
+/// picture, tab as a space, DEL as ␡, C1 as U+FFFD. Anything else is itself.
+pub fn picture_of(ch: char) -> char {
+    let code_point = u32::from(ch);
+    if !is_control(code_point) {
+        return ch;
+    }
+    match code_point {
+        0x09 => ' ',
+        0x00..0x20 => char::from_u32(0x2400 + code_point).unwrap_or('\u{fffd}'),
+        0x7f => '\u{2421}',
+        _ => '\u{fffd}',
+    }
+}
+
+/// Columns `text` takes, one line of it. Control characters take one, as they're drawn.
+pub fn width_of(text: &str) -> u16 {
+    let mut width = 0_u16;
+    let mut index = 0;
+    while index < text.len() {
+        let (end, columns) = scan(text, index);
+        width = width.saturating_add(u16::from(columns));
+        index = end;
+    }
+    width
+}
+
+/// `text` cut to at most `columns`, ending in `…` when anything was cut.
+pub fn truncate(text: &str, columns: i32) -> String {
+    if i32::from(width_of(text)) <= columns {
+        return text.to_string();
+    }
+    let room = columns - i32::from(width_of(ELLIPSIS));
+    if room < 0 {
+        return String::new();
+    }
+    let mut used = 0;
+    let mut index = 0;
+    while index < text.len() {
+        let (end, width) = scan(text, index);
+        if used + i32::from(width) > room {
+            break;
+        }
+        used += i32::from(width);
+        index = end;
+    }
+    format!("{}{ELLIPSIS}", &text[..index])
+}
+
+/// `text` in lines of at most `columns`, broken at spaces where it can and inside a word only
+/// when the word is longer than a line.
+pub fn wrap(text: &str, columns: i32) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let room = columns.max(1);
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        let mut used = 0;
+        let mut break_at = 0;
+        let mut break_used = 0;
+        let mut index = 0;
+        while index < paragraph.len() {
+            let (end, width) = scan(paragraph, index);
+            let cluster = &paragraph[index..end];
+            index = end;
+            if is_breaking_space(cluster) {
+                if used + 1 > room {
+                    lines.push(std::mem::take(&mut line));
+                    used = 0;
+                    break_at = 0;
+                    continue;
+                }
+                line.push(' ');
+                used += 1;
+                break_at = line.len();
+                break_used = used;
+                continue;
+            }
+            let width = i32::from(width);
+            if used + width > room && break_at > 0 {
+                lines.push(js_trim_end(&line[..break_at]).to_string());
+                line = line.split_off(break_at);
+                used -= break_used;
+                break_at = 0;
+            }
+            if used + width > room && used > 0 {
+                lines.push(std::mem::take(&mut line));
+                used = 0;
+            }
+            line.push_str(cluster);
+            used += width;
+        }
+        lines.push(js_trim_end(&line).to_string());
+    }
+    lines
+}
+
+/// Whether a line may break at this cluster: a space, a tab, or a line break. A no-break space,
+/// a narrow no-break space and a word joiner are not.
+fn is_breaking_space(cluster: &str) -> bool {
+    matches!(cluster, " " | "\t" | "\n" | "\r")
+}
+
+/// Writes one line of text at (`x`, `y`), clipped to `clip` (the whole buffer when `None`).
+/// Text that starts left of the clip starts at its left edge. Returns the column after the last
+/// cell written, or `x` when `y` is outside the clip.
+pub fn text(buf: &mut Buffer, x: i32, y: i32, value: &str, ink: &Ink, clip: Option<Rect>) -> i32 {
+    let clip = clip.unwrap_or(buf.area);
+    let (top, bottom) = (
+        i32::from(clip.y),
+        i32::from(clip.y) + i32::from(clip.height),
+    );
+    if y < top || y >= bottom {
+        return x;
+    }
+    let left = i32::from(clip.x);
+    write(
+        buf,
+        x.max(left),
+        y,
+        value,
+        ink,
+        left + i32::from(clip.width),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::draw::tests::{ink, row, row_text, screen};
+
+    #[test]
+    fn width_of_braille_and_middle_dot_is_one() {
+        assert_eq!(width_of("⣿⡀"), 2);
+        assert_eq!(width_of("·"), 1);
+        assert_eq!(width_of("…"), 1);
+        assert_eq!(width_of("─╭╮"), 3);
+    }
+
+    #[test]
+    fn width_of_cjk_is_two() {
+        assert_eq!(width_of("日本"), 4);
+        assert_eq!(width_of("한글"), 4);
+    }
+
+    // Expected widths from tui's `widthOf` under Node.
+    #[test]
+    fn width_of_matches_tui() {
+        let cases = [
+            ("a\u{301}", 1),
+            ("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", 2),
+            ("\u{1f1ef}\u{1f1f5}", 2),
+            ("1\u{fe0f}\u{20e3}", 2),
+            ("\u{1f44d}\u{1f3fd}", 2),
+            ("☺\u{fe0f}", 2),
+            ("♥\u{fe0e}", 1),
+            ("\n", 1),
+            ("\t", 1),
+            ("\x7f", 1),
+            ("\u{85}", 1),
+            ("\u{ad}", 1),
+            ("x\u{200d}y", 2),
+            ("\u{feff}", 0),
+            ("\u{301}", 0),
+            ("", 0),
+        ];
+        for (text, width) in cases {
+            assert_eq!(width_of(text), width, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn truncate_matches_tui() {
+        let cases = [
+            ("hello world", 5, "hell…"),
+            ("日本語", 4, "日…"),
+            ("日本語", 3, "日…"),
+            ("abc", 3, "abc"),
+            ("abcd", 0, ""),
+            ("", 0, ""),
+            ("abcd", -2, ""),
+            ("a\nb", 2, "a…"),
+            ("日本語", 1, "…"),
+            ("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}x", 2, "…"),
+        ];
+        for (text, columns, expected) in cases {
+            assert_eq!(truncate(text, columns), expected, "{text:?} {columns}");
+        }
+    }
+
+    #[test]
+    fn wrap_matches_tui() {
+        let cases: &[(&str, i32, &[&str])] = &[
+            ("hello world foo", 5, &["hello", "world", "foo"]),
+            ("a  b", 1, &["a", "", "b"]),
+            (
+                "supercalifragilistic",
+                5,
+                &["super", "calif", "ragil", "istic"],
+            ),
+            ("one two\nthree", 7, &["one two", "three"]),
+            ("\n\n", 5, &["", "", ""]),
+            ("", 5, &[]),
+            ("日本語テキスト", 5, &["日本", "語テ", "キス", "ト"]),
+            ("word \t tab", 4, &["word", "", "tab"]),
+            ("trailing   ", 4, &["trai", "ling", ""]),
+            ("ab\u{feff} cd", 3, &["ab", "cd"]),
+            ("a\rb c", 3, &["a b", "c"]),
+            ("日", 1, &["日"]),
+            ("x 日本", 0, &["x", "日", "本"]),
+            ("aa bb cc", 5, &["aa bb", "cc"]),
+            ("aaaa  bb", 5, &["aaaa ", "bb"]),
+        ];
+        for (text, columns, expected) in cases {
+            assert_eq!(wrap(text, *columns), *expected, "{text:?} {columns}");
+        }
+    }
+
+    #[test]
+    fn newline_draws_as_symbol_for_newline() {
+        assert_eq!(picture_of('\n'), '␊');
+        assert_eq!(picture_of('\0'), '\u{2400}');
+        assert_eq!(picture_of('\t'), ' ');
+        assert_eq!(picture_of('\x7f'), '␡');
+        assert_eq!(picture_of('\u{9f}'), '\u{fffd}');
+        assert_eq!(picture_of('a'), 'a');
+        assert_eq!(picture_of('\u{a0}'), '\u{a0}');
+        let mut buf = screen(6, 1);
+        text(&mut buf, 0, 0, "a\nb\tc\x7f", &ink(1), None);
+        assert_eq!(row_text(&buf, 0), "a␊b c␡");
+    }
+
+    // Expected cells and return values from tui's `text` under Node.
+    #[test]
+    fn text_left_of_clip_starts_at_clip() {
+        let mut buf = screen(10, 2);
+        let end = text(
+            &mut buf,
+            2,
+            0,
+            "hello",
+            &ink(7),
+            Some(Rect::new(5, 0, 4, 2)),
+        );
+        assert_eq!(end, 9);
+        assert_eq!(row_text(&buf, 0), "     hell ");
+    }
+
+    #[test]
+    fn text_off_screen_is_noop() {
+        let mut buf = screen(10, 2);
+        assert_eq!(text(&mut buf, 3, -1, "x", &ink(1), None), 3);
+        assert_eq!(text(&mut buf, 3, 2, "x", &ink(1), None), 3);
+        assert_eq!(text(&mut buf, 12, 0, "x", &ink(1), None), 12);
+        assert_eq!(buf, screen(10, 2));
+        assert_eq!(text(&mut buf, -4, 1, "abcdef", &ink(1), None), 6);
+        assert_eq!(row_text(&buf, 1), "abcdef    ");
+    }
+
+    #[test]
+    fn text_returns_capped_end() {
+        let mut buf = screen(10, 1);
+        assert_eq!(text(&mut buf, 8, 0, "hello", &ink(3), None), 10);
+        assert_eq!(row_text(&buf, 0), "        he");
+    }
+
+    #[test]
+    fn text_never_splits_wide_char() {
+        let mut buf = screen(10, 1);
+        assert_eq!(text(&mut buf, 8, 0, "a日", &ink(3), None), 10);
+        let tail: Vec<_> = row(&buf, 0).into_iter().skip(7).collect();
+        let expected = [(" ", None), ("a", Some(3)), (" ", Some(3))];
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|(s, fg)| {
+                (
+                    s.to_string(),
+                    Ink {
+                        fg: *fg,
+                        ..Ink::default()
+                    },
+                )
+            })
+            .collect();
+        assert_eq!(tail, expected);
+    }
+
+    #[test]
+    fn wide_char_at_clip_edge_becomes_space() {
+        let mut buf = screen(10, 1);
+        let end = text(&mut buf, 0, 0, "ab日", &ink(5), Some(Rect::new(0, 0, 3, 1)));
+        assert_eq!(end, 3);
+        let cells = row(&buf, 0);
+        assert_eq!(row_text(&buf, 0), "ab        ");
+        assert_eq!(cells[2].1, ink(5));
+        assert_eq!(cells[3].1, Ink::default());
+    }
+}

@@ -196,6 +196,11 @@ pub fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_space)
 }
 
+/// `String.prototype.trimEnd`.
+pub fn js_trim_end(s: &str) -> &str {
+    s.trim_end_matches(is_js_space)
+}
+
 /// `Number(string)`.
 pub fn js_to_number(s: &str) -> f64 {
     let text = js_trim(s);
@@ -421,6 +426,7 @@ mod tests {
     fn js_trim_strips_bom() {
         assert_eq!(js_trim("\u{FEFF} Dale \u{3000}\n"), "Dale");
         assert_eq!(js_trim("\u{85}x\u{85}"), "\u{85}x\u{85}");
+        assert_eq!(js_trim_end(" a\u{FEFF}\u{A0} "), " a");
         assert!(is_js_space('\u{2028}'));
         assert!(is_js_space('\u{A0}'));
         assert!(!is_js_space('\u{200B}'));
