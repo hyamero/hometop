@@ -413,10 +413,12 @@ mod tests {
         );
     }
 
-    /// The System tab's half of this case needs its boxes.
     #[test]
     fn no_reading_draws_no_temperatures() {
         assert!(!App::open(fixture_state(), 120, 40).text().contains("°C"));
+        let mut state = fixture_state();
+        state.tab = 1;
+        assert!(!App::open(state, 120, 40).text().contains("°C"));
     }
 
     #[test]

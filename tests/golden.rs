@@ -20,6 +20,11 @@ const PORTED: &[&str] = &[
     "hover-tokens-chart",
     "hover-github-day",
     "limit-red-95",
+    "system-80x24",
+    "system-120x40",
+    "system-200x50",
+    "proc-sort-mem",
+    "proc-select-reverse",
 ];
 
 /// What a scenario leaves on screen, run as the generator runs it.

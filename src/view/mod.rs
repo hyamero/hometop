@@ -17,8 +17,10 @@ pub mod machine;
 pub mod overview;
 pub mod palette;
 pub mod pixels;
+pub mod proc;
 pub mod root;
 pub mod summaries;
+pub mod system;
 #[cfg(test)]
 mod testing;
 pub mod wallpaper;

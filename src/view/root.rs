@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 
 use crate::core::greeting::display_name;
 use crate::core::num::utf16_len;
-use crate::state::{MenuPage, State, hidden_boxes, open_menu, tab_spec, toggle_box};
+use crate::state::{MenuPage, State, cycle_sort, hidden_boxes, open_menu, tab_spec, toggle_box};
 use crate::tabs::{WALLPAPER_BOX, box_ids};
 use crate::ui::draw::paint;
 use crate::ui::layout::center;
@@ -18,6 +18,7 @@ use crate::view::hover::Hover;
 use crate::view::overview::Overview;
 use crate::view::palette::{Inks, inks};
 use crate::view::pixels::Pixels;
+use crate::view::system::System;
 use crate::view::wallpaper::{WALLPAPER_MIN_ROWS, wants_wallpaper};
 
 pub const MIN_COLUMNS: u16 = 60;
@@ -89,9 +90,13 @@ impl Ui {
             clicks: &mut self.clicks,
             hover: &mut self.hover,
             greeted: false,
+            proc_offset: None,
         };
         let layout = draw_boxes(&mut out, area, state, look);
         let greeted = out.greeted;
+        if let Some(offset) = out.proc_offset {
+            state.proc_offset = offset;
+        }
         let header = Rect::new(screen.x, screen.y, screen.width, HEADER_ROWS);
         let now = (!greeted).then_some(state.now);
         draw_header(
@@ -122,6 +127,10 @@ impl Ui {
             }
             Action::SelectTab(tab) => state.tab = tab,
             Action::ToggleBox(id) => toggle_box(state, id),
+            Action::CycleSort => {
+                cycle_sort(state, 1);
+            }
+            Action::ReverseProcs => state.proc_reverse = !state.proc_reverse,
         }
         true
     }
@@ -131,6 +140,7 @@ impl Ui {
 fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 'a>> {
     match state.tab {
         0 => Some(Box::new(Overview::new(state, look))),
+        1 => Some(Box::new(System::new(state, look))),
         _ => None,
     }
 }

@@ -3,7 +3,8 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::state::State;
+use crate::keys::Key;
+use crate::state::{State, handle_key};
 use crate::ui::draw::rgb_of;
 use crate::ui::screen::Screen;
 use crate::view::Ui;
@@ -28,6 +29,13 @@ impl App {
     /// A pointer move to (`x`, `y`), which redraws.
     pub fn hover(&mut self, x: u16, y: u16) {
         self.ui.draw(&mut self.buf, &mut self.state, Some((x, y)));
+    }
+
+    /// A key press, which redraws when it is handled.
+    pub fn press(&mut self, shortcut: &str) {
+        if handle_key(&mut self.state, &Key::press(shortcut)) {
+            self.ui.draw(&mut self.buf, &mut self.state, None);
+        }
     }
 
     pub fn screen(&self) -> Vec<String> {

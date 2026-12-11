@@ -8,6 +8,8 @@ pub enum Action {
     OpenMenu,
     SelectTab(usize),
     ToggleBox(&'static str),
+    CycleSort,
+    ReverseProcs,
 }
 
 #[derive(Debug, Default)]

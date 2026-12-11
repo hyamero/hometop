@@ -54,6 +54,8 @@ pub struct Surface<'a> {
     pub hover: &'a mut Hover,
     /// A box showed the greeting and clock, so the header leaves them out.
     pub greeted: bool,
+    /// The scroll offset the process list settled on while drawing.
+    pub proc_offset: Option<usize>,
 }
 
 /// A tab's boxes (`BoxView`): how big each wants to be, and how it draws once placed.

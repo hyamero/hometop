@@ -576,7 +576,6 @@ mod tests {
         assert!(lines.contains("2.0M tokens today"), "{lines}");
     }
 
-    /// The `¹cpu` half of this case needs the System tab's boxes.
     #[test]
     fn the_active_tab_is_underlined_in_a_padding_row_above_the_boxes() {
         let mut state = fixture_state();
@@ -587,5 +586,6 @@ mod tests {
         let underline: String = lines[1].chars().skip(column - 1).take(8).collect();
         assert_eq!(underline, "▔".repeat(8));
         assert_eq!(lines[1].replace('▔', "").trim(), "");
+        assert!(lines[2].contains("¹cpu"), "{}", lines[2]);
     }
 }
