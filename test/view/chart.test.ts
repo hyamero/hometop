@@ -45,15 +45,15 @@ test("hovering the token chart shows that day's tokens per tool", () => {
   assert.match(screen, /total\s+2\.0M · \$/)
 })
 
-test("charts draw their series as filled pixel areas, not braille", () => {
+test("charts draw their series in braille dots, not blocks", () => {
   const lines = open(fixtureState(), 160, 50).screen()
   const top = lines.findIndex((line) => line.includes("tokens · per day"))
-  const chart = lines.slice(top, top + 11).join("\n")
-  assert.match(chart, /[▀▁▂▃▄▅▆▇█]/)
-  assert.doesNotMatch(chart, /[\u2801-\u28ff]/)
+  const chart = lines.slice(top + 1, top + 11).join("\n")
+  assert.match(chart, /[\u2801-\u28ff]/)
+  assert.doesNotMatch(chart, /[▀▁▂▃▄▅▆▇█]/)
 })
 
-test("a half-full area fills the lower half and keeps the grid above it", async () => {
+test("a half-full series fills the lower half with dots that brighten toward the top", async () => {
   const { createTestApp } = await import("tui")
   const { plotChart } = await import("../../src/view/chart.ts")
   const { inksFor } = await import("../../src/view/palette.ts")
@@ -68,9 +68,14 @@ test("a half-full area fills the lower half and keeps the grid above it", async 
     },
   })
   const plotRows = app.screen().slice(0, 8).map((line) => line.slice(5))
-  for (const row of plotRows.slice(4)) assert.match(row, /^[▀▁▂▃▄▅▆▇█]+$/, `filled: ${row}`)
-  for (const row of plotRows.slice(0, 3)) assert.doesNotMatch(row, /[▀▁▂▃▄▅▆▇█]/, `empty: ${row}`)
+  for (const row of plotRows.slice(4)) assert.match(row, /^⣿+$/, `filled: ${row}`)
+  for (const row of plotRows.slice(0, 4)) assert.doesNotMatch(row, /[\u2801-\u28ff]/, `empty: ${row}`)
   assert.match(plotRows[0] ?? "", /·/)
+  const brightness = (y: number) => {
+    const color = Number.parseInt(String(app.cell(10, y).fg).slice(1), 16)
+    return (color >> 16) + ((color >> 8) & 255) + (color & 255)
+  }
+  assert.ok(brightness(4) > brightness(7), "the top row of dots is brighter than the floor")
 })
 
 test("the system tab network chart labels its axis in bytes per second", () => {
@@ -105,7 +110,7 @@ test("a shorter series lines up with the others at the newest sample", () => {
   const lines = app.screen()
   const top = lines.findIndex((line) => line.includes("¹cpu"))
   const plotRow = lines[top + 4] ?? ""
-  const newest = plotRow.search(/[▀▁▂▃▄▅▆▇█](?=[^▀▁▂▃▄▅▆▇█]*$)/)
+  const newest = plotRow.search(/⣿(?=[^⣿]*$)/)
   hover(app, newest, top + 4)
   assert.match(screenText(app), /● GPU\s+60%/)
 })

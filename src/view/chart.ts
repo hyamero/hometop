@@ -1,11 +1,11 @@
 import { type Frame, type Rect, text, widthOf } from "tui"
 import { pointerIn, showTip, type TipLine } from "./hover.ts"
-import { colorInk, type Inks, WHITE } from "./palette.ts"
+import { colorInk, type Inks, PANEL, WHITE } from "./palette.ts"
 import { mix } from "../core/color.ts"
-import { area, flushPainted } from "./pixels.ts"
+import { brailleBits, brailleGlyph } from "./braille.ts"
+import { type BoxTitle, drawBoxFrame } from "./frame.ts"
 
 const GRID_DOTS = 0x333333
-import { type BoxTitle, drawBoxFrame } from "./frame.ts"
 
 export type Series = { name: string; color: number; values: readonly number[]; legend?: string }
 export type ChartSpec = {
@@ -95,14 +95,33 @@ function drawCrosshair(frame: Frame, plot: Rect, x: number, markers: Marker[], c
   }
 }
 
+/** Dots fade toward the panel near the floor, so a column brightens as it climbs. */
+function shade(color: number, row: number, plot: Rect): number {
+  const height = (plot.rows - (row - plot.y)) / plot.rows
+  return mix(mix(color, PANEL, 0.6), color, height)
+}
+
+/** Shorter series draw in front; a cell they share keeps every series' dots in the front series' colour. */
 function drawSeries(frame: Frame, plot: Rect, spec: ChartSpec, points: number, ceiling: number): void {
   const peakOf = (series: Series) => Math.max(0, ...series.values)
   const tallestFirst = [...spec.series].sort((a, b) => peakOf(b) - peakOf(a))
+  const cells = new Map<number, { bits: number; color: number }>()
   for (const series of tallestFirst) {
     const columns = Math.max(1, Math.round((plot.columns * series.values.length) / points))
-    area(plot, resample(series.values, columns), ceiling, series.color)
+    const grid = brailleBits(resample(series.values, columns * 2), ceiling, plot.rows)
+    grid.forEach((line, row) => {
+      const firstX = plot.x + plot.columns - line.length
+      line.forEach((bits, cell) => {
+        if (bits === 0) return
+        const key = (plot.y + row) * frame.rect.columns + firstX + cell
+        cells.set(key, { bits: bits | (cells.get(key)?.bits ?? 0), color: series.color })
+      })
+    })
   }
-  flushPainted(frame, plot)
+  for (const [key, { bits, color }] of cells) {
+    const y = Math.floor(key / frame.rect.columns)
+    text(frame, key % frame.rect.columns, y, brailleGlyph(bits), colorInk(frame, shade(color, y, plot)))
+  }
 }
 
 export function plotChart(frame: Frame, area: Rect, spec: ChartSpec, look: Inks): void {
