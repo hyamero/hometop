@@ -1,3 +1,9 @@
+pub mod canvas;
 pub mod catalog;
 pub mod fish;
 pub mod mood;
+pub mod paint;
+pub mod ripples;
+pub mod scenes;
+pub mod steady;
+pub mod touches;

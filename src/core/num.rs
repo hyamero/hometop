@@ -263,6 +263,9 @@ fn is_decimal_literal(text: &str) -> bool {
 
 /// `ToInt32`, as `|`, `^`, `<<` and `>>` apply it.
 pub fn to_int32(x: f64) -> i32 {
+    if x.abs() < 2_147_483_648.0 {
+        return x as i32;
+    }
     if !x.is_finite() {
         return 0;
     }
