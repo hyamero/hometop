@@ -1,0 +1,435 @@
+use super::{Provider, SqliteRead, UsageSource};
+use crate::core::json::{as_number, as_object, as_string, js_truthy, parse_json_object};
+use crate::core::num::{js_max, js_number_string, js_to_number};
+use crate::core::paths::{Env, exists};
+use crate::core::types::{TokenCounts, ToolId, UsageRecord};
+use rusqlite::types::{Value as Column, ValueRef};
+use rusqlite::{Connection, OpenFlags, Row};
+use std::ffi::OsString;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The only statement run against OpenCode's database: its `message` table, nothing else.
+pub const MESSAGES_SINCE: &str =
+    "SELECT id, time_updated, data FROM message WHERE time_updated > ? ORDER BY time_updated";
+
+/// A `file:` URI for `path` with `mode=ro`; `?`, `#` and `%` are escaped so SQLite reads them as part of the name.
+fn read_only_uri(path: &Path) -> PathBuf {
+    let mut uri = b"file:".to_vec();
+    for &byte in path.as_os_str().as_bytes() {
+        match byte {
+            b'?' | b'#' | b'%' => uri.extend(format!("%{byte:02X}").bytes()),
+            _ => uri.push(byte),
+        }
+    }
+    uri.extend(b"?mode=ro");
+    PathBuf::from(OsString::from_vec(uri))
+}
+
+/// Opens the database read-only (`mode=ro` and `query_only`), so hometop can never change it. Like node:sqlite,
+/// it does not wait on a busy database.
+pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+        | OpenFlags::SQLITE_OPEN_URI
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let db = Connection::open_with_flags(read_only_uri(path), flags)?;
+    db.busy_timeout(Duration::ZERO)?;
+    db.pragma_update(None, "query_only", true)?;
+    Ok(db)
+}
+
+/// node:sqlite refuses integers a JS number can't hold exactly, failing the whole query.
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
+/// `String(value)` of what node:sqlite returns for a column (a BLOB is a `Uint8Array`).
+fn js_string(value: &Column) -> String {
+    match value {
+        Column::Null => "null".to_string(),
+        Column::Integer(n) => js_number_string(*n as f64),
+        Column::Real(n) => js_number_string(*n),
+        Column::Text(text) => text.clone(),
+        Column::Blob(bytes) => bytes
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
+    }
+}
+
+/// `Number(value)`, as `Math.max` applies it.
+fn js_number(value: &Column) -> f64 {
+    match value {
+        Column::Null => 0.0,
+        Column::Integer(n) => *n as f64,
+        Column::Real(n) => *n,
+        Column::Text(_) | Column::Blob(_) => js_to_number(&js_string(value)),
+    }
+}
+
+struct MessageRow {
+    id: Column,
+    time_updated: Column,
+    data: Column,
+}
+
+/// A column as node:sqlite reads it, invalid UTF-8 in TEXT replaced rather than refused.
+fn column(row: &Row, index: usize) -> rusqlite::Result<Column> {
+    Ok(match row.get_ref(index)? {
+        ValueRef::Null => Column::Null,
+        ValueRef::Integer(n) => Column::Integer(n),
+        ValueRef::Real(n) => Column::Real(n),
+        ValueRef::Text(bytes) => Column::Text(String::from_utf8_lossy(bytes).into_owned()),
+        ValueRef::Blob(bytes) => Column::Blob(bytes.to_vec()),
+    })
+}
+
+fn rows_since(db: &Connection, since: f64) -> Option<Vec<MessageRow>> {
+    let mut statement = db.prepare(MESSAGES_SINCE).ok()?;
+    let rows = statement
+        .query_map([since], |row| {
+            Ok(MessageRow {
+                id: column(row, 0)?,
+                time_updated: column(row, 1)?,
+                data: column(row, 2)?,
+            })
+        })
+        .ok()?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .ok()?;
+    let fits_a_js_number = |value: &Column| match value {
+        Column::Integer(n) => n.unsigned_abs() <= MAX_SAFE_INTEGER,
+        _ => true,
+    };
+    rows.iter()
+        .all(|row| {
+            [&row.id, &row.time_updated, &row.data]
+                .into_iter()
+                .all(fits_a_js_number)
+        })
+        .then_some(rows)
+}
+
+fn to_record(row: &MessageRow) -> Option<UsageRecord> {
+    let data = parse_json_object(&js_string(&row.data))?;
+    let time = as_object(data.get("time"))?;
+    let tokens = as_object(data.get("tokens"))?;
+    if as_string(data.get("role")) != Some("assistant") || !js_truthy(time.get("completed")) {
+        return None;
+    }
+    let cache = as_object(tokens.get("cache"));
+    let cached = |key: &str| as_number(cache.and_then(|cache| cache.get(key)));
+    Some(UsageRecord {
+        counts: TokenCounts {
+            input: as_number(tokens.get("input")),
+            output: as_number(tokens.get("output")),
+            cache_write: cached("write"),
+            cache_read: cached("read"),
+            reasoning: as_number(tokens.get("reasoning")),
+        },
+        tool: ToolId::Opencode,
+        model: as_string(data.get("modelID"))
+            .unwrap_or("unknown")
+            .to_string(),
+        time: as_number(time.get("created")),
+        dedup_key: Some(format!("opencode:{}", js_string(&row.id))),
+    })
+}
+
+/// Completed assistant messages updated after `since`; a database it can't query reads as nothing new.
+pub fn read_opencode(db: &Connection, since: f64) -> SqliteRead {
+    let Some(rows) = rows_since(db, since) else {
+        return SqliteRead {
+            records: Vec::new(),
+            next: since,
+        };
+    };
+    SqliteRead {
+        records: rows.iter().filter_map(to_record).collect(),
+        next: rows
+            .iter()
+            .fold(since, |max, row| js_max(max, js_number(&row.time_updated))),
+    }
+}
+
+fn database_path(env: &Env) -> PathBuf {
+    env.data_home.join("opencode").join("opencode.db")
+}
+
+pub const PROVIDER: Provider = Provider {
+    id: ToolId::Opencode,
+    name: "OpenCode",
+    detect: |env| exists(&database_path(env)),
+    limits: None,
+    usage: Some(UsageSource::Sqlite {
+        path: database_path,
+        read: read_opencode,
+    }),
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::types::{TokenCounts, UsageRecord};
+    use rusqlite::hooks::{AuthAction, Authorization};
+    use rusqlite::params;
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+
+    fn completed() -> Value {
+        json!({
+            "role": "assistant",
+            "modelID": "gpt-5.3-codex",
+            "providerID": "openai",
+            "tokens": { "total": 14133, "input": 1767, "output": 78, "reasoning": 22, "cache": { "read": 12288, "write": 0 } },
+            "time": { "created": 1772782703469_i64, "completed": 1772782709478_i64 },
+        })
+    }
+
+    /// A database like OpenCode's, with a credential table beside `message` that must never be read.
+    fn make_db(tag: &str) -> PathBuf {
+        let path = crate::core::test_dir(tag).join("opencode.db");
+        let db = Connection::open(&path).expect("create db");
+        db.execute_batch(
+            "CREATE TABLE message (id text, session_id text, time_created integer, time_updated integer, data text);
+             CREATE TABLE credential (id text, secret text);
+             INSERT INTO credential VALUES ('c1', 'top-secret');",
+        )
+        .expect("schema");
+        let mut insert = db
+            .prepare("INSERT INTO message VALUES (?, 's1', ?, ?, ?)")
+            .expect("insert");
+        insert
+            .execute(params![
+                "msg_a",
+                1772782703469_i64,
+                1772782709478_i64,
+                completed().to_string()
+            ])
+            .expect("msg_a");
+        let mut pending = completed();
+        pending["time"] = json!({ "created": 1772782710000_i64 });
+        insert
+            .execute(params![
+                "msg_b",
+                1772782710000_i64,
+                1772782710000_i64,
+                pending.to_string()
+            ])
+            .expect("msg_b");
+        let user = json!({ "role": "user", "time": { "created": 1772782700000_i64 } });
+        insert
+            .execute(params![
+                "msg_c",
+                1772782700000_i64,
+                1772782700000_i64,
+                user.to_string()
+            ])
+            .expect("msg_c");
+        path
+    }
+
+    fn open(tag: &str) -> Connection {
+        open_read_only(&make_db(tag)).expect("open")
+    }
+
+    #[test]
+    fn read_opencode_counts_completed_assistant_messages() {
+        assert_eq!(
+            read_opencode(&open("oc-counts"), 0.0),
+            SqliteRead {
+                records: vec![UsageRecord {
+                    counts: TokenCounts {
+                        input: 1767.0,
+                        output: 78.0,
+                        cache_write: 0.0,
+                        cache_read: 12288.0,
+                        reasoning: 22.0,
+                    },
+                    tool: ToolId::Opencode,
+                    model: "gpt-5.3-codex".to_string(),
+                    time: 1772782703469.0,
+                    dedup_key: Some("opencode:msg_a".to_string()),
+                }],
+                next: 1772782710000.0,
+            }
+        );
+    }
+
+    #[test]
+    fn read_opencode_only_reads_rows_updated_after_the_cursor() {
+        assert_eq!(
+            read_opencode(&open("oc-cursor"), 1772782710000.0),
+            SqliteRead {
+                records: vec![],
+                next: 1772782710000.0,
+            }
+        );
+    }
+
+    #[test]
+    fn read_opencode_without_a_message_table_returns_nothing() {
+        let db = Connection::open_in_memory().expect("memory db");
+        assert_eq!(
+            read_opencode(&db, 42.0),
+            SqliteRead {
+                records: vec![],
+                next: 42.0,
+            }
+        );
+    }
+
+    #[test]
+    fn read_opencode_never_queries_credentials() {
+        assert!(!MESSAGES_SINCE.to_lowercase().contains("credential"));
+        assert!(!MESSAGES_SINCE.to_lowercase().contains("account"));
+        assert!(!MESSAGES_SINCE.to_lowercase().contains("auth"));
+        let mut db = open("oc-tables");
+        let tables = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&tables);
+        db.authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
+            if let AuthAction::Read { table_name, .. } = context.action {
+                seen.lock().expect("tables").push(table_name.to_string());
+            }
+            Authorization::Allow
+        }))
+        .expect("authorizer");
+        assert_eq!(read_opencode(&db, 0.0).records.len(), 1);
+        let tables = tables.lock().expect("tables");
+        assert!(!tables.is_empty());
+        assert!(tables.iter().all(|table| table == "message"), "{tables:?}");
+    }
+
+    /// Values node:sqlite hands over as JS values: NULL ids print as "null", TEXT cursors go through `Number`.
+    #[test]
+    fn null_and_zero_completed_rows_skip() {
+        let path = crate::core::test_dir("oc-falsy").join("opencode.db");
+        let db = Connection::open(&path).expect("create db");
+        db.execute_batch("CREATE TABLE message (id, time_updated, data)")
+            .expect("schema");
+        let with_completed = |completed: Value| {
+            json!({ "role": "assistant", "modelID": "m", "tokens": { "input": 1 },
+                    "time": { "created": 1, "completed": completed } })
+            .to_string()
+        };
+        let mut insert = db
+            .prepare("INSERT INTO message VALUES (?, ?, ?)")
+            .expect("insert");
+        for (id, time_updated, completed) in [
+            ("zero", 1, json!(0)),
+            ("null", 2, Value::Null),
+            ("empty", 3, json!("")),
+            ("false", 4, json!(false)),
+            ("text", 5, json!("done")),
+        ] {
+            insert
+                .execute(params![id, time_updated, with_completed(completed)])
+                .expect("row");
+        }
+        insert
+            .execute(params![Option::<&str>::None, 6, with_completed(json!(1))])
+            .expect("null id");
+        insert
+            .execute(params![7, "9", with_completed(json!(1))])
+            .expect("text cursor");
+        insert
+            .execute(params![8, 10, b"{}".to_vec()])
+            .expect("blob data");
+        insert
+            .execute(params!["nan", "x", with_completed(json!(1))])
+            .expect("nan cursor");
+        drop(insert);
+        let keys = |read: &SqliteRead| -> Vec<String> {
+            read.records
+                .iter()
+                .filter_map(|record| record.dedup_key.clone())
+                .collect()
+        };
+
+        let read = read_opencode(&open_read_only(&path).expect("open"), -1.0);
+        assert_eq!(
+            keys(&read),
+            [
+                "opencode:text",
+                "opencode:null",
+                "opencode:7",
+                "opencode:nan"
+            ]
+        );
+        assert!(read.next.is_nan());
+
+        db.execute("DELETE FROM message WHERE id = 'nan'", [])
+            .expect("delete");
+        let read = read_opencode(&open_read_only(&path).expect("open"), -1.0);
+        assert_eq!(
+            keys(&read),
+            ["opencode:text", "opencode:null", "opencode:7"]
+        );
+        assert_eq!(read.next, 10.0);
+
+        let read = read_opencode(&open_read_only(&path).expect("open"), f64::NAN);
+        assert!(read.records.is_empty());
+        assert!(read.next.is_nan());
+    }
+
+    #[test]
+    fn integers_beyond_js_precision_fail_the_whole_read() {
+        let path = make_db("oc-big");
+        let db = Connection::open(&path).expect("open rw");
+        db.execute(
+            "UPDATE message SET time_updated = 9007199254740993 WHERE id = 'msg_c'",
+            [],
+        )
+        .expect("update");
+        assert_eq!(
+            read_opencode(&open_read_only(&path).expect("open"), 7.0),
+            SqliteRead {
+                records: vec![],
+                next: 7.0,
+            }
+        );
+    }
+
+    #[test]
+    fn invalid_utf8_text_is_replaced_not_refused() {
+        let path = make_db("oc-utf8");
+        let db = Connection::open(&path).expect("open rw");
+        db.execute(
+            "UPDATE message SET id = CAST(x'61ff' AS TEXT) WHERE id = 'msg_a'",
+            [],
+        )
+        .expect("update");
+        let read = read_opencode(&open_read_only(&path).expect("open"), 0.0);
+        assert_eq!(
+            read.records[0].dedup_key.as_deref(),
+            Some("opencode:a\u{FFFD}")
+        );
+    }
+
+    #[test]
+    fn open_read_only_refuses_writes_and_never_creates_the_file() {
+        let db = open("oc-readonly");
+        assert!(db.execute("DELETE FROM credential", []).is_err());
+        assert!(db.execute_batch("CREATE TABLE extra (x)").is_err());
+        let missing = crate::core::test_dir("oc-missing").join("opencode.db");
+        assert!(open_read_only(&missing).is_err());
+        assert!(!missing.exists());
+    }
+
+    #[test]
+    fn open_read_only_takes_paths_with_uri_characters() {
+        let dir = crate::core::test_dir("oc-uri").join("a?b#c%41 d");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let source = make_db("oc-uri-source");
+        std::fs::copy(&source, dir.join("opencode.db")).expect("copy");
+        assert_eq!(
+            read_opencode(
+                &open_read_only(&dir.join("opencode.db")).expect("open"),
+                0.0
+            )
+            .records
+            .len(),
+            1
+        );
+    }
+}

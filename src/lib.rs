@@ -4,6 +4,7 @@ pub mod core;
 pub mod keys;
 pub mod menu;
 pub mod prices;
+pub mod providers;
 pub mod state;
 pub mod tabs;
 pub mod ui;

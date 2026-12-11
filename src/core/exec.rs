@@ -1,5 +1,6 @@
 //! `execFile` as 0.1.0 called it: stdout on a zero exit, an error otherwise.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, Stdio};
@@ -77,29 +78,43 @@ fn text(bytes: Option<Vec<u8>>) -> String {
 
 /// Runs `command` to completion within `timeout`, SIGKILLing it at the deadline.
 pub fn run(command: &str, args: &[&str], timeout: Duration) -> Result<String, ExecError> {
-    run_with_limit(command, args, timeout, MAX_BUFFER)
+    run_with_limit(command, args, None, timeout, MAX_BUFFER)
+}
+
+/// [`run`] with `env` as the child's whole environment; `command` is looked up on its `PATH`.
+pub fn run_in(
+    env: &HashMap<String, String>,
+    command: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<String, ExecError> {
+    run_with_limit(command, args, Some(env), timeout, MAX_BUFFER)
 }
 
 fn run_with_limit(
     command: &str,
     args: &[&str],
+    env: Option<&HashMap<String, String>>,
     timeout: Duration,
     limit: usize,
 ) -> Result<String, ExecError> {
     let deadline = Instant::now() + timeout;
-    let mut child = Command::new(command)
+    let mut command_line = Command::new(command);
+    command_line
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                ExecError::NotFound
-            } else {
-                ExecError::Spawn(error)
-            }
-        })?;
+        .stderr(Stdio::piped());
+    if let Some(env) = env {
+        command_line.env_clear().envs(env);
+    }
+    let mut child = command_line.spawn().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            ExecError::NotFound
+        } else {
+            ExecError::Spawn(error)
+        }
+    })?;
     // execFile leaves the child's stdin an open pipe; a command that reads it waits rather than seeing EOF.
     let stdin = child.stdin.take();
     let (sender, receiver) = mpsc::channel();
@@ -223,6 +238,24 @@ mod tests {
     }
 
     #[test]
+    fn run_in_gives_the_child_only_the_given_environment() {
+        let env = HashMap::from([
+            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("HOMETOP_PROBE".to_string(), "yes".to_string()),
+        ]);
+        assert_eq!(
+            run_in(
+                &env,
+                "sh",
+                &["-c", "printf '%s|%s' \"$HOMETOP_PROBE\" \"${HOME-unset}\""],
+                SECOND * 5
+            )
+            .expect("run"),
+            "yes|unset"
+        );
+    }
+
+    #[test]
     fn invalid_utf8_is_replaced() {
         assert_eq!(
             run("/bin/sh", &["-c", "printf 'a\\377b'"], SECOND * 5).expect("run"),
@@ -232,13 +265,19 @@ mod tests {
 
     #[test]
     fn output_over_the_buffer_limit_gives_empty() {
-        let result = run_with_limit("/bin/sh", &["-c", "printf '0123456789'"], SECOND * 5, 4);
+        let result = run_with_limit(
+            "/bin/sh",
+            &["-c", "printf '0123456789'"],
+            None,
+            SECOND * 5,
+            4,
+        );
         assert!(
             matches!(result, Err(ExecError::TooLarge { .. })),
             "{result:?}"
         );
         assert_eq!(
-            run_with_limit("/bin/sh", &["-c", "printf '0123'"], SECOND * 5, 4).expect("run"),
+            run_with_limit("/bin/sh", &["-c", "printf '0123'"], None, SECOND * 5, 4).expect("run"),
             "0123"
         );
     }

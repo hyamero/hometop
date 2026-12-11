@@ -1,5 +1,6 @@
 //! Readers that treat parsed JSON the way 0.1.0's `asNumber`/`asString` helpers do.
 
+use crate::core::num::{js_number_string, truthy};
 use crate::core::types::TokenCounts;
 use serde_json::{Map, Value};
 
@@ -258,6 +259,42 @@ pub fn as_array(value: Option<&Value>) -> &[Value] {
     value.and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
+/// JavaScript truthiness of a parsed value; `None` is `undefined`.
+pub fn js_truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(flag)) => *flag,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(truthy),
+        Some(Value::String(text)) => !text.is_empty(),
+        Some(Value::Array(_) | Value::Object(_)) => true,
+    }
+}
+
+/// `JSON.stringify` of a parsed value. Keys come out in `Map` order, which is sorted rather than JS's insertion
+/// order.
+pub fn js_stringify(value: &Value) -> String {
+    match value {
+        Value::Number(n) => n
+            .as_f64()
+            .filter(|n| n.is_finite())
+            .map_or_else(|| "null".to_string(), js_number_string),
+        Value::Array(items) => {
+            let items: Vec<String> = items.iter().map(js_stringify).collect();
+            format!("[{}]", items.join(","))
+        }
+        Value::Object(object) => {
+            let fields: Vec<String> = object
+                .iter()
+                .map(|(key, value)| {
+                    format!("{}:{}", Value::from(key.as_str()), js_stringify(value))
+                })
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        Value::Null | Value::Bool(_) | Value::String(_) => value.to_string(),
+    }
+}
+
 /// Every token kind that is billed; reasoning is already inside output.
 pub fn total_tokens(counts: &TokenCounts) -> f64 {
     counts.input + counts.output + counts.cache_write + counts.cache_read
@@ -285,6 +322,33 @@ mod tests {
         assert!(parse_json_object("[1]").is_none());
         assert!(parse_json_object("{").is_none());
         assert!(parse_json_object(" {\"a\": 1, \"a\": 2} ").is_some_and(|object| object["a"] == 2));
+    }
+
+    #[test]
+    fn js_truthy_follows_javascript() {
+        let value = parse_json(
+            r#"{"zero": 0, "negative_zero": -0.0, "one": 1, "empty": "", "text": "x", "no": false,
+                "yes": true, "null": null, "array": [], "object": {}}"#,
+        )
+        .expect("json");
+        for falsy in ["zero", "negative_zero", "empty", "no", "null", "missing"] {
+            assert!(!js_truthy(value.get(falsy)), "{falsy}");
+        }
+        for truthy in ["one", "text", "yes", "array", "object"] {
+            assert!(js_truthy(value.get(truthy)), "{truthy}");
+        }
+    }
+
+    #[test]
+    fn js_stringify_matches_node() {
+        let value = parse_json(
+            r#"{"code":-32600,"message":"bad \"x\"\n\u001f\u007f\u2028","data":[1.0,2.5,1e21,1e-7,null,true,{}]}"#,
+        )
+        .expect("json");
+        assert_eq!(
+            js_stringify(&value),
+            "{\"code\":-32600,\"data\":[1,2.5,1e+21,1e-7,null,true,{}],\"message\":\"bad \\\"x\\\"\\n\\u001f\u{7f}\u{2028}\"}"
+        );
     }
 
     #[test]
