@@ -7,7 +7,7 @@ use crate::state::{Calendar, Proc, SystemSample, Temps, UsageSnapshot};
 #[derive(Debug)]
 pub enum Event {
     Input(crossterm::event::Event),
-    /// SIGTERM, SIGHUP, SIGINT or SIGQUIT: the terminal is put back and the app exits.
+    /// A signal the signals thread caught; `terminal::action_for` says what it asks of the app.
     Signal(i32),
     System(SystemSample),
     Processes(Vec<Proc>),

@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::sync::mpsc::Sender;
 use std::thread;
 
-use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP};
+use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP};
 use signal_hook::iterator::Signals;
 
 use crate::event::Event;
@@ -16,6 +16,10 @@ use crate::event::Event;
 const ENTER: &[u8] =
     b"\x1b[?1049h\x1b[?2004h\x1b[>1u\x1b[H\x1b[2J\x1b[?1007l\x1b[?1003h\x1b[?1006h";
 
+/// `ENTER` without the kitty level, whose push `LEAVE` pops only once, and without the clear, which
+/// the renderer's full redraw does.
+const RETAKE: &[u8] = b"\x1b[?1049h\x1b[?2004h\x1b[?1007l\x1b[?1003h\x1b[?1006h";
+
 /// Ends a synchronized update a crash or signal caught in the middle of, turns the mouse off, and
 /// undoes `ENTER`.
 const LEAVE: &[u8] = b"\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[<u\x1b[?1007l\x1b[?2004l\x1b[?1049l";
@@ -23,6 +27,14 @@ const LEAVE: &[u8] = b"\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[0m\x1b[?
 pub fn enter(out: &mut impl Write) -> io::Result<()> {
     crossterm::terminal::enable_raw_mode()?;
     out.write_all(ENTER)?;
+    out.flush()
+}
+
+/// Takes the terminal again after a stop this process didn't ask for, such as SIGSTOP: the shell
+/// that ran meanwhile may have turned raw mode, the alternate screen or the mouse off.
+pub fn retake(out: &mut impl Write) -> io::Result<()> {
+    crossterm::terminal::enable_raw_mode()?;
+    out.write_all(RETAKE)?;
     out.flush()
 }
 
@@ -44,12 +56,66 @@ pub fn restore_on_panic() {
     }));
 }
 
-/// Gives the terminal back and stops the process as the shell's ctrl+z would; returns once it is
-/// continued, with the terminal taken again. A process the system won't stop returns at once.
-pub fn suspend(out: &mut impl Write) -> io::Result<()> {
+/// Who a stop reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// The whole process group, as the tty's ^Z: run through `npx` or the npm launcher, the shell
+    /// waits on the launcher, so stopping only this process would leave the shell waiting too.
+    Group,
+    /// This process alone, for a SIGTSTP sent from outside: one sent to the pid stops nothing
+    /// else, and one sent to the group already reached every member.
+    Process,
+}
+
+/// What the main thread does about a signal the signals thread caught.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SignalAction {
+    /// Give the terminal back and exit with this status.
+    Exit(i32),
+    Stop(Stop),
+    /// Take the terminal again and draw the whole screen.
+    Resume,
+}
+
+pub fn action_for(signal: i32) -> SignalAction {
+    match signal {
+        SIGTSTP => SignalAction::Stop(Stop::Process),
+        SIGCONT => SignalAction::Resume,
+        other => SignalAction::Exit(128 + other),
+    }
+}
+
+/// Gives the terminal back and stops with SIGTSTP's default action; returns once continued, with
+/// the terminal taken again. A process the system won't stop (an orphaned process group) returns
+/// at once.
+pub fn suspend(out: &mut impl Write, whom: Stop) -> io::Result<()> {
     leave(out);
-    let _ = signal_hook::low_level::raise(SIGTSTP);
+    stop(whom);
     enter(out)
+}
+
+/// The signals thread's handler stays installed for SIGTSTP, so the default action (which a shell
+/// reports as "suspended", and which the system skips for an orphaned group) is put in place just
+/// for this signal. The stop takes effect as the signal is sent, so the handler goes back once the
+/// process is continued.
+fn stop(whom: Stop) {
+    let pid = match whom {
+        Stop::Group => 0,
+        // SAFETY: getpid has no preconditions.
+        Stop::Process => unsafe { libc::getpid() },
+    };
+    // SAFETY: both `sigaction` structs are plain data, zeroed and then filled in by the calls that
+    // take pointers to them; SIG_DFL with no flags is a valid action for SIGTSTP.
+    unsafe {
+        let mut default: libc::sigaction = std::mem::zeroed();
+        default.sa_sigaction = libc::SIG_DFL;
+        let mut handler: libc::sigaction = std::mem::zeroed();
+        if libc::sigaction(SIGTSTP, &default, &mut handler) != 0 {
+            return;
+        }
+        libc::kill(pid, SIGTSTP);
+        libc::sigaction(SIGTSTP, &handler, std::ptr::null_mut());
+    }
 }
 
 /// Sends every key, paste, mouse report and resize to the main thread. `read` blocks without a
@@ -67,9 +133,10 @@ pub fn spawn_input(tx: Sender<Event>) -> io::Result<()> {
     Ok(())
 }
 
-/// The signals whose default action would exit without putting the terminal back.
+/// The signals whose default action would exit or stop without putting the terminal back, and
+/// SIGCONT, after which whatever ran meanwhile may have changed the terminal.
 pub fn spawn_signals(tx: Sender<Event>) -> io::Result<()> {
-    let mut signals = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM])?;
+    let mut signals = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGCONT])?;
     thread::Builder::new()
         .name("signals".to_string())
         .spawn(move || {
@@ -80,4 +147,26 @@ pub fn spawn_signals(tx: Sender<Event>) -> io::Result<()> {
             }
         })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exit_signals_exit_with_128_plus_the_signal() {
+        for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
+            assert_eq!(action_for(signal), SignalAction::Exit(128 + signal));
+        }
+    }
+
+    #[test]
+    fn an_outside_sigtstp_stops_only_this_process() {
+        assert_eq!(action_for(SIGTSTP), SignalAction::Stop(Stop::Process));
+    }
+
+    #[test]
+    fn sigcont_takes_the_terminal_again() {
+        assert_eq!(action_for(SIGCONT), SignalAction::Resume);
+    }
 }

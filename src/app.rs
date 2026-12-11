@@ -32,6 +32,7 @@ use crate::view::{Drawn, Ui};
 use crate::wallpaper::custom::Library;
 
 use collectors::{Collectors, clock_delay, temps_wanted, wants_processes};
+use terminal::{SignalAction, Stop};
 
 /// `Date.now()`: whole epoch milliseconds, which scene time and the clock are measured in.
 pub fn now_ms() -> f64 {
@@ -300,10 +301,17 @@ impl App {
         let state = &mut self.dashboard.state;
         match event {
             Event::Input(input) => return self.react(&input),
-            Event::Signal(signal) => {
-                terminal::leave(&mut self.out);
-                std::process::exit(128 + signal);
-            }
+            Event::Signal(signal) => match terminal::action_for(signal) {
+                SignalAction::Exit(status) => {
+                    terminal::leave(&mut self.out);
+                    std::process::exit(status);
+                }
+                SignalAction::Stop(whom) => self.suspend(whom)?,
+                SignalAction::Resume => {
+                    terminal::retake(&mut self.out)?;
+                    self.redraw_all()?;
+                }
+            },
             Event::System(sample) => {
                 push_history(&mut state.cpu_history, sample.cpu_total);
                 if let Some(gpu) = sample.gpu {
@@ -383,7 +391,7 @@ impl App {
             return Ok(Turn::Quit);
         }
         if reaction.suspend {
-            self.suspend()?;
+            self.suspend(Stop::Group)?;
         }
         let state = &mut self.dashboard.state;
         if let Some(collectors) = &self.collectors {
@@ -405,10 +413,15 @@ impl App {
         Ok(Turn::Continue)
     }
 
-    /// tui's suspend and resume: the terminal back to the shell, then the whole screen drawn again
-    /// at whatever size the terminal has now.
-    fn suspend(&mut self) -> io::Result<()> {
-        terminal::suspend(&mut self.out)?;
+    /// The terminal back to the shell until the process is continued.
+    fn suspend(&mut self, whom: Stop) -> io::Result<()> {
+        terminal::suspend(&mut self.out, whom)?;
+        self.redraw_all()
+    }
+
+    /// The whole screen drawn again at whatever size the terminal has now, as something else may
+    /// have drawn on it.
+    fn redraw_all(&mut self) -> io::Result<()> {
         let (columns, rows) = crossterm::terminal::size()?;
         if self.dashboard.buf.area != Rect::new(0, 0, columns, rows) {
             self.dashboard.resize(columns, rows);
