@@ -11,6 +11,8 @@ pub struct StopRequest {
     pub pid: u32,
     pub start_ms: f64,
     pub signal: Signal,
+    /// What the user saw armed; the stop may narrow it but never widen it.
+    pub target: Target,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +20,18 @@ pub enum StopOutcome {
     Sent { at: f64, signal: Signal },
     AlreadyStopped,
     Failed(String),
+}
+
+/// What a stop armed against `armed` may signal now that the process list shows `fresh`: the same
+/// group only while it is still the server's job, else just the server. `None` for Docker.
+pub fn narrowed(armed: &Target, fresh: &StopTarget, pid: u32) -> Option<Target> {
+    match (armed, fresh) {
+        (_, StopTarget::Never) => None,
+        (Target::Group(group), StopTarget::Job { pgid, .. }) if group == pgid => {
+            Some(Target::Group(*pgid))
+        }
+        _ => Some(Target::Pid(pid)),
+    }
 }
 
 pub struct Stopper {
@@ -43,7 +57,8 @@ impl Stopper {
     }
 
     /// Signals only what a fresh read of the process list still shows as the server the request
-    /// named: same pid, same start, same user. Anything else is `AlreadyStopped`.
+    /// named: same pid, same start, same user. Anything else is `AlreadyStopped`. The target is
+    /// the armed one, narrowed to the pid when the fresh read no longer shows it as that job.
     pub fn stop(&self, request: &StopRequest, agent_pids: &HashSet<u32>, now: f64) -> StopOutcome {
         let list = self.procs.list();
         let still_there = list.iter().any(|proc| {
@@ -54,19 +69,16 @@ impl Stopper {
         if !still_there {
             return StopOutcome::AlreadyStopped;
         }
-        let target = match stop_target(
+        let fresh = stop_target(
             self.procs.as_ref(),
             &list,
             request.pid,
             agent_pids,
             &self.home,
             &self.own,
-        ) {
-            StopTarget::Job { pgid, .. } => Target::Group(pgid),
-            StopTarget::Process { .. } => Target::Pid(request.pid),
-            StopTarget::Never => {
-                return StopOutcome::Failed("docker servers are stopped in docker".into());
-            }
+        );
+        let Some(target) = narrowed(&request.target, &fresh, request.pid) else {
+            return StopOutcome::Failed("docker servers are stopped in docker".into());
         };
         match self.signaller.send(&target, request.signal) {
             Ok(()) => StopOutcome::Sent {
@@ -116,8 +128,8 @@ mod tests {
         recorder: &Arc<RecordingSignaller>,
     ) -> Stopper {
         let fake = FakeProcesses {
+            paths: procs.iter().map(|proc| (proc.pid, exe.into())).collect(),
             procs,
-            paths: [(400, exe.into())].into(),
             ..FakeProcesses::default()
         };
         Stopper::new(
@@ -133,15 +145,30 @@ mod tests {
     }
 
     fn stop(stopper: &Stopper, start_ms: f64, signal: Signal, now: f64) -> StopOutcome {
+        stop_armed(stopper, start_ms, signal, now, Target::Group(400))
+    }
+
+    fn stop_armed(
+        stopper: &Stopper,
+        start_ms: f64,
+        signal: Signal,
+        now: f64,
+        target: Target,
+    ) -> StopOutcome {
         stopper.stop(
             &StopRequest {
                 pid: 400,
                 start_ms,
                 signal,
+                target,
             },
             &HashSet::new(),
             now,
         )
+    }
+
+    fn term_armed(stopper: &Stopper, target: Target) -> StopOutcome {
+        stop_armed(stopper, STARTED, Signal::Term, 5.0, target)
     }
 
     fn sent(recorder: &RecordingSignaller) -> Vec<(Target, Signal)> {
@@ -250,5 +277,62 @@ mod tests {
                 (Target::Group(400), Signal::Kill)
             ]
         );
+    }
+
+    #[test]
+    fn an_armed_process_is_never_widened_to_its_job() {
+        let recorder = Arc::new(RecordingSignaller::default());
+        let stopper = stopper(vec![server(400, 400)], &recorder);
+        term_armed(&stopper, Target::Pid(400));
+        assert_eq!(sent(&recorder), vec![(Target::Pid(400), Signal::Term)]);
+    }
+
+    #[test]
+    fn an_armed_job_narrows_when_a_veto_appears() {
+        let recorder = Arc::new(RecordingSignaller::default());
+        let shell = ProcInfo {
+            pid: 401,
+            name: "zsh".into(),
+            ..server(401, 400)
+        };
+        let stopper = stopper(vec![server(400, 400), shell], &recorder);
+        term_armed(&stopper, Target::Group(400));
+        assert_eq!(sent(&recorder), vec![(Target::Pid(400), Signal::Term)]);
+    }
+
+    #[test]
+    fn an_armed_job_with_a_new_pgid_falls_back_to_the_pid() {
+        let recorder = Arc::new(RecordingSignaller::default());
+        let leader = ProcInfo {
+            pid: 401,
+            ..server(401, 401)
+        };
+        let moved = ProcInfo {
+            ppid: 401,
+            ..server(400, 401)
+        };
+        let stopper = stopper(vec![leader, moved], &recorder);
+        term_armed(&stopper, Target::Group(400));
+        assert_eq!(sent(&recorder), vec![(Target::Pid(400), Signal::Term)]);
+    }
+
+    #[test]
+    fn narrowing_keeps_only_the_same_job() {
+        let job = |pgid| StopTarget::Job {
+            pgid,
+            names: Vec::new(),
+        };
+        let alone = StopTarget::Process {
+            reason: "alone".into(),
+        };
+        let group = Target::Group(400);
+        assert_eq!(narrowed(&group, &job(400), 7), Some(group.clone()));
+        assert_eq!(narrowed(&group, &job(401), 7), Some(Target::Pid(7)));
+        assert_eq!(narrowed(&group, &alone, 7), Some(Target::Pid(7)));
+        assert_eq!(
+            narrowed(&Target::Pid(7), &job(400), 7),
+            Some(Target::Pid(7))
+        );
+        assert_eq!(narrowed(&group, &StopTarget::Never, 7), None);
     }
 }

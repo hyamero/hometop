@@ -1,11 +1,11 @@
 use crate::collectors::agents::model::{
     AgentSession, AgentState, AgentsSnapshot, DevServer, StopTarget,
 };
-use crate::collectors::agents::stop::{StopOutcome, StopRequest};
+use crate::collectors::agents::stop::{StopOutcome, StopRequest, narrowed};
 use crate::config::{Config, default_config};
 use crate::core::greeting::Owner;
 use crate::core::num::{js_sort_by, truthy};
-use crate::core::signal::Signal;
+use crate::core::signal::{Signal, Target};
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
@@ -263,6 +263,8 @@ pub enum Selected {
     },
 }
 
+/// `Armed` and `Sent` carry the target shown when `x` was first pressed, which a later read may
+/// only narrow.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StopFlow {
     Armed {
@@ -270,12 +272,14 @@ pub enum StopFlow {
         start_ms: f64,
         signal: Signal,
         at: f64,
+        target: Target,
     },
     Sent {
         pid: u32,
         start_ms: f64,
         signal: Signal,
         at: f64,
+        target: Target,
     },
     Note {
         pid: u32,
@@ -596,11 +600,12 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
         pid: server.pid,
         port: first_port(server),
     };
-    let (pid, start_ms, never) = (
-        server.pid,
-        server.start_ms,
-        server.stop == StopTarget::Never,
-    );
+    let (pid, start_ms) = (server.pid, server.start_ms);
+    let shown_target = match &server.stop {
+        StopTarget::Job { pgid, .. } => Some(Target::Group(*pgid)),
+        StopTarget::Process { .. } => Some(Target::Pid(pid)),
+        StopTarget::Never => None,
+    };
     let now = state.now;
     let own_flow = state
         .agents
@@ -609,13 +614,16 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
         .filter(|flow| flow_is_for(flow, server));
     if matches_shortcut(key, "x") {
         match own_flow {
-            Some(StopFlow::Armed { signal, at, .. }) if now - at < ARM_TIMEOUT_MS => {
+            Some(StopFlow::Armed {
+                signal, at, target, ..
+            }) if now - at < ARM_TIMEOUT_MS => {
                 if now - at < CONFIRM_AFTER_MS {
                     state.agents.stop = Some(StopFlow::Armed {
                         pid,
                         start_ms,
                         signal,
                         at: now,
+                        target,
                     });
                     return StopKey::Handled(false);
                 }
@@ -623,15 +631,17 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                     pid,
                     start_ms,
                     signal,
+                    target: target.clone(),
                 });
                 state.agents.stop = Some(StopFlow::Sent {
                     pid,
                     start_ms,
                     signal,
                     at: now,
+                    target,
                 });
             }
-            Some(StopFlow::Sent { at, .. }) => {
+            Some(StopFlow::Sent { at, target, .. }) => {
                 if !force_offered(state, at) {
                     return StopKey::Handled(false);
                 }
@@ -640,22 +650,23 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                     start_ms,
                     signal: Signal::Kill,
                     at: now,
+                    target,
                 });
             }
             _ => {
                 state.agents.selected = Some(selected);
-                state.agents.stop = Some(if never {
-                    StopFlow::Note {
+                state.agents.stop = Some(match shown_target {
+                    None => StopFlow::Note {
                         pid,
                         text: "docker servers are stopped in docker".to_string(),
-                    }
-                } else {
-                    StopFlow::Armed {
+                    },
+                    Some(target) => StopFlow::Armed {
                         pid,
                         start_ms,
                         signal: Signal::Term,
                         at: now,
-                    }
+                        target,
+                    },
                 });
             }
         }
@@ -681,11 +692,10 @@ pub fn stop_line(state: &State) -> Option<(String, bool)> {
         .as_ref()
         .filter(|flow| flow_is_for(flow, server))?;
     match flow {
-        StopFlow::Armed { at, .. } if state.now - at < ARM_TIMEOUT_MS => {
-            let target = match &server.stop {
-                StopTarget::Job { .. } => "its job",
-                StopTarget::Process { .. } => "this process",
-                StopTarget::Never => return None,
+        StopFlow::Armed { at, target, .. } if state.now - at < ARM_TIMEOUT_MS => {
+            let target = match narrowed(target, &server.stop, server.pid)? {
+                Target::Group(_) => "its job",
+                Target::Pid(_) => "this process",
             };
             Some((format!("stop {target}? x to confirm · esc to cancel"), true))
         }
@@ -699,7 +709,13 @@ pub fn stop_line(state: &State) -> Option<(String, bool)> {
 }
 
 pub fn record_stop(state: &mut State, outcome: StopOutcome) {
-    let Some(StopFlow::Sent { pid, start_ms, .. }) = state.agents.stop.clone() else {
+    let Some(StopFlow::Sent {
+        pid,
+        start_ms,
+        target,
+        ..
+    }) = state.agents.stop.clone()
+    else {
         return;
     };
     state.agents.stop = Some(match outcome {
@@ -708,6 +724,7 @@ pub fn record_stop(state: &mut State, outcome: StopOutcome) {
             start_ms,
             signal,
             at,
+            target,
         },
         StopOutcome::AlreadyStopped => StopFlow::Note {
             pid,
@@ -1622,7 +1639,8 @@ mod tests {
             Some(StopRequest {
                 pid: 2,
                 start_ms: 100.0,
-                signal: Signal::Term
+                signal: Signal::Term,
+                target: Target::Pid(2)
             })
         );
         assert_eq!(stop_line(&state), Some(("stopping…".to_string(), false)));
@@ -1639,6 +1657,42 @@ mod tests {
         assert_eq!(
             stop_line(&state).map(|line| line.0),
             Some("stop its job? x to confirm · esc to cancel".to_string())
+        );
+    }
+
+    #[test]
+    fn the_target_shown_when_armed_is_the_one_requested() {
+        let job = StopTarget::Job {
+            pgid: 2,
+            names: vec!["vite".to_string()],
+        };
+        let mut state = on_server(vec![server(2, 3000, false, job)]);
+        press(&mut state, "x");
+        let snapshot = state.agents.snapshot.as_mut().expect("snapshot");
+        snapshot.servers[0].stop = alone();
+        assert_eq!(
+            stop_line(&state).map(|line| line.0),
+            Some("stop this process? x to confirm · esc to cancel".to_string())
+        );
+        confirm(&mut state);
+        assert_eq!(
+            state.agents.stop_request.map(|request| request.target),
+            Some(Target::Group(2))
+        );
+    }
+
+    #[test]
+    fn a_process_armed_alone_still_reads_alone_once_it_leads_a_job() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        let snapshot = state.agents.snapshot.as_mut().expect("snapshot");
+        snapshot.servers[0].stop = StopTarget::Job {
+            pgid: 2,
+            names: vec!["vite".to_string()],
+        };
+        assert_eq!(
+            stop_line(&state).map(|line| line.0),
+            Some("stop this process? x to confirm · esc to cancel".to_string())
         );
     }
 

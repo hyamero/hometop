@@ -585,7 +585,7 @@ mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentsSnapshot, DevServer, LaunchedBy, StopTarget};
     use crate::core::procinfo::{Bind, FakeProcesses};
-    use crate::core::signal::{RecordingSignaller, Signal};
+    use crate::core::signal::{RecordingSignaller, Signal, Target};
     use crate::state::{Selected, fixture_state};
     use crate::ui::screen::Screen;
     use crossterm::event::{
@@ -854,7 +854,8 @@ mod tests {
             Some(StopRequest {
                 pid: 4242,
                 start_ms: 1000.0,
-                signal: Signal::Term
+                signal: Signal::Term,
+                target: Target::Pid(4242)
             })
         );
     }
