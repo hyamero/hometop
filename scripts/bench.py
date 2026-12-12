@@ -120,70 +120,75 @@ def stop(pid, master, members):
 def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, scale):
     warmup, seconds = warmup * scale, seconds * scale
     scratch = tempfile.mkdtemp(prefix="hometop-bench-")
-    write_config(os.path.join(scratch, "config"), scene)
-    env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(scratch, "config"), TERM="xterm-256color", COLORTERM="truecolor")
-    env["XDG_CACHE_HOME"] = os.path.join(scratch, "cache")
-    if not fresh_cache:
-        seed_cache(os.path.join(scratch, "cache", "hometop"))
+    try:
+        write_config(os.path.join(scratch, "config"), scene)
+        env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(scratch, "config"), TERM="xterm-256color", COLORTERM="truecolor")
+        env["XDG_CACHE_HOME"] = os.path.join(scratch, "cache")
+        if not fresh_cache:
+            seed_cache(os.path.join(scratch, "cache", "hometop"))
 
-    size = struct.pack("HHHH", ROWS, COLUMNS, 0, 0)
-    pid, master = pty.fork()
-    if pid == 0:
-        fcntl.ioctl(sys.stdout.fileno(), termios.TIOCSWINSZ, size)
-        os.execvpe(command[0], command, env)
-    fcntl.ioctl(master, termios.TIOCSWINSZ, size)
-
-    started = time.monotonic()
-    first_byte = first_frame = None
-    total_bytes = window_bytes = 0
-    keys_sent = not keys
-    members = {pid}
-    last_cpu = {}
-    tree_cpu = 0.0
-    main_cpu_start = main_cpu_end = None
-    samples = []
-    deadline = started + warmup + seconds
-    next_sample = started + SAMPLE_SECONDS
-
-    while time.monotonic() < deadline:
-        ready, _, _ = select.select([master], [], [], 0.05)
-        now = time.monotonic()
-        measuring = now - started >= warmup
-        if ready:
+        size = struct.pack("HHHH", ROWS, COLUMNS, 0, 0)
+        pid, master = pty.fork()
+        if pid == 0:
+            fcntl.ioctl(sys.stdout.fileno(), termios.TIOCSWINSZ, size)
             try:
-                chunk = os.read(master, 1 << 16)
+                os.execvpe(command[0], command, env)
             except OSError:
-                break
-            total_bytes += len(chunk)
-            if measuring:
-                window_bytes += len(chunk)
-            if first_byte is None:
-                first_byte = now - started
-            if first_frame is None and total_bytes >= COLUMNS * ROWS:
-                first_frame = now - started
-        if not keys_sent and now - started >= 3 * scale:
-            os.write(master, keys)
-            keys_sent = True
-        if now < next_sample:
-            continue
-        next_sample += SAMPLE_SECONDS
-        table = process_table()
-        if pid not in table:
-            break
-        members = descendants(table, pid)
-        for member in members:
-            cpu = table[member][2]
-            if measuring and member in last_cpu:
-                tree_cpu += max(0.0, cpu - last_cpu[member])
-            last_cpu[member] = cpu
-        if measuring:
-            main_cpu_end = table[pid][2]
-            if main_cpu_start is None:
-                main_cpu_start = main_cpu_end
-            samples.append({"t": now - started, "main_rss": table[pid][1], "tree_rss": sum(table[m][1] for m in members)})
+                os._exit(127)
+        fcntl.ioctl(master, termios.TIOCSWINSZ, size)
 
-    stop(pid, master, members)
-    shutil.rmtree(scratch, ignore_errors=True)
+        started = time.monotonic()
+        first_byte = first_frame = None
+        total_bytes = window_bytes = 0
+        keys_sent = not keys
+        members = {pid}
+        last_cpu = {}
+        tree_cpu = 0.0
+        main_cpu_start = main_cpu_end = None
+        samples = []
+        deadline = started + warmup + seconds
+        next_sample = started + SAMPLE_SECONDS
+
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([master], [], [], 0.05)
+            now = time.monotonic()
+            measuring = now - started >= warmup
+            if ready:
+                try:
+                    chunk = os.read(master, 1 << 16)
+                except OSError:
+                    break
+                total_bytes += len(chunk)
+                if measuring:
+                    window_bytes += len(chunk)
+                if first_byte is None:
+                    first_byte = now - started
+                if first_frame is None and total_bytes >= COLUMNS * ROWS:
+                    first_frame = now - started
+            if not keys_sent and now - started >= 3 * scale:
+                os.write(master, keys)
+                keys_sent = True
+            if now < next_sample:
+                continue
+            next_sample += SAMPLE_SECONDS
+            table = process_table()
+            if pid not in table:
+                break
+            members = descendants(table, pid)
+            for member in members:
+                cpu = table[member][2]
+                if measuring and member in last_cpu:
+                    tree_cpu += max(0.0, cpu - last_cpu[member])
+                last_cpu[member] = cpu
+            if measuring:
+                main_cpu_end = table[pid][2]
+                if main_cpu_start is None:
+                    main_cpu_start = main_cpu_end
+                samples.append({"t": now - started, "main_rss": table[pid][1], "tree_rss": sum(table[m][1] for m in members)})
+
+        stop(pid, master, members)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
     measured = samples[-1]["t"] - samples[0]["t"] if len(samples) > 1 else 0
     mb = 1024 * 1024

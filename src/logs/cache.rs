@@ -158,25 +158,37 @@ fn read_limits(value: &Value) -> Option<LogLimits> {
     })
 }
 
-/// Writes `JSON.stringify(cache)` through a temporary file in the same directory, so a crash never leaves half an
-/// index. The error reads like Node's.
+/// Writes `JSON.stringify(cache)` through a temporary file, so a crash never leaves half an index.
 pub fn save_cache(dir: &Path, cache: &IndexCache) -> Result<(), String> {
+    write_atomically(dir, FILE_NAME, |out| write_cache(out, cache))
+}
+
+/// Writes `dir/name` through a temporary file in the same directory, which is removed again if
+/// the write or the rename fails. Errors read like Node's.
+pub(crate) fn write_atomically(
+    dir: &Path,
+    name: &str,
+    write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
+) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|error| node_error(&error, "mkdir", &[dir]))?;
-    let path = dir.join(FILE_NAME);
+    let path = dir.join(name);
     let mut temporary = path.clone().into_os_string();
     temporary.push(format!(".{}.tmp", std::process::id()));
     let temporary = PathBuf::from(temporary);
     let file =
         File::create(&temporary).map_err(|error| node_error(&error, "open", &[&temporary]))?;
     let mut out = BufWriter::new(file);
-    if let Err(error) = write_cache(&mut out, cache).and_then(|()| out.flush()) {
-        drop(out);
-        let _ = fs::remove_file(&temporary);
-        return Err(node_error(&error, "write", &[]));
-    }
+    let written = write(&mut out).and_then(|()| out.flush());
     drop(out);
-    fs::rename(&temporary, &path)
-        .map_err(|error| node_error(&error, "rename", &[&temporary, &path]))
+    let saved = match written {
+        Ok(()) => fs::rename(&temporary, &path)
+            .map_err(|error| node_error(&error, "rename", &[&temporary, &path])),
+        Err(error) => Err(node_error(&error, "write", &[])),
+    };
+    if saved.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    saved
 }
 
 /// Node's `${code}: ${description}, ${syscall} '${path}'` (and ` -> '${dest}'`), with libuv's descriptions.
@@ -553,6 +565,18 @@ mod tests {
 
         write(&dir, FILE_NAME, r#"{"version":2}"#);
         assert_eq!(load_cache(&dir), IndexCache::default());
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_temporary_file() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(dir.join(FILE_NAME).join("taken")).expect("block the index path");
+        let error = save_cache(&dir, &IndexCache::default()).expect_err("rename onto a folder");
+        assert!(error.contains("rename"), "{error}");
+        assert_eq!(
+            crate::core::leftover_temporaries(&dir),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

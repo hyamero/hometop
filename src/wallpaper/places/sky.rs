@@ -119,7 +119,7 @@ fn light_disc(
 }
 
 /// An ellipse of lit pixels; `down` and `across` run from -1 to 1 over it.
-pub fn light_ellipse(
+fn light_ellipse(
     canvas: &mut Canvas,
     cx: f64,
     cy: f64,

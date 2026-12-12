@@ -156,9 +156,9 @@ struct ModelRow {
 
 fn model_rows(state: &State, tools: &[ToolId]) -> Vec<ModelRow> {
     let today = local_day(state.now);
-    let entries = state.usage.as_ref().map_or(&[][..], |usage| &usage.entries);
-    let month_start = day_offset(&today, -29);
     let usage = state.usage.as_ref();
+    let entries = usage.map_or(&[][..], |usage| &usage.entries);
+    let month_start = day_offset(&today, -29);
     let mut rows = Vec::new();
     for &tool in tools.iter().filter(|&&tool| has_usage(tool)) {
         let mut models: Vec<&str> = Vec::new();
@@ -472,15 +472,14 @@ impl BoxViews for Ai<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::types::{RollupEntry, TokenCounts};
+    use crate::state::fixture_state;
 
     #[test]
     fn a_short_day_drops_the_year() {
         assert_eq!(short_day("2026-12-09"), "9 Dec");
         assert_eq!(short_day("not a day"), format_day("not a day"));
     }
-
-    use crate::core::types::{RollupEntry, TokenCounts};
-    use crate::state::fixture_state;
 
     fn entry(model: &str, input: f64) -> RollupEntry {
         RollupEntry {

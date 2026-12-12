@@ -1,7 +1,8 @@
 //! Temperatures from the IOHID sensors `helpers/temps.swift` read, without the Swift helper.
 //!
-//! sysinfo's `Components` keeps one sensor per name, and this Mac has six called "gas gauge battery"
-//! that the helper averaged, so the sensors are read here the way the helper read them.
+//! sysinfo's `Components` keeps one sensor per name, but a Mac can have several sensors that share
+//! a name (such as "gas gauge battery") which the helper averaged, so they are read here the way
+//! the helper read them.
 
 use crate::core::num::js_max;
 use crate::state::{CpuTemps, Temps};

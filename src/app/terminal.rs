@@ -71,7 +71,7 @@ pub enum Stop {
 #[derive(Debug, PartialEq, Eq)]
 pub enum SignalAction {
     /// Give the terminal back and exit with this status.
-    Exit(i32),
+    Exit(u8),
     Stop(Stop),
     /// Take the terminal again and draw the whole screen.
     Resume,
@@ -81,7 +81,7 @@ pub fn action_for(signal: i32) -> SignalAction {
     match signal {
         SIGTSTP => SignalAction::Stop(Stop::Process),
         SIGCONT => SignalAction::Resume,
-        other => SignalAction::Exit(128 + other),
+        other => SignalAction::Exit(128 + other as u8),
     }
 }
 
@@ -118,19 +118,32 @@ fn stop(whom: Stop) {
     }
 }
 
-/// Sends every key, paste, mouse report and resize to the main thread. `read` blocks without a
-/// timeout, so the thread sleeps until the terminal sends something.
+/// Sends every key, paste, mouse report and resize to the main thread, and `InputLost` if the
+/// terminal can't be read. `read` blocks without a timeout, so the thread sleeps until the
+/// terminal sends something.
 pub fn spawn_input(tx: Sender<Event>) -> io::Result<()> {
     thread::Builder::new()
         .name("input".to_string())
-        .spawn(move || {
-            while let Ok(input) = crossterm::event::read() {
-                if tx.send(Event::Input(input)).is_err() {
-                    return;
-                }
-            }
-        })?;
+        .spawn(move || forward_input(crossterm::event::read, &tx))?;
     Ok(())
+}
+
+fn forward_input(
+    mut read: impl FnMut() -> io::Result<crossterm::event::Event>,
+    tx: &Sender<Event>,
+) {
+    loop {
+        let event = match read() {
+            Ok(input) => Event::Input(input),
+            Err(error) => {
+                let _ = tx.send(Event::InputLost(error.to_string()));
+                return;
+            }
+        };
+        if tx.send(event).is_err() {
+            return;
+        }
+    }
 }
 
 /// The signals whose default action would exit or stop without putting the terminal back, and
@@ -154,9 +167,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_read_error_is_sent_on_and_ends_the_input_thread() {
+        let mut reads = vec![
+            Err(io::Error::from_raw_os_error(libc::EBADF)),
+            Ok(crossterm::event::Event::FocusGained),
+        ];
+        let (tx, rx) = std::sync::mpsc::channel();
+        forward_input(|| reads.pop().expect("no read after the error"), &tx);
+        let sent: Vec<String> = rx.try_iter().map(|event| format!("{event:?}")).collect();
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        assert_eq!(sent[0], "Input(FocusGained)");
+        assert!(
+            sent[1].starts_with("InputLost(\"Bad file descriptor"),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
     fn exit_signals_exit_with_128_plus_the_signal() {
         for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
-            assert_eq!(action_for(signal), SignalAction::Exit(128 + signal));
+            assert_eq!(action_for(signal), SignalAction::Exit(128 + signal as u8));
         }
     }
 

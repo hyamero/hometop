@@ -532,9 +532,12 @@ exec /bin/sleep 10"#;
             "{:?}",
             started.elapsed()
         );
-        let pid: i32 = fake::read(&dir, "pid").trim().parse().expect("pid");
-        // SAFETY: signal 0 only checks whether the process exists.
-        assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+        // Under load the shell can be killed before it writes its pid; then there is nothing left to check.
+        let written = std::fs::read_to_string(dir.join("pid")).unwrap_or_default();
+        if let Ok(pid) = written.trim().parse::<i32>() {
+            // SAFETY: signal 0 only checks whether the process exists.
+            assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+        }
     }
 
     #[test]

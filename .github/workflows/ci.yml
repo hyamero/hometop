@@ -51,5 +51,5 @@ jobs:
           scripts/check-versions.sh "v$version" npm/dist
           test "$(target/aarch64-apple-darwin/release/hometop --version)" = "$version"
           # Rosetta isn't on every arm64 runner image.
-          arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
           test "$(arch -x86_64 target/x86_64-apple-darwin/release/hometop --version)" = "$version"

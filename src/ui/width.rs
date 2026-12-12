@@ -60,10 +60,15 @@ fn build() -> Kinds {
     mark(&mut plane, ZERO_WIDTH, ZERO, &mut widths);
     let mut flags = Vec::new();
     mark(&mut plane, PICTOGRAPHIC, PICTOGRAPHIC_FLAG, &mut flags);
-    // Split every range at every boundary so each astral span has one width and one flag.
+    let astral = astral_spans(&widths, &flags);
+    Kinds { plane, astral }
+}
+
+/// Cuts the astral ranges at every boundary, so each span has one width and one flag.
+fn astral_spans(widths: &[Range], flags: &[Range]) -> Vec<(u32, u32, u8)> {
     let mut bounds: Vec<u32> = widths
         .iter()
-        .chain(&flags)
+        .chain(flags)
         .flat_map(|r| [r.start, r.end + 1])
         .collect();
     bounds.sort_unstable();
@@ -72,7 +77,7 @@ fn build() -> Kinds {
     for pair in bounds.windows(2) {
         let (start, end) = (pair[0], pair[1] - 1);
         let mut kind = NARROW;
-        for range in &widths {
+        for range in widths {
             if range.start <= start && end <= range.end {
                 kind = range.kind;
             }
@@ -87,7 +92,7 @@ fn build() -> Kinds {
             astral.push((start, end, kind));
         }
     }
-    Kinds { plane, astral }
+    astral
 }
 
 fn kind_of(code_point: u32) -> u8 {

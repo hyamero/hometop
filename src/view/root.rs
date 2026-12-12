@@ -227,7 +227,6 @@ fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 
         0 => Some(Box::new(Overview::new(state, look))),
         1 => Some(Box::new(System::new(state, look))),
         2 => Some(Box::new(Ai::new(state, look))),
-
         _ => None,
     }
 }

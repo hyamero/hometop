@@ -442,10 +442,43 @@ impl Runner {
 fn message(error: &mlua::Error) -> String {
     let words = match error {
         mlua::Error::CallbackError { cause, .. } => return message(cause),
+        mlua::Error::BadArgument { to, pos, cause, .. } => {
+            return bad_argument(to.as_deref(), *pos, cause);
+        }
         mlua::Error::RuntimeError(words) | mlua::Error::MemoryError(words) => words.clone(),
         other => other.to_string(),
     };
     words.lines().next().unwrap_or_default().to_string()
+}
+
+/// mlua names a canvas method by its Rust type and counts the canvas itself as argument 1; a
+/// script author wrote `canvas:set(x, y, color)`, so the message counts as they do.
+fn bad_argument(to: Option<&str>, pos: usize, cause: &mlua::Error) -> String {
+    let Some(method) = to.and_then(|to| to.strip_prefix("ScriptCanvas.")) else {
+        return format!("bad argument #{pos}: {}", expected(cause));
+    };
+    if pos <= 1 {
+        return format!("call {method} with a colon: canvas:{method}(...)");
+    }
+    format!(
+        "bad argument #{} to canvas:{method}: {}",
+        pos - 1,
+        expected(cause)
+    )
+}
+
+fn expected(cause: &mlua::Error) -> String {
+    match cause {
+        mlua::Error::FromLuaConversionError { from, to, .. } => {
+            let wanted = if to.starts_with('f') || to.starts_with('i') || to.starts_with('u') {
+                "a number"
+            } else {
+                to.as_str()
+            };
+            format!("expected {wanted}, got {from}")
+        }
+        other => message(other),
+    }
 }
 
 /// The canvas as a script sees it: `width`, `height`, `get`, `set`, `light` and `fill`.
@@ -458,6 +491,8 @@ fn pixel(color: f64) -> u32 {
 
 impl UserData for ScriptCanvas {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        // Luau's type errors and `typeof` read `__type`, which mlua fills with the Rust type's name.
+        fields.add_meta_field(mlua::MetaMethod::Type, "canvas");
         fields.add_field_method_get("width", |_, canvas| Ok(canvas.0.width));
         fields.add_field_method_get("height", |_, canvas| Ok(canvas.0.height));
     }
@@ -778,6 +813,68 @@ pub(crate) mod tests {
         assert!(failure.starts_with("paint stopped: "), "{failure}");
         assert!(failure.contains("paint"), "{failure}");
         assert!(!failure.contains('\n'), "{failure}");
+    }
+
+    #[test]
+    fn a_wrong_canvas_call_never_names_the_internal_type() {
+        let dir = crate::core::test_dir("wallpaper");
+        for (file, call) in [
+            ("dot.luau", "canvas.set(0, 0, 1)"),
+            ("bare.luau", "canvas:set()"),
+            ("nothing.luau", "canvas.get()"),
+        ] {
+            script(
+                &dir,
+                file,
+                &format!("return {{ draw = function(canvas) {call} end }}\n"),
+            );
+        }
+        let failures: Vec<String> = Library::default()
+            .scan(&dir)
+            .into_iter()
+            .map(|mut scene| {
+                scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
+                scene.failure().expect("the call fails").to_string()
+            })
+            .collect();
+        assert_eq!(
+            failures,
+            [
+                "bare stopped: bad argument #1 to canvas:set: expected a number, got nil",
+                "dot stopped: call set with a colon: canvas:set(...)",
+                "nothing stopped: call get with a colon: canvas:get(...)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_type_error_on_the_canvas_calls_it_canvas() {
+        let dir = crate::core::test_dir("wallpaper");
+        script(
+            &dir,
+            "assign.luau",
+            "return { draw = function(canvas) canvas.x = 1 end }\n",
+        );
+        script(
+            &dir,
+            "typeof.luau",
+            "return { draw = function(canvas) error(typeof(canvas)) end }\n",
+        );
+        let failures: Vec<String> = Library::default()
+            .scan(&dir)
+            .into_iter()
+            .map(|mut scene| {
+                scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
+                scene.failure().expect("the script fails").to_string()
+            })
+            .collect();
+        assert_eq!(
+            failures,
+            [
+                "assign stopped: assign.luau:1: attempt to index canvas with 'x'",
+                "typeof stopped: typeof.luau:1: canvas",
+            ]
+        );
     }
 
     #[test]
