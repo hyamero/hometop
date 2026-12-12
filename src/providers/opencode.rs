@@ -371,40 +371,177 @@ mod tests {
         assert!(tables.iter().all(|table| table == "message"), "{tables:?}");
     }
 
-    /// The string literal of every `pub const NAME: &str` in this file.
-    fn public_statements() -> Vec<String> {
-        let source = include_str!("opencode.rs");
-        source
-            .split("pub const ")
-            .skip(1)
-            .filter_map(|item| {
-                let (head, rest) = item.split_once('=')?;
-                if !head.trim_end().ends_with(": &str") {
-                    return None;
+    /// Braces spelled so this module's own braces stay balanced for [`production_source`].
+    const OPEN: char = '\u{7b}';
+    const CLOSE: char = '\u{7d}';
+
+    /// This file without its `#[cfg(test)]` items.
+    fn production_source() -> String {
+        let mut source = include_str!("opencode.rs");
+        let mut kept = String::new();
+        while let Some(at) = source.find("#[cfg(test)]") {
+            kept.push_str(&source[..at]);
+            let item = &source[at + "#[cfg(test)]".len()..];
+            let end = match (item.find(';'), item.find(OPEN)) {
+                (Some(semicolon), Some(brace)) if semicolon < brace => semicolon + 1,
+                (_, Some(brace)) => {
+                    let mut depth = 0;
+                    brace
+                        + item[brace..]
+                            .char_indices()
+                            .find_map(|(index, c)| {
+                                depth += match c {
+                                    OPEN => 1,
+                                    CLOSE => -1,
+                                    _ => 0,
+                                };
+                                (depth == 0).then_some(index + 1)
+                            })
+                            .expect("balanced test item")
                 }
-                let literal = rest.trim_start().strip_prefix('"')?;
-                Some(literal[..literal.find('"')?].to_string())
-            })
+                (Some(semicolon), None) => semicolon + 1,
+                (None, None) => item.len(),
+            };
+            source = &item[end..];
+        }
+        kept + source
+    }
+
+    /// Every `const` and `static` item in `source` as `(name, type, value)`.
+    fn items(source: &str) -> Vec<(String, String, String)> {
+        let mut items = Vec::new();
+        let mut lines = source.lines();
+        while let Some(line) = lines.next() {
+            let line = line.trim_start();
+            let line = ["pub(crate) ", "pub(super) ", "pub "]
+                .iter()
+                .find_map(|visibility| line.strip_prefix(visibility))
+                .unwrap_or(line);
+            let Some(rest) = line
+                .strip_prefix("const ")
+                .or_else(|| line.strip_prefix("static "))
+            else {
+                continue;
+            };
+            if rest.starts_with("fn ") {
+                continue;
+            }
+            let mut item = rest.to_string();
+            while !item.trim_end().ends_with(';') {
+                item.push(' ');
+                item.push_str(lines.next().expect("item ends with ;").trim());
+            }
+            let (name, rest) = item.split_once(':').expect("const has a type");
+            let (kind, value) = rest.split_once('=').expect("const has a value");
+            items.push((
+                name.trim().to_string(),
+                kind.trim().to_string(),
+                value.trim().trim_end_matches(';').trim_end().to_string(),
+            ));
+        }
+        items
+    }
+
+    fn words(text: &str) -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
             .collect()
+    }
+
+    fn tables(statement: &str) -> Vec<String> {
+        words(statement)
+            .windows(2)
+            .filter(|pair| pair[0] == "from" || pair[0] == "join")
+            .map(|pair| pair[1].clone())
+            .collect()
+    }
+
+    fn looks_like_sql(text: &str) -> bool {
+        const KEYWORDS: [&str; 8] = [
+            "select", "insert", "update", "delete", "pragma", "attach", "from", "join",
+        ];
+        words(text)
+            .iter()
+            .any(|word| KEYWORDS.contains(&word.as_str()))
+    }
+
+    /// The SQL each string item holds. Panics on a string item that isn't one plain literal, and
+    /// on any other item with text in it that looks like SQL.
+    fn statements(source: &str) -> Vec<(String, String)> {
+        let mut statements = Vec::new();
+        for (name, kind, value) in items(source) {
+            if !kind.contains("str") {
+                let quoted = value.split('"').skip(1).step_by(2);
+                for text in quoted {
+                    assert!(!looks_like_sql(text), "SQL in the const {name}: {text}");
+                }
+                continue;
+            }
+            let literal = value
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'))
+                .filter(|literal| !literal.contains(['"', '\\']));
+            match (kind.as_str(), literal) {
+                ("&str" | "&'static str", Some(literal)) => {
+                    statements.push((name, literal.to_string()));
+                }
+                _ => panic!("can't read the const {name}: {kind} = {value}"),
+            }
+        }
+        statements
     }
 
     #[test]
     fn opencode_queries_read_only_the_message_table() {
-        let statements = public_statements();
-        assert_eq!(statements, [MESSAGES_SINCE, SESSION_MESSAGES_SINCE]);
-        for statement in &statements {
-            let words: Vec<String> = statement
-                .split(|c: char| !c.is_alphanumeric() && c != '_')
-                .filter(|word| !word.is_empty())
-                .map(str::to_lowercase)
-                .collect();
-            let tables: Vec<&str> = words
-                .windows(2)
-                .filter(|pair| pair[0] == "from" || pair[0] == "join")
-                .map(|pair| pair[1].as_str())
-                .collect();
-            assert_eq!(tables, ["message"], "{statement}");
+        let source = production_source();
+        assert!(source.contains("fn read_session_messages"));
+        assert!(!source.contains("fn tables("));
+
+        let statements = statements(&source);
+        assert_eq!(
+            statements,
+            [
+                ("MESSAGES_SINCE".to_string(), MESSAGES_SINCE.to_string()),
+                (
+                    "SESSION_MESSAGES_SINCE".to_string(),
+                    SESSION_MESSAGES_SINCE.to_string()
+                ),
+            ]
+        );
+        for (_, statement) in &statements {
+            assert_eq!(tables(statement), ["message"], "{statement}");
         }
+
+        let allowed = [
+            "MESSAGES_SINCE)",
+            "SESSION_MESSAGES_SINCE)",
+            r#"None, "query_only", true)"#,
+        ];
+        let calls = [
+            ".prepare(",
+            ".prepare_cached(",
+            ".query_row(",
+            ".execute(",
+            ".execute_batch(",
+            ".pragma(",
+            ".pragma_update(",
+            ".pragma_query(",
+            ".pragma_query_value(",
+        ];
+        let mut checked = 0;
+        for call in calls {
+            for (at, _) in source.match_indices(call) {
+                let argument = &source[at + call.len()..];
+                assert!(
+                    allowed.iter().any(|allowed| argument.starts_with(allowed)),
+                    "{call}{}",
+                    argument.lines().next().unwrap_or_default()
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 3);
     }
 
     #[test]

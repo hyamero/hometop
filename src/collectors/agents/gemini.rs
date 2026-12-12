@@ -39,8 +39,10 @@ impl GeminiTracker {
         let running = innermost(
             list.iter()
                 .filter(|proc| proc.name == "node" || proc.name == "gemini")
-                .filter(|proc| runs_gemini(&procs.args(proc.pid)))
-                .filter_map(|proc| Some((proc, procs.cwd(proc.pid)?)))
+                .filter_map(|proc| {
+                    let cwd = procs.cwd(proc.pid)?;
+                    runs_gemini(proc, &procs.args(proc.pid), &cwd).then_some((proc, cwd))
+                })
                 .collect(),
         );
         let mut sessions = Vec::new();
@@ -67,13 +69,31 @@ impl GeminiTracker {
     }
 }
 
-fn runs_gemini(args: &[String]) -> bool {
-    args.iter().any(|arg| {
-        arg.ends_with(ENTRY_POINT)
-            || Path::new(arg)
-                .file_name()
-                .is_some_and(|name| name == "gemini")
-    })
+/// Only the program a process runs counts: a `gemini` binary, or the script `node` is given,
+/// which is the first argument after the interpreter that isn't an option.
+fn runs_gemini(proc: &ProcInfo, args: &[String], cwd: &Path) -> bool {
+    match proc.name.as_str() {
+        "gemini" => args.first().is_some_and(|program| is_named_gemini(program)),
+        "node" => args
+            .iter()
+            .skip(1)
+            .find(|arg| !arg.starts_with('-'))
+            .is_some_and(|script| is_gemini_script(script, cwd)),
+        _ => false,
+    }
+}
+
+fn is_named_gemini(path: &str) -> bool {
+    Path::new(path)
+        .file_name()
+        .is_some_and(|name| name == "gemini")
+}
+
+/// npm installs `gemini` as a link to the CLI's entry point, and node is handed the link.
+fn is_gemini_script(script: &str, cwd: &Path) -> bool {
+    Path::new(script).ends_with(ENTRY_POINT)
+        || is_named_gemini(script)
+            && fs::canonicalize(cwd.join(script)).is_ok_and(|real| real.ends_with(ENTRY_POINT))
 }
 
 fn is_chat(name: &str) -> bool {
@@ -152,13 +172,13 @@ impl Tracked {
             }
             Source::Document { path, seen } => {
                 let stats = path.to_str().and_then(stat_file);
-                let text = stats
+                let chat = stats
                     .filter(|stats| Some(*stats) != *seen)
-                    .and_then(|_| fs::read_to_string(&*path).ok());
-                if let Some(text) = text {
+                    .and_then(|_| fs::read_to_string(&*path).ok())
+                    .and_then(|text| self.chat.restarted().read_document(&text));
+                if let Some(chat) = chat {
                     *seen = stats;
-                    self.chat = self.chat.restarted();
-                    self.chat.apply_document(&text);
+                    self.chat = chat;
                     self.grew_at = stats.map(|stats| stats.mtime_ms);
                     true
                 } else {
@@ -338,18 +358,19 @@ impl Chat {
         }
     }
 
-    fn apply_document(&mut self, text: &str) {
+    /// The chat a whole document holds; `None` when it doesn't parse, as when it is caught
+    /// mid-rewrite.
+    fn read_document(mut self, text: &str) -> Option<Chat> {
+        let document = serde_json::from_str::<Document>(text).ok()?;
         for record in parse_gemini_document(text, &self.usage) {
             self.count(record);
         }
-        let Ok(document) = serde_json::from_str::<Document>(text) else {
-            return;
-        };
         self.on_header(document.session_id, document.start_time.as_deref());
         let messages = document.messages.and_then(Lenient::value);
         for record in messages.into_iter().flatten().filter_map(Lenient::value) {
             self.apply(record);
         }
+        Some(self)
     }
 
     fn count(&mut self, record: UsageRecord) {
@@ -538,7 +559,13 @@ mod tests {
                 proc(GEMINI, LAUNCHER, "node", PROC_START + 300.0),
             ],
             args: HashMap::from([
-                (LAUNCHER, args(&["node", "/opt/homebrew/bin/gemini"])),
+                (
+                    LAUNCHER,
+                    args(&[
+                        "node",
+                        "/opt/homebrew/lib/node_modules/@google/gemini-cli/dist/index.js",
+                    ]),
+                ),
                 (
                     GEMINI,
                     args(&[
@@ -701,9 +728,13 @@ mod tests {
         );
         let mut procs = gemini("/p/hometop");
         procs.procs.push(proc(700, 1, "node", PROC_START));
-        procs
-            .args
-            .insert(700, args(&["node", "/usr/local/bin/gemini"]));
+        procs.args.insert(
+            700,
+            args(&[
+                "node",
+                "/usr/local/lib/node_modules/@google/gemini-cli/dist/index.js",
+            ]),
+        );
         procs.cwds.insert(700, PathBuf::from("/p/api-gateway"));
         procs.procs.push(proc(701, 1, "node", PROC_START));
         procs.args.insert(701, args(&["node", "/srv/server.js"]));
@@ -732,6 +763,111 @@ mod tests {
         assert_eq!(legacy.state_since, at("2026-12-11T12:30:40Z"));
         assert_eq!(legacy.title.as_deref(), Some("Explain the gateway config"));
         assert_eq!(legacy.tokens.cache_read, 500.0);
+    }
+
+    #[test]
+    fn only_the_program_a_process_runs_makes_it_gemini() {
+        let env = home("gemini-program");
+        chat(
+            &env,
+            HOMETOP_HASH,
+            "reply.jsonl",
+            "reply.jsonl",
+            "2026-12-11T12:39:51Z",
+        );
+        let entry = env
+            .home
+            .join("lib/node_modules/@google/gemini-cli/dist/index.js");
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        fs::write(&entry, "").unwrap();
+        let installed = env.home.join("bin/gemini");
+        fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&entry, &installed).unwrap();
+        let local = env.home.join("tools/models/gemini");
+        fs::create_dir_all(local.parent().unwrap()).unwrap();
+        fs::write(&local, "").unwrap();
+        let installed = installed.to_str().unwrap();
+        let cases: [(&str, &[&str], bool); 8] = [
+            (
+                "node",
+                &["node", "/srv/app.js", "--provider", "gemini"],
+                false,
+            ),
+            ("node", &["node", "tools/models/gemini"], false),
+            ("node", &["node", local.to_str().unwrap()], false),
+            (
+                "node",
+                &["node", "/srv/app.js", "/x/gemini-cli/dist/index.js"],
+                false,
+            ),
+            (
+                "node",
+                &["node", "--no-warnings", "/x/gemini-cli/dist/index.js"],
+                true,
+            ),
+            ("node", &["node", installed, "--model", "x"], true),
+            ("gemini", &["gemini"], true),
+            (
+                "gemini",
+                &["/opt/homebrew/bin/gemini", "--model", "x"],
+                true,
+            ),
+        ];
+        for (name, words, is_gemini) in cases {
+            let procs = FakeProcesses {
+                procs: vec![proc(900, 1, name, PROC_START)],
+                args: HashMap::from([(900, args(words))]),
+                cwds: HashMap::from([(900, PathBuf::from("/p/hometop"))]),
+                ..FakeProcesses::default()
+            };
+            let found = read(&env, &procs, at("2026-12-11T12:40:00Z")).len();
+            assert_eq!(found, usize::from(is_gemini), "{name} {words:?}");
+        }
+    }
+
+    #[test]
+    fn a_legacy_chat_caught_mid_rewrite_keeps_what_it_had() {
+        let env = home("gemini-torn");
+        let path = chat(
+            &env,
+            API_HASH,
+            "legacy.json",
+            "legacy.json",
+            "2026-12-11T12:31:00Z",
+        );
+        let procs = gemini("/p/api-gateway");
+        let mut tracker = GeminiTracker::default();
+        let now = at("2026-12-11T12:35:00Z");
+        let before = only(poll(&mut tracker, &env, &procs, now));
+        assert_eq!(before.state, AgentState::YourTurn);
+
+        let whole = fs::read_to_string(fixture("legacy.json")).unwrap();
+        fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+        set_mtime(&path, now - 2_000.0);
+        let torn = only(poll(&mut tracker, &env, &procs, now));
+        assert_eq!(
+            (torn.state, torn.state_since),
+            (before.state, before.state_since)
+        );
+        assert_eq!(torn.title, before.title);
+        assert_eq!(torn.tokens, before.tokens);
+
+        let mut document: Value = serde_json::from_str(&whole).unwrap();
+        document["messages"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "u-2", "timestamp": "2026-12-11T12:34:00.000Z", "type": "user", "content": "And the timeouts?" }));
+        fs::write(&path, document.to_string()).unwrap();
+        set_mtime(&path, now - 1_000.0);
+        let rewritten = only(poll(&mut tracker, &env, &procs, now));
+        assert_eq!(rewritten.state, AgentState::Working);
+        assert_eq!(rewritten.title, before.title);
+        assert_eq!(rewritten.tokens, before.tokens);
+        let settled = only(poll(&mut tracker, &env, &procs, now));
+        assert_eq!(
+            (settled.state, settled.state_since),
+            (AgentState::Working, now - 1_000.0)
+        );
     }
 
     #[test]
