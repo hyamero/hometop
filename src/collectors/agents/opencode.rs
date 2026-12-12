@@ -10,7 +10,8 @@ use crate::providers::opencode::{
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// OpenCode ends a step that called tools and starts another for their results, so the turn goes on.
 const CALLED_TOOLS: &str = "tool-calls";
@@ -69,12 +70,7 @@ impl OpencodeTracker {
     fn latest_in(&self, cwd: &Path) -> Option<(&str, &Thread)> {
         self.threads
             .iter()
-            .filter(|(_, thread)| {
-                thread
-                    .cwd
-                    .as_ref()
-                    .is_some_and(|(_, known)| Path::new(known) == cwd)
-            })
+            .filter(|(_, thread)| thread.is_in(cwd))
             .max_by(|(_, a), (_, b)| a.updated_at.total_cmp(&b.updated_at))
             .map(|(id, thread)| (id.as_str(), thread))
     }
@@ -118,10 +114,12 @@ struct Step {
 /// A value from the message created at the given time.
 type Dated<T> = Option<(f64, T)>;
 
-fn keep_latest<T>(slot: &mut Dated<T>, at: f64, value: T) {
-    if slot.as_ref().is_none_or(|(known, _)| at >= *known) {
+fn keep_latest<T>(slot: &mut Dated<T>, at: f64, value: T) -> bool {
+    let newer = slot.as_ref().is_none_or(|(known, _)| at >= *known);
+    if newer {
         *slot = Some((at, value));
     }
+    newer
 }
 
 fn keep_earliest<T>(slot: &mut Dated<T>, at: f64, value: T) {
@@ -133,6 +131,8 @@ fn keep_earliest<T>(slot: &mut Dated<T>, at: f64, value: T) {
 #[derive(Default)]
 struct Thread {
     cwd: Dated<String>,
+    /// `cwd` with symlinks resolved, as the process table reports a process's folder.
+    real_cwd: Option<PathBuf>,
     title: Dated<String>,
     model: Dated<String>,
     started_at: Option<f64>,
@@ -172,7 +172,13 @@ impl Thread {
             .and_then(|path| path.cwd)
             .and_then(Lenient::value)
         {
-            keep_latest(&mut self.cwd, created, cwd);
+            let moved = self.cwd.as_ref().is_none_or(|(_, known)| *known != cwd);
+            if keep_latest(&mut self.cwd, created, cwd) && moved {
+                self.real_cwd = self
+                    .cwd
+                    .as_ref()
+                    .and_then(|(_, cwd)| fs::canonicalize(cwd).ok());
+            }
         }
         let assistant = message.role.as_deref() == Some("assistant");
         if assistant {
@@ -201,6 +207,13 @@ impl Thread {
         if is_latest {
             self.latest = Some(step);
         }
+    }
+
+    fn is_in(&self, cwd: &Path) -> bool {
+        self.cwd
+            .as_ref()
+            .is_some_and(|(_, known)| Path::new(known) == cwd)
+            || self.real_cwd.as_deref() == Some(cwd)
     }
 
     fn count(&mut self, row: &SessionMessage) {
@@ -561,6 +574,27 @@ mod tests {
         let sessions = read(&env, &procs, HOMETOP_UPDATED);
         let ids: Vec<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
         assert_eq!(ids, ["opencode:ses_hometop"]);
+    }
+
+    #[test]
+    fn a_session_in_a_symlinked_folder_matches_the_real_folder() {
+        let env = home("oc-symlink");
+        let real = env.home.join("real");
+        fs::create_dir_all(&real).unwrap();
+        let link = env.home.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let at = HOMETOP_UPDATED + 1_000.0;
+        let link = link.to_str().unwrap();
+        insert(
+            &env,
+            "msg_l1",
+            "ses_link",
+            at,
+            &assistant(link, at, None, None),
+        );
+        let procs = opencode(fs::canonicalize(&real).unwrap().to_str().unwrap());
+        let session = only(read(&env, &procs, at + 1_000.0));
+        assert_eq!(session.id, "opencode:ses_link");
     }
 
     #[test]
