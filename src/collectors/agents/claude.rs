@@ -11,7 +11,8 @@ use crate::core::time::{MONTHS, WEEKDAYS, days_from_civil, js_date_parse};
 use crate::core::types::{TokenCounts, ToolId};
 use crate::prices::price_for;
 use crate::providers::claude::{claude_dir, usage_counts};
-use serde::Deserialize;
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -137,6 +138,10 @@ struct SessionFile {
     #[serde(default)]
     status: String,
     status_updated_at: Option<f64>,
+    /// Releases that write `waitingFor`, even as null, keep `status` at `waiting` while a prompt
+    /// is open, so their status settles approval.
+    #[serde(rename = "waitingFor", default, deserialize_with = "is_present")]
+    reports_waits: bool,
     name: Option<String>,
     #[serde(default)]
     kind: String,
@@ -152,6 +157,14 @@ impl SessionFile {
     fn status_since(&self) -> f64 {
         self.status_updated_at.unwrap_or(self.started_at)
     }
+
+    fn says_waiting(&self) -> Option<bool> {
+        self.reports_waits.then(|| self.status == "waiting")
+    }
+}
+
+fn is_present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    IgnoredAny::deserialize(deserializer).map(|_| true)
 }
 
 fn read_session_file(path: &Path) -> Option<SessionFile> {
@@ -252,6 +265,7 @@ impl Tracked {
                 .grew_at()
                 .map_or(file.status_since(), |grew| grew.max(file.status_since())),
             interactive: file.interactive(),
+            says_waiting: file.says_waiting(),
         };
         let (state, state_since) = classify(&signals, now);
         AgentSession {
@@ -1157,6 +1171,55 @@ mod tests {
             .to_string()],
         );
         home
+    }
+
+    #[test]
+    fn a_waiting_session_file_waits_for_approval_whatever_the_call() {
+        let home = pending_call(
+            "claude-reported-waiting",
+            "Task",
+            json!({ "description": "Survey the tests" }),
+        );
+        let asked = PENDING_AT + 1_000.0;
+        home.session(
+            101,
+            json!({ "status": "waiting", "waitingFor": "input needed", "statusUpdatedAt": asked }),
+        );
+        let session = only(read(&home, &[claude_proc(101)], asked + 500.0));
+        assert_eq!(
+            (session.state, session.state_since),
+            (AgentState::Approve, asked)
+        );
+        assert_eq!(
+            session.doing,
+            Some(call(
+                "2026-12-11T12:41:10Z",
+                "Task",
+                Some("Survey the tests"),
+                Outcome::Pending
+            ))
+        );
+    }
+
+    #[test]
+    fn a_busy_session_file_that_reports_waits_never_waits_for_approval() {
+        let home = pending_call("claude-reported-busy", "mcp__x__run", json!({}));
+        home.session(101, json!({ "status": "busy", "waitingFor": null }));
+        let session = only(read(&home, &[claude_proc(101)], PENDING_AT + 60_000.0));
+        assert_eq!(
+            (session.state, session.state_since),
+            (AgentState::Working, PENDING_AT)
+        );
+    }
+
+    #[test]
+    fn a_session_file_without_waiting_for_reads_the_transcript() {
+        let home = pending_call("claude-unreported", "mcp__x__run", json!({}));
+        let session = only(read(&home, &[claude_proc(101)], PENDING_AT + 60_000.0));
+        assert_eq!(
+            (session.state, session.state_since),
+            (AgentState::Approve, PENDING_AT)
+        );
     }
 
     #[test]
