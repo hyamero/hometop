@@ -17,7 +17,6 @@ unsafe extern "C" {
     fn CC_SHA256_Final(digest: *mut u8, context: *mut Sha256Context) -> c_int;
 }
 
-/// The SHA-256 digest of `bytes` as lowercase hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     digest(bytes)
         .iter()
