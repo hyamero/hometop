@@ -103,6 +103,10 @@ pub fn scan(
             continue;
         }
 
+        let chain = ancestors(&table.by_pid, proc);
+        if started_by_app(procs, &chain, &agent_pids) {
+            continue;
+        }
         let args = procs.args(proc.pid);
         let mut ports: Vec<u16> = listeners.iter().map(|listener| listener.port).collect();
         ports.sort_unstable();
@@ -111,7 +115,7 @@ pub fn scan(
             .map(|listener| listener.bind)
             .max_by_key(reach)
             .unwrap_or(Bind::Loopback);
-        let launched_by = launched_by(procs, &table.by_pid, proc, sessions, launches);
+        let launched_by = launched_by(&chain, proc, sessions, launches);
         let stale = match launched_by {
             LaunchedBy::AgentEnded { .. } => true,
             LaunchedBy::Orphaned => root.as_deref().is_some_and(|root| is_own_repo(root, home)),
@@ -174,8 +178,34 @@ fn is_hidden(exe: &Path, home: &Path) -> bool {
     SYSTEM_PREFIXES
         .iter()
         .any(|prefix| text.starts_with(prefix))
-        || (in_app_bundle(exe) && !is_docker(exe))
+        || is_app(exe)
         || is_agent_cli(exe, home)
+}
+
+fn is_app(exe: &Path) -> bool {
+    in_app_bundle(exe) && !is_docker(exe)
+}
+
+fn is_terminal(proc: &ProcInfo) -> bool {
+    is_shell(proc) || TERMINAL_HOSTS.contains(&proc.name.as_str())
+}
+
+/// An app met above a listener before any shell, terminal host or agent started it itself: the
+/// listener is one of its helpers, not a server someone ran.
+fn started_by_app(
+    procs: &dyn ProcessTable,
+    chain: &[&ProcInfo],
+    agent_pids: &HashSet<u32>,
+) -> bool {
+    for ancestor in chain {
+        if agent_pids.contains(&ancestor.pid) || is_terminal(ancestor) {
+            return false;
+        }
+        if procs.path(ancestor.pid).is_some_and(|exe| is_app(&exe)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The processes above `proc`, nearest first, up to pid 1, a process not listed, or a loop.
@@ -194,13 +224,11 @@ fn ancestors<'a>(by_pid: &HashMap<u32, &'a ProcInfo>, proc: &ProcInfo) -> Vec<&'
 }
 
 fn launched_by(
-    procs: &dyn ProcessTable,
-    by_pid: &HashMap<u32, &ProcInfo>,
+    chain: &[&ProcInfo],
     server: &ProcInfo,
     sessions: &[AgentSession],
     launches: &mut Launches,
 ) -> LaunchedBy {
-    let chain = ancestors(by_pid, server);
     let key = launch_key(server);
     let owner = chain
         .iter()
@@ -228,14 +256,7 @@ fn launched_by(
             LaunchedBy::AgentEnded { name: name.clone() }
         };
     }
-    let in_terminal = chain.iter().any(|ancestor| {
-        is_shell(ancestor)
-            || TERMINAL_HOSTS.contains(&ancestor.name.as_str())
-            || procs
-                .path(ancestor.pid)
-                .is_some_and(|exe| in_app_bundle(&exe))
-    });
-    if in_terminal {
+    if chain.iter().any(|ancestor| is_terminal(ancestor)) {
         LaunchedBy::Terminal
     } else {
         LaunchedBy::Orphaned
