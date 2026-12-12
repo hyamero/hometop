@@ -672,6 +672,7 @@ mod tests {
             ppid,
             name: name.to_string(),
             start_ms,
+            ..ProcInfo::default()
         }
     }
 
