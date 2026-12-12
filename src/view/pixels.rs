@@ -5,9 +5,9 @@ use ratatui::layout::Rect;
 
 use crate::ui::color::packed;
 use crate::ui::draw::set_cell;
-use crate::view::palette::WHITE;
 
 const UPPER_HALF: char = '\u{2580}';
+const RGB_MASK: u32 = 0x00ff_ffff;
 const PIXELS_PER_ROW: i32 = 2;
 /// `styles.rgb`'s thresholds when none are given: each channel rounds to its nearest level.
 const NEAREST: f64 = 0.5;
@@ -60,8 +60,8 @@ impl Pixels {
         for row in i32::from(rect.top())..i32::from(rect.bottom()) {
             for column in i32::from(rect.left())..i32::from(rect.right()) {
                 let at = row * PIXELS_PER_ROW * self.across + column;
-                let upper = self.at(at) & WHITE;
-                let lower = self.at(at + self.across) & WHITE;
+                let upper = self.at(at) & RGB_MASK;
+                let lower = self.at(at + self.across) & RGB_MASK;
                 let ink = packed(upper, lower, NEAREST, NEAREST);
                 set_cell(buf, column, row, UPPER_HALF, &ink);
             }

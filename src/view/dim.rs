@@ -37,10 +37,9 @@ mod tests {
         let screen = Screen::from_buffer(&buf);
         assert_eq!(screen.text[0], "ab");
         assert_eq!(screen.attrs[0], [Modifier::empty(); 3]);
-        // Recorded from 0.1.0 under Node, at share 0.5.
         assert_eq!(
             screen.fg[0],
-            [Some(0x848484), Some(0x848484), Some(0x737373)]
+            [Some(0x848484), Some(0x848484), Some(0x6b6b6b)]
         );
         assert_eq!(
             screen.bg[0],

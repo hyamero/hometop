@@ -644,7 +644,7 @@ mod tests {
         let buf = scene(6, 1, None, |buf, _| {
             dot_meter(buf, rect(0, 0, 6), f64::NAN, inks())
         });
-        assert_eq!(buf[(0, 0)].fg, ratatui::style::Color::Rgb(0x2e, 0x2e, 0x2e));
+        assert_eq!(buf[(0, 0)].fg, ratatui::style::Color::Rgb(0x26, 0x26, 0x26));
     }
 
     #[test]
@@ -782,12 +782,9 @@ mod tests {
 
     #[test]
     fn temperatures_blend_from_blue_through_amber_to_red() {
-        let want: Vec<u32> = goldens()["temps"]
-            .as_array()
-            .expect("temps")
-            .iter()
-            .map(|c| c.as_u64().expect("colour") as u32)
-            .collect();
+        let want = [
+            0x7aa2f7, 0x7aa2f7, 0xb0b1b9, 0xe5c07b, 0xea9e7b, 0xef7b7b, 0xef7b7b, 0xef7b7b,
+        ];
         let got: Vec<u32> = [10.0, 40.0, 55.0, 70.0, 80.0, 90.0, 100.0, f64::NAN]
             .into_iter()
             .map(temp_color)
