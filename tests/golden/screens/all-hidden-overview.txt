@@ -23,30 +23,30 @@
 
 
  ¹mac  ²ai  ³tokens  ⁴github                   m menu  ? help  tab next  q quit
-ffffff*9 ededed*1 ffffff*1 39d353*1 ffffff*8 a1a1a1*1 39d353*1 a1a1a1*7 39d353*1 a1a1a1*2 ededed*16 a1a1a1*31 ededed*1
-ededed*10 39d353*10 ededed*60
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*15 a1a1a1*49 ededed*16
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*80
-ededed*1 39d353*1 6e6e6e*3 ededed*2 39d353*1 6e6e6e*2 ededed*2 39d353*1 6e6e6e*6 ededed*2 39d353*1 6e6e6e*6 ededed*19 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*3 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*1
+f2f2f2*9 d4d4d4*1 f2f2f2*1 6cbf84*1 f2f2f2*8 8f8f8f*1 6cbf84*1 8f8f8f*7 6cbf84*1 8f8f8f*2 d4d4d4*16 8f8f8f*31 d4d4d4*1
+d4d4d4*10 6cbf84*10 d4d4d4*60
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*15 8f8f8f*49 d4d4d4*16
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*80
+d4d4d4*1 6cbf84*1 5c5c5c*3 d4d4d4*2 6cbf84*1 5c5c5c*2 d4d4d4*2 6cbf84*1 5c5c5c*6 d4d4d4*2 6cbf84*1 5c5c5c*6 d4d4d4*19 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*3 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*1
 000000*10 2e2e2e*10 000000*28 0a0a0a*16 000000*16
 000000*80
 000000*80

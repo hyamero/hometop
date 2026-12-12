@@ -193,9 +193,9 @@ mod tests {
 
     #[test]
     fn heat_runs_from_green_when_idle_to_red_when_full() {
-        assert_eq!(heat_color(0.0), 0x62c073);
-        assert_eq!(heat_color(1.0), 0xff6166);
-        assert_eq!(heat_color(0.5), 0xffb224);
+        assert_eq!(heat_color(0.0), 0x6cbf84);
+        assert_eq!(heat_color(1.0), 0xef7b7b);
+        assert_eq!(heat_color(0.5), 0xe5c07b);
     }
 
     fn draw(width: u16, rows: u16, values: &[f64], ceiling: f64) -> Buffer {

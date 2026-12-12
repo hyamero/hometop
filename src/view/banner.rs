@@ -515,7 +515,7 @@ mod tests {
         let mark = small_mark("hi");
         assert_eq!(mark.columns, 10);
         assert!(buf.content.iter().all(|cell| cell.symbol() == "▀"));
-        assert_eq!(rgb_of(buf[(1, 0)].fg), Some(0xffffff));
+        assert_eq!(rgb_of(buf[(1, 0)].fg), Some(0xefefef));
         assert_eq!(rgb_of(buf[(0, 0)].fg), Some(0x080808));
         assert_eq!(rgb_of(buf[(10, 2)].fg), Some(0x39d652));
     }

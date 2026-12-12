@@ -39,46 +39,46 @@
  │ Codex    gpt-6.2-sol                                                360K $0.24        1.4M $0.98        5.4M $3.67 │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ¹limits  ²chart  ³models                                                              m menu  ? help  tab next  q quit
-ffffff*9 ededed*1 a1a1a1*1 39d353*1 a1a1a1*9 39d353*1 a1a1a1*6 ffffff*1 39d353*1 ffffff*2 ededed*56 a1a1a1*31 ededed*1
-ededed*28 39d353*4 ededed*88
-ededed*1 2c2c2c*3 39d353*1 ffffff*6 2c2c2c*3 39d353*1 a1a1a1*3 2c2c2c*53 ededed*1 2c2c2c*3 39d353*1 ffffff*15 2c2c2c*6 a1a1a1*2 ffb224*1 a1a1a1*9 52a8ff*1 a1a1a1*7 2c2c2c*2 ededed*1
-ededed*1 2c2c2c*1 ededed*1 ffb224*6 a1a1a1*6 ededed*55 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 a1a1a1*2 ededed*9 62c073*2 2e2e2e*38 ededed*1 62c073*4 ededed*2 6e6e6e*7 ededed*2 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*2 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 a1a1a1*4 ededed*7 62c073*21 2e2e2e*19 ededed*1 62c073*4 ededed*2 6e6e6e*5 ededed*4 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 a1a1a1*10 ededed*1 2e2e2e*40 ededed*1 62c073*4 ededed*2 6e6e6e*5 ededed*4 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 52a8ff*5 a1a1a1*7 ededed*55 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 a1a1a1*2 ededed*4 62c073*14 2e2e2e*31 ededed*1 62c073*4 ededed*2 6e6e6e*7 ededed*2 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 a1a1a1*4 ededed*2 62c073*6 2e2e2e*39 ededed*1 62c073*4 ededed*2 6e6e6e*5 ededed*4 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*1 333333*1 ededed*2 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 6e6e6e*15 ededed*52 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*45 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 f75f8f*7 a1a1a1*13 ededed*47 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 ce901f*1 ededed*15 ce901f*1 ededed*14 ce901f*1 ededed*5 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 a1a1a1*4 ededed*2 62c073*6 2e2e2e*39 ededed*1 62c073*4 ededed*2 6e6e6e*7 ededed*2 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 c98d1e*2 ededed*9 c98d1e*1 ededed*4 c98d1e*1 ededed*9 c98d1e*1 ededed*4 c98d1e*2 ededed*4 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 c3891d*2 ededed*4 c3891d*1 ededed*4 c3891d*2 ededed*3 c3891d*1 ededed*4 c3891d*1 ededed*4 c3891d*2 ededed*3 c3891d*2 ededed*4 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 be851d*2 ededed*3 be851d*2 ededed*4 be851d*2 ededed*3 be851d*2 ededed*3 be851d*2 ededed*3 be851d*3 ededed*2 be851d*2 ededed*4 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 333333*1 ededed*1 b8811c*2 333333*1 ededed*1 333333*1 b8811c*2 ededed*1 333333*1 ededed*1 333333*1 b8811c*2 ededed*1 333333*1 ededed*1 b8811c*2 333333*1 ededed*1 333333*1 b8811c*2 ededed*1 333333*1 ededed*1 b8811c*3 ededed*1 333333*1 b8811c*2 ededed*1 333333*1 ededed*2 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 b37e1c*3 ededed*2 b37e1c*4 ededed*1 b37e1c*3 ededed*2 b37e1c*3 ededed*3 b37e1c*3 ededed*2 b37e1c*3 ededed*2 b37e1c*3 ededed*3 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 ad7a1b*3 ededed*2 ad7a1b*4 ededed*1 ad7a1b*4 ededed*1 ad7a1b*4 ededed*1 ad7a1b*5 ededed*1 ad7a1b*3 ededed*2 ad7a1b*3 ededed*3 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*8 a8761b*4 ededed*1 a8761b*4 ededed*1 a8761b*4 ededed*1 a8761b*4 ededed*1 a8761b*5 ededed*1 a8761b*3 ededed*2 a8761b*4 ededed*2 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 a2721a*1 ededed*1 a2721a*14 ededed*1 a2721a*10 ededed*1 a2721a*4 ededed*1 a2721a*5 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 9d6f19*32 ededed*1 9d6f19*5 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 986b19*38 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*1 6e6e6e*4 ededed*1 926718*38 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 8d6318*38 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 876017*38 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 825c16*38 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 7c5816*38 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*1 775415*1 2a5077*2 775415*1 2a5077*1 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 294d71*38 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*68 2c2c2c*1 ededed*1 2c2c2c*1 ededed*6 6e6e6e*6 ededed*10 6e6e6e*6 ededed*10 6e6e6e*5 ededed*2 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*70 ededed*1 2c2c2c*47 ededed*1
-ededed*1 2c2c2c*3 39d353*1 ffffff*6 2c2c2c*75 a1a1a1*30 2c2c2c*3 ededed*1
-ededed*1 2c2c2c*1 ededed*1 6e6e6e*114 ededed*1 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 ffb224*6 ededed*109 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*116 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*1 ededed*1 52a8ff*5 ededed*110 2c2c2c*1 ededed*1
-ededed*1 2c2c2c*118 ededed*1
-ededed*1 39d353*1 a1a1a1*6 ededed*2 39d353*1 a1a1a1*5 ededed*2 39d353*1 a1a1a1*6 ededed*62 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*2 39d353*3 ededed*1 a1a1a1*4 ededed*2 39d353*1 ededed*1 a1a1a1*4 ededed*1
+f2f2f2*9 d4d4d4*1 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1 f2f2f2*2 d4d4d4*56 8f8f8f*31 d4d4d4*1
+d4d4d4*28 6cbf84*4 d4d4d4*88
+d4d4d4*1 303030*3 6cbf84*1 f2f2f2*6 303030*3 6cbf84*1 8f8f8f*3 303030*53 d4d4d4*1 303030*3 6cbf84*1 f2f2f2*15 303030*6 8f8f8f*2 d9825b*1 8f8f8f*9 7aa2f7*1 8f8f8f*7 303030*2 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 d9825b*6 8f8f8f*6 d4d4d4*55 303030*1 d4d4d4*1 303030*1 d4d4d4*45 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 8f8f8f*2 d4d4d4*9 6cbf84*2 262626*38 d4d4d4*1 6cbf84*4 d4d4d4*2 5c5c5c*7 d4d4d4*2 303030*1 d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*4 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*2 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 8f8f8f*4 d4d4d4*7 6cbf84*21 262626*19 d4d4d4*1 6cbf84*4 d4d4d4*2 5c5c5c*5 d4d4d4*4 303030*1 d4d4d4*1 303030*1 d4d4d4*45 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 8f8f8f*10 d4d4d4*1 262626*40 d4d4d4*1 6cbf84*4 d4d4d4*2 5c5c5c*5 d4d4d4*4 303030*1 d4d4d4*1 303030*1 d4d4d4*45 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*45 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 7aa2f7*5 8f8f8f*7 d4d4d4*55 303030*1 d4d4d4*1 303030*1 d4d4d4*45 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 8f8f8f*2 d4d4d4*4 6cbf84*14 262626*31 d4d4d4*1 6cbf84*4 d4d4d4*2 5c5c5c*7 d4d4d4*2 303030*1 d4d4d4*1 303030*1 d4d4d4*45 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*6 262626*39 d4d4d4*1 6cbf84*4 d4d4d4*2 5c5c5c*5 d4d4d4*4 303030*1 d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*4 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*2 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*15 d4d4d4*52 303030*1 d4d4d4*1 303030*1 d4d4d4*45 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*45 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 e49ac0*7 8f8f8f*13 d4d4d4*47 303030*1 d4d4d4*1 303030*1 d4d4d4*8 b06a4b*1 d4d4d4*15 b06a4b*1 d4d4d4*14 b06a4b*1 d4d4d4*5 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*6 262626*39 d4d4d4*1 6cbf84*4 d4d4d4*2 5c5c5c*7 d4d4d4*2 303030*1 d4d4d4*1 303030*1 d4d4d4*8 ab6749*2 d4d4d4*9 ab6749*1 d4d4d4*4 ab6749*1 d4d4d4*9 ab6749*1 d4d4d4*4 ab6749*2 d4d4d4*4 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*8 a66547*2 d4d4d4*4 a66547*1 d4d4d4*4 a66547*2 d4d4d4*3 a66547*1 d4d4d4*4 a66547*1 d4d4d4*4 a66547*2 d4d4d4*3 a66547*2 d4d4d4*4 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*8 a26245*2 d4d4d4*3 a26245*2 d4d4d4*4 a26245*2 d4d4d4*3 a26245*2 d4d4d4*3 a26245*2 d4d4d4*3 a26245*3 d4d4d4*2 a26245*2 d4d4d4*4 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*4 d4d4d4*1 2a2a2a*1 d4d4d4*1 9d5f43*2 2a2a2a*1 d4d4d4*1 2a2a2a*1 9d5f43*2 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 9d5f43*2 d4d4d4*1 2a2a2a*1 d4d4d4*1 9d5f43*2 2a2a2a*1 d4d4d4*1 2a2a2a*1 9d5f43*2 d4d4d4*1 2a2a2a*1 d4d4d4*1 9d5f43*3 d4d4d4*1 2a2a2a*1 9d5f43*2 d4d4d4*1 2a2a2a*1 d4d4d4*2 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*8 995d42*3 d4d4d4*2 995d42*4 d4d4d4*1 995d42*3 d4d4d4*2 995d42*3 d4d4d4*3 995d42*3 d4d4d4*2 995d42*3 d4d4d4*2 995d42*3 d4d4d4*3 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*8 945a40*3 d4d4d4*2 945a40*4 d4d4d4*1 945a40*4 d4d4d4*1 945a40*4 d4d4d4*1 945a40*5 d4d4d4*1 945a40*3 d4d4d4*2 945a40*3 d4d4d4*3 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*8 90573e*4 d4d4d4*1 90573e*4 d4d4d4*1 90573e*4 d4d4d4*1 90573e*4 d4d4d4*1 90573e*5 d4d4d4*1 90573e*3 d4d4d4*2 90573e*4 d4d4d4*2 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 8b553c*1 d4d4d4*1 8b553c*14 d4d4d4*1 8b553c*10 d4d4d4*1 8b553c*4 d4d4d4*1 8b553c*5 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 86523a*32 d4d4d4*1 86523a*5 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 824f39*38 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*4 d4d4d4*1 7d4d37*38 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 794a35*38 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 744733*38 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 6f4531*38 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 6b422f*38 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 663f2e*1 3c4e74*1 663f2e*1 3c4e74*2 663f2e*1 3c4e74*2 663f2e*1 3c4e74*1 663f2e*1 3c4e74*2 663f2e*1 3c4e74*1 663f2e*1 3c4e74*2 663f2e*1 3c4e74*1 663f2e*1 3c4e74*2 663f2e*1 3c4e74*2 663f2e*1 3c4e74*1 663f2e*1 3c4e74*2 663f2e*1 3c4e74*1 663f2e*1 3c4e74*2 663f2e*1 3c4e74*1 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 394a6e*38 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*68 303030*1 d4d4d4*1 303030*1 d4d4d4*6 5c5c5c*6 d4d4d4*10 5c5c5c*6 d4d4d4*10 5c5c5c*5 d4d4d4*2 303030*1 d4d4d4*1
+d4d4d4*1 303030*70 d4d4d4*1 303030*47 d4d4d4*1
+d4d4d4*1 303030*3 6cbf84*1 f2f2f2*6 303030*75 8f8f8f*30 303030*3 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*114 d4d4d4*1 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 d9825b*6 d4d4d4*109 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*116 303030*1 d4d4d4*1
+d4d4d4*1 303030*1 d4d4d4*1 7aa2f7*5 d4d4d4*110 303030*1 d4d4d4*1
+d4d4d4*1 303030*118 d4d4d4*1
+d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*5 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*62 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*3 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*1
 000000*28 2e2e2e*4 000000*56 0a0a0a*16 000000*16
 000000*120
 000000*1 0a0a0a*70 000000*1 0a0a0a*47 000000*1

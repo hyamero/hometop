@@ -13,9 +13,8 @@ use crate::view::braille::{braille_bits, braille_glyph};
 use crate::view::clicks::Clicks;
 use crate::view::frame::{BoxTitle, draw_box_frame};
 use crate::view::hover::{Hover, Tip, TipLine};
-use crate::view::palette::{Inks, PANEL, WHITE, color_ink};
+use crate::view::palette::{GRID_DOTS, Inks, PANEL, WHITE, color_ink};
 
-const GRID_DOTS: u32 = 0x333333;
 const TICK_SHARES: [f64; 4] = [1.0, 0.75, 0.5, 0.25];
 /// Rows far outside any screen: `text` ignores them, as it does JS's NaN and infinite rows.
 const OFF_SCREEN: i32 = 1_000_000;
