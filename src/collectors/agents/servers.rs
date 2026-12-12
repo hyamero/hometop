@@ -280,7 +280,6 @@ fn is_shell(proc: &ProcInfo) -> bool {
     SHELLS.contains(&proc.name.as_str())
 }
 
-/// The listed processes by pid, and by process group with each group's members in pid order.
 struct Table<'a> {
     by_pid: HashMap<u32, &'a ProcInfo>,
     groups: HashMap<u32, Vec<&'a ProcInfo>>,

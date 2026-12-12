@@ -148,7 +148,6 @@ pub(super) fn draw_server(out: &mut Surface, rect: Rect, number: u32, state: &St
     }
 }
 
-/// The command line, wrapped to at most `COMMAND_ROWS`, the last cut with `…` when it runs on.
 fn command_rows(args: &[String], columns: i32) -> Vec<String> {
     let args: Vec<Cow<str>> = args.iter().map(|arg| printable(arg)).collect();
     let mut rows = wrap(&args.join(" "), columns);
@@ -171,7 +170,7 @@ fn detail_rows(server: &DevServer, state: &State) -> [Vec<Run<'static>>; 4] {
     ]
 }
 
-/// What `x` stops and where stopping stands, kept at the bottom so a short box still shows them.
+/// Drawn against the bottom edge so a short box still shows what `x` stops.
 fn stop_rows(server: &DevServer, state: &State, columns: i32) -> Vec<(String, u32)> {
     let mut rows: Vec<(String, u32)> = wrap(&target_text(&server.stop), columns)
         .into_iter()

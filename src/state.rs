@@ -491,7 +491,6 @@ pub fn server_order(state: &State) -> Vec<&DevServer> {
     shown
 }
 
-/// Sessions, then servers: the rows the cursor moves over.
 pub fn agent_rows(state: &State) -> usize {
     agent_order(state).len() + server_order(state).len()
 }
