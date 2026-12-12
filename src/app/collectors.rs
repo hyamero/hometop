@@ -65,7 +65,6 @@ pub fn probe_delay(
     duration_ms(ms)
 }
 
-/// Two seconds while the Agents tab is on screen, ten otherwise.
 pub fn agents_delay(visible: bool) -> Duration {
     Duration::from_secs(if visible { 2 } else { 10 })
 }
@@ -80,7 +79,6 @@ pub fn wants_processes(state: &State) -> bool {
     state.tab == 1 && !hidden_boxes(state).contains("proc")
 }
 
-/// Whether the Agents tab is on screen.
 pub fn agents_visible(state: &State) -> bool {
     TABS.get(state.tab).is_some_and(|tab| tab.id == TabId::Ai)
 }
