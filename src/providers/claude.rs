@@ -113,15 +113,9 @@ pub fn parse_claude_usage(response: &Value) -> Result<Limits, String> {
     })
 }
 
-pub fn parse_claude_line(line: &str, _file: &mut FileState) -> Option<UsageRecord> {
-    let entry = parse_json_object(line)?;
-    if as_string(entry.get("type")) != Some("assistant") {
-        return None;
-    }
-    let message = as_object(entry.get("message"))?;
-    let usage = as_object(message.get("usage"))?;
-    let timestamp = non_empty(as_string(entry.get("timestamp")))?;
-    let counts = TokenCounts {
+/// An assistant message's `usage`.
+pub(crate) fn usage_counts(usage: &Map<String, Value>) -> TokenCounts {
+    TokenCounts {
         input: as_number(usage.get("input_tokens")),
         output: as_number(usage.get("output_tokens")),
         cache_write: as_number(usage.get("cache_creation_input_tokens")),
@@ -130,7 +124,18 @@ pub fn parse_claude_line(line: &str, _file: &mut FileState) -> Option<UsageRecor
             as_object(usage.get("output_tokens_details"))
                 .and_then(|details| details.get("thinking_tokens")),
         ),
-    };
+    }
+}
+
+pub fn parse_claude_line(line: &str, _file: &mut FileState) -> Option<UsageRecord> {
+    let entry = parse_json_object(line)?;
+    if as_string(entry.get("type")) != Some("assistant") {
+        return None;
+    }
+    let message = as_object(entry.get("message"))?;
+    let usage = as_object(message.get("usage"))?;
+    let timestamp = non_empty(as_string(entry.get("timestamp")))?;
+    let counts = usage_counts(usage);
     if total_tokens(&counts) == 0.0 {
         return None;
     }
@@ -195,8 +200,15 @@ fn probe(env: &Env) -> Result<Limits, String> {
     probe_within(env, PROBE_TIMEOUT)
 }
 
+pub(crate) fn claude_dir(env: &Env) -> PathBuf {
+    env.vars
+        .get("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| env.home.join(".claude"), PathBuf::from)
+}
+
 fn projects_dir(env: &Env) -> PathBuf {
-    env.home.join(".claude").join("projects")
+    claude_dir(env).join("projects")
 }
 
 pub const PROVIDER: Provider = Provider {
@@ -431,6 +443,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn usage_roots_follow_claude_config_dir() {
+        let Some(UsageSource::Jsonl { roots, .. }) = PROVIDER.usage else {
+            panic!("claude reads jsonl usage");
+        };
+        let mut env = fake::tool("claude", "exit 0").0;
+        assert_eq!(roots(&env), [env.home.join(".claude/projects")]);
+        env.vars
+            .insert("CLAUDE_CONFIG_DIR".to_string(), "/elsewhere".to_string());
+        assert_eq!(roots(&env), [PathBuf::from("/elsewhere/projects")]);
     }
 
     const FAKE_CLAUDE: &str = r#"
