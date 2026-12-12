@@ -114,7 +114,7 @@ pub fn scan(
         let launched_by = launched_by(procs, &table.by_pid, proc, sessions, launches);
         let stale = match launched_by {
             LaunchedBy::AgentEnded { .. } => true,
-            LaunchedBy::Orphaned => git::root(Path::new(&base.cwd)).is_some(),
+            LaunchedBy::Orphaned => root.as_deref().is_some_and(|root| is_own_repo(root, home)),
             _ => false,
         };
         servers.push(DevServer {
@@ -129,6 +129,16 @@ pub fn scan(
         });
     }
     servers
+}
+
+/// A repo below home and outside its dot folders: services and tools keep theirs elsewhere, so an
+/// orphan anywhere else is not the user's forgotten server.
+fn is_own_repo(root: &Path, home: &Path) -> bool {
+    root.strip_prefix(home).is_ok_and(|inside| {
+        let mut parts = inside.components().peekable();
+        parts.peek().is_some()
+            && parts.all(|part| !part.as_os_str().to_string_lossy().starts_with('.'))
+    })
 }
 
 fn reach(bind: &Bind) -> u8 {
