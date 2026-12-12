@@ -70,7 +70,8 @@ pub(super) fn launcher_of(server: &DevServer) -> String {
     match &server.launched_by {
         LaunchedBy::Agent { tool, .. } => format!("○ {}", tool.as_str()),
         LaunchedBy::AgentEnded { .. } => "stale · agent ended".to_string(),
-        LaunchedBy::Orphaned => "stale · orphaned".to_string(),
+        LaunchedBy::Orphaned if server.stale => "stale · orphaned".to_string(),
+        LaunchedBy::Orphaned => "orphaned".to_string(),
         LaunchedBy::Terminal => "terminal".to_string(),
         LaunchedBy::Docker => "docker".to_string(),
     }
@@ -79,8 +80,9 @@ pub(super) fn launcher_of(server: &DevServer) -> String {
 pub(super) fn launcher_color(server: &DevServer) -> u32 {
     match &server.launched_by {
         LaunchedBy::Agent { tool, .. } => tool_color(*tool),
-        LaunchedBy::AgentEnded { .. } | LaunchedBy::Orphaned => AMBER,
-        LaunchedBy::Terminal | LaunchedBy::Docker => DIM,
+        LaunchedBy::AgentEnded { .. } => AMBER,
+        LaunchedBy::Orphaned if server.stale => AMBER,
+        LaunchedBy::Orphaned | LaunchedBy::Terminal | LaunchedBy::Docker => DIM,
     }
 }
 
@@ -293,6 +295,23 @@ mod tests {
         let docker_at = row.rfind("docker").expect("docker");
         let x = crate::view::testing::column_of(row, docker_at);
         assert_eq!(rgb_of(buf[(x, y)].fg), Some(DIM));
+    }
+
+    #[test]
+    fn a_daemon_from_home_reads_orphaned_not_stale() {
+        let mut state = with_agents(SIX);
+        let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+        let daemon = snapshot
+            .servers
+            .iter_mut()
+            .find(|server| server.launched_by == LaunchedBy::Orphaned)
+            .expect("an orphaned server");
+        daemon.stale = false;
+        let buf = servers_box(&state, 110, 8);
+        let screen = lines(&buf).join("\n");
+        assert!(!screen.contains("stale · orphaned"), "{screen}");
+        assert!(screen.contains("1 stale"), "{screen}");
+        assert_eq!(fg(&buf, "orphaned"), Some(DIM));
     }
 
     #[test]
