@@ -1,32 +1,60 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::Path;
 
 const SHORT_HASH: usize = 7;
+const MAX_FILE_BYTES: u64 = 4096;
+const FORBIDDEN_IN_REF: &str = "~^:?*[\\";
 
-/// The branch checked out in the repository holding `cwd`, or the short hash of a detached head. Reads files only.
+/// The branch checked out in the repository holding `cwd`, or the short hash of a detached head.
+/// A `.git` that is neither a file nor a folder is no repository, so the walk goes on above it.
 pub fn branch(cwd: &Path) -> Option<String> {
-    let (root, dot_git) = cwd
-        .ancestors()
-        .map(|dir| (dir, dir.join(".git")))
-        .find(|(_, dot_git)| dot_git.exists())?;
+    let (root, dot_git) =
+        cwd.ancestors()
+            .map(|dir| (dir, dir.join(".git")))
+            .find(|(_, dot_git)| {
+                fs::metadata(dot_git).is_ok_and(|meta| meta.is_file() || meta.is_dir())
+            })?;
     let head = if dot_git.is_dir() {
         dot_git.join("HEAD")
     } else {
-        let pointer = fs::read_to_string(&dot_git).ok()?;
+        let pointer = read_small(&dot_git)?;
         let gitdir = pointer
             .lines()
             .find_map(|line| line.strip_prefix("gitdir:"))?;
         root.join(gitdir.trim()).join("HEAD")
     };
-    let head = fs::read_to_string(head).ok()?;
+    let head = read_small(&head)?;
     let head = head.trim();
-    match head.strip_prefix("ref: refs/heads/") {
-        Some(name) => Some(name.to_string()),
+    let shown = match head.strip_prefix("ref: refs/heads/") {
+        Some(name) => name,
         None => head
             .get(..SHORT_HASH)
-            .filter(|hash| hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
-            .map(str::to_string),
+            .filter(|hash| hash.bytes().all(|byte| byte.is_ascii_hexdigit()))?,
+    };
+    is_showable(shown).then(|| shown.to_string())
+}
+
+/// A regular file of at most `MAX_FILE_BYTES`; anything else could block or be huge.
+fn read_small(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+        return None;
     }
+    let mut text = String::new();
+    File::open(path)
+        .ok()?
+        .take(MAX_FILE_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
+}
+
+fn is_showable(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| !c.is_control() && !c.is_whitespace() && !FORBIDDEN_IN_REF.contains(c))
 }
 
 #[cfg(test)]
@@ -76,5 +104,64 @@ mod tests {
 
         let plain = test_dir("git-none");
         assert_eq!(branch(&plain), None);
+    }
+
+    fn make_fifo(path: &Path) {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `name` is a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    }
+
+    #[test]
+    fn a_fifo_named_git_is_not_a_repository_and_does_not_block() {
+        let outer = test_dir("git-fifo");
+        fs::create_dir_all(outer.join(".git")).unwrap();
+        fs::write(outer.join(".git/HEAD"), "ref: refs/heads/outer\n").unwrap();
+        let inner = outer.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        make_fifo(&inner.join(".git"));
+        assert_eq!(branch(&inner).as_deref(), Some("outer"));
+
+        let fifo_head = test_dir("git-fifo-head");
+        fs::create_dir_all(fifo_head.join(".git")).unwrap();
+        make_fifo(&fifo_head.join(".git/HEAD"));
+        assert_eq!(branch(&fifo_head), None);
+    }
+
+    #[test]
+    fn a_huge_head_is_not_read() {
+        let repo = test_dir("git-huge");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        let name = "a".repeat(1_000_000);
+        fs::write(repo.join(".git/HEAD"), format!("ref: refs/heads/{name}\n")).unwrap();
+        assert_eq!(branch(&repo), None);
+    }
+
+    #[test]
+    fn only_printable_ref_names_are_shown() {
+        let repo = test_dir("git-printable");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        for bad in [
+            "a\u{1b}[31mb",
+            "a b",
+            "a~b",
+            "a^b",
+            "a:b",
+            "a?b",
+            "a*b",
+            "a[b",
+            "a\\b",
+            "",
+        ] {
+            fs::write(repo.join(".git/HEAD"), format!("ref: refs/heads/{bad}\n")).unwrap();
+            assert_eq!(branch(&repo), None, "{bad:?}");
+        }
+        fs::write(
+            repo.join(".git/HEAD"),
+            "ref: refs/heads/feat/\u{e9}t\u{e9}\n",
+        )
+        .unwrap();
+        assert_eq!(branch(&repo).as_deref(), Some("feat/\u{e9}t\u{e9}"));
     }
 }
