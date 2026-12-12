@@ -2,6 +2,8 @@ use crate::core::types::{TokenCounts, ToolId};
 use serde::{Deserialize, Serialize};
 
 pub const APPROVAL_GRACE_MS: f64 = 3_000.0;
+/// For tools that run inside the agent's own process, which never get a child to show they run.
+pub const IN_PROCESS_APPROVAL_GRACE_MS: f64 = 20_000.0;
 pub const STUCK_AFTER_MS: f64 = 300_000.0;
 pub const LONG_TOOL_STUCK_AFTER_MS: f64 = 1_800_000.0;
 pub const IDLE_AFTER_MS: f64 = 1_800_000.0;

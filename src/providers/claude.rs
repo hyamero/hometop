@@ -113,7 +113,6 @@ pub fn parse_claude_usage(response: &Value) -> Result<Limits, String> {
     })
 }
 
-/// An assistant message's `usage`.
 pub(crate) fn usage_counts(usage: &Map<String, Value>) -> TokenCounts {
     TokenCounts {
         input: as_number(usage.get("input_tokens")),
