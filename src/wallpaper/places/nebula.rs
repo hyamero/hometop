@@ -146,7 +146,7 @@ fn draw_flare(canvas: &mut Canvas, x: f64, y: f64, age: f64) {
 fn draw_meteor(canvas: &mut Canvas, seconds: f64) {
     let round = (seconds / METEOR_EVERY).floor();
     let age = seconds - round * METEOR_EVERY - hash(round + 0.3) * (METEOR_EVERY - METEOR_SECONDS);
-    if age < 0.0 || age > METEOR_SECONDS {
+    if !(0.0..=METEOR_SECONDS).contains(&age) {
         return;
     }
     let (width, height) = (canvas.width as f64, canvas.height as f64);
