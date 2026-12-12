@@ -955,6 +955,8 @@ mod tests {
             started_at: 0.0,
             timeline: Vec::new(),
             timeline_hidden: false,
+            pid: 0,
+            start_ms: 0.0,
         }
     }
 
