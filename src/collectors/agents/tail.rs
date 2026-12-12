@@ -1,18 +1,19 @@
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
-use crate::logs::scan::{FileStats, stat_file};
+use memchr::memchr;
+
+use crate::logs::scan::{CHUNK, FileStats, stat_file};
 
 /// Reads the complete lines a log gained since the previous call.
 pub struct LogTail {
     path: PathBuf,
     offset: u64,
     seen: Option<FileStats>,
-    partial: Vec<u8>,
+    /// Bytes read but not handed out yet; between reads, only an unfinished last line.
+    pending: Vec<u8>,
     grew_at: Option<f64>,
-    /// Whether the latest `read_lines` started over because the file shrank or was replaced.
-    pub restarted: bool,
 }
 
 impl LogTail {
@@ -21,9 +22,8 @@ impl LogTail {
             path,
             offset: 0,
             seen: None,
-            partial: Vec::new(),
+            pending: Vec::new(),
             grew_at: None,
-            restarted: false,
         }
     }
 
@@ -32,48 +32,126 @@ impl LogTail {
         self.grew_at
     }
 
-    pub fn read_lines(&mut self) -> io::Result<Vec<String>> {
-        self.restarted = false;
+    /// The lines added since the last read, read from the file as the iterator is drained. Lines
+    /// it isn't asked for are handed out by the next read.
+    pub fn read_lines(&mut self) -> io::Result<NewLines<'_>> {
         let stats = path_stats(&self.path)?;
-        if self.seen == Some(stats) {
-            return Ok(Vec::new());
-        }
-        let replaced =
-            self.seen.is_some_and(|seen| seen.ino != stats.ino) || stats.size < self.offset;
-        if replaced {
+        let changed = self.seen != Some(stats);
+        let restarted = changed
+            && (self.seen.is_some_and(|seen| seen.ino != stats.ino) || stats.size < self.offset);
+        if restarted {
             self.offset = 0;
-            self.partial.clear();
-            self.restarted = true;
+            self.pending.clear();
         }
+        let file = if changed {
+            let mut file = File::open(&self.path)?;
+            file.seek(SeekFrom::Start(self.offset))?;
+            Some(file)
+        } else {
+            None
+        };
+        Ok(NewLines {
+            tail: self,
+            file,
+            stats,
+            restarted,
+            handed_out: 0,
+            searched: 0,
+        })
+    }
+}
 
-        let mut file = File::open(&self.path)?;
-        file.seek(SeekFrom::Start(self.offset))?;
-        let mut fresh = Vec::new();
-        file.read_to_end(&mut fresh)?;
-        self.offset += fresh.len() as u64;
-        self.seen = Some(stats);
-        self.partial.extend_from_slice(&fresh);
+pub struct NewLines<'a> {
+    tail: &'a mut LogTail,
+    file: Option<File>,
+    stats: FileStats,
+    restarted: bool,
+    handed_out: usize,
+    /// How much of `pending` is known to hold no newline after `handed_out`.
+    searched: usize,
+}
 
-        let lines = self.take_complete_lines();
-        if !lines.is_empty() {
-            self.grew_at = Some(stats.mtime_ms);
-        }
-        Ok(lines)
+impl NewLines<'_> {
+    /// Whether the log shrank or was replaced, so these lines start again from its beginning.
+    pub fn restarted(&self) -> bool {
+        self.restarted
     }
 
-    fn take_complete_lines(&mut self) -> Vec<String> {
-        let Some(last_newline) = self.partial.iter().rposition(|&byte| byte == b'\n') else {
-            return Vec::new();
+    /// Reads up to `CHUNK` more bytes into `pending`, stopping at the size `stat` gave; false once
+    /// there is nothing left.
+    fn read_more(&mut self) -> bool {
+        let Some(file) = &mut self.file else {
+            return false;
         };
-        let rest = self.partial.split_off(last_newline + 1);
-        let complete = std::mem::replace(&mut self.partial, rest);
-        complete[..last_newline]
-            .split(|&byte| byte == b'\n')
-            .map(|line| {
+        let pending = &mut self.tail.pending;
+        pending.drain(..self.handed_out);
+        self.searched -= self.handed_out;
+        self.handed_out = 0;
+        let unread = self.stats.size.saturating_sub(self.tail.offset);
+        let want = usize::try_from(unread).map_or(CHUNK, |unread| unread.min(CHUNK));
+        let kept = pending.len();
+        pending.reserve_exact(want);
+        pending.resize(kept + want, 0);
+        match read_some(file, &mut pending[kept..]) {
+            Ok(got) if got > 0 => {
+                pending.truncate(kept + got);
+                self.tail.offset += got as u64;
+                true
+            }
+            read => {
+                pending.truncate(kept);
+                if read.is_ok() {
+                    self.tail.seen = Some(self.stats);
+                }
+                self.file = None;
+                false
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn buffered(&self) -> usize {
+        self.tail.pending.capacity()
+    }
+}
+
+impl Iterator for NewLines<'_> {
+    type Item = String;
+
+    fn next(&mut self) -> Option<String> {
+        loop {
+            let from = self.handed_out.max(self.searched);
+            let pending = &self.tail.pending;
+            if let Some(found) = memchr(b'\n', &pending[from..]) {
+                let end = from + found;
+                let line = &pending[self.handed_out..end];
                 let line = line.strip_suffix(b"\r").unwrap_or(line);
-                String::from_utf8_lossy(line).into_owned()
-            })
-            .collect()
+                let line = String::from_utf8_lossy(line).into_owned();
+                self.handed_out = end + 1;
+                self.tail.grew_at = Some(self.stats.mtime_ms);
+                return Some(line);
+            }
+            self.searched = pending.len();
+            if !self.read_more() {
+                return None;
+            }
+        }
+    }
+}
+
+impl Drop for NewLines<'_> {
+    fn drop(&mut self) {
+        self.tail.pending.drain(..self.handed_out);
+        self.tail.pending.shrink_to_fit();
+    }
+}
+
+fn read_some(file: &mut File, into: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match file.read(into) {
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            result => return result,
+        }
     }
 }
 
@@ -95,6 +173,15 @@ mod tests {
         (LogTail::new(path.clone()), path)
     }
 
+    fn read(tail: &mut LogTail) -> Vec<String> {
+        tail.read_lines().unwrap().collect()
+    }
+
+    fn restarted(tail: &mut LogTail) -> (bool, Vec<String>) {
+        let lines = tail.read_lines().unwrap();
+        (lines.restarted(), lines.collect())
+    }
+
     fn append(path: &PathBuf, bytes: &[u8]) {
         use std::io::Write;
         let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
@@ -104,51 +191,54 @@ mod tests {
     #[test]
     fn first_read_returns_every_complete_line() {
         let (mut tail, _) = tail_of("tail-first", b"one\ntwo\r\nthree\n");
-        assert_eq!(tail.read_lines().unwrap(), ["one", "two", "three"]);
+        assert_eq!(read(&mut tail), ["one", "two", "three"]);
         assert!(tail.grew_at().is_some());
     }
 
     #[test]
     fn a_partial_last_line_waits_for_its_newline() {
         let (mut tail, path) = tail_of("tail-partial", b"one\ntw");
-        assert_eq!(tail.read_lines().unwrap(), ["one"]);
+        assert_eq!(read(&mut tail), ["one"]);
         append(&path, b"o\n");
-        assert_eq!(tail.read_lines().unwrap(), ["two"]);
+        assert_eq!(read(&mut tail), ["two"]);
     }
 
     #[test]
     fn appended_lines_only_are_returned() {
         let (mut tail, path) = tail_of("tail-append", b"one\n");
-        tail.read_lines().unwrap();
+        read(&mut tail);
         append(&path, b"two\nthree\n");
-        assert_eq!(tail.read_lines().unwrap(), ["two", "three"]);
-        assert!(!tail.restarted);
+        assert_eq!(
+            restarted(&mut tail),
+            (false, vec!["two".into(), "three".into()])
+        );
     }
 
     #[test]
     fn a_shrunk_file_is_read_again_from_the_start() {
         let (mut tail, path) = tail_of("tail-shrink", b"one\ntwo\nthree\n");
-        tail.read_lines().unwrap();
+        read(&mut tail);
         fs::write(&path, b"new\n").unwrap();
-        assert_eq!(tail.read_lines().unwrap(), ["new"]);
-        assert!(tail.restarted);
+        assert_eq!(restarted(&mut tail), (true, vec!["new".into()]));
     }
 
     #[test]
     fn a_replaced_file_is_read_again_from_the_start() {
         let (mut tail, path) = tail_of("tail-replace", b"a\n");
-        tail.read_lines().unwrap();
+        read(&mut tail);
         let replacement = path.with_file_name("next.jsonl");
         fs::write(&replacement, b"b\nc\nd\n").unwrap();
         fs::rename(&replacement, &path).unwrap();
-        assert_eq!(tail.read_lines().unwrap(), ["b", "c", "d"]);
-        assert!(tail.restarted);
+        assert_eq!(
+            restarted(&mut tail),
+            (true, vec!["b".into(), "c".into(), "d".into()])
+        );
     }
 
     #[test]
     fn bad_lines_are_skipped_and_reading_goes_on() {
         let (mut tail, _) = tail_of("tail-bad", b"{\"a\":1}\n\xff\xfe\n{\"b\":2}\n");
-        let lines = tail.read_lines().unwrap();
+        let lines = read(&mut tail);
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0], "{\"a\":1}");
         assert_eq!(lines[2], "{\"b\":2}");
@@ -157,8 +247,38 @@ mod tests {
     #[test]
     fn an_unchanged_file_is_not_reopened() {
         let (mut tail, path) = tail_of("tail-unchanged", b"one\n");
-        tail.read_lines().unwrap();
+        read(&mut tail);
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        assert_eq!(tail.read_lines().unwrap(), Vec::<String>::new());
+        assert_eq!(read(&mut tail), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_large_log_is_read_a_chunk_at_a_time() {
+        let line = format!("{}\n", "x".repeat(99));
+        let count = 5 * CHUNK / line.len();
+        let (mut tail, _) = tail_of("tail-chunked", line.repeat(count).as_bytes());
+        let mut lines = tail.read_lines().unwrap();
+        let (mut seen, mut peak) = (0, 0);
+        while lines.next().is_some() {
+            seen += 1;
+            peak = peak.max(lines.buffered());
+        }
+        assert_eq!(seen, count);
+        assert!(peak <= CHUNK + line.len(), "held {peak} bytes");
+    }
+
+    #[test]
+    fn a_line_longer_than_a_chunk_comes_whole() {
+        let long = "y".repeat(CHUNK + CHUNK / 2);
+        let (mut tail, _) = tail_of("tail-long-line", format!("a\n{long}\nb\n").as_bytes());
+        assert_eq!(read(&mut tail), ["a", long.as_str(), "b"]);
+    }
+
+    #[test]
+    fn lines_left_unread_come_with_the_next_read() {
+        let (mut tail, _) = tail_of("tail-left", b"one\ntwo\nthree\n");
+        assert_eq!(tail.read_lines().unwrap().next().as_deref(), Some("one"));
+        assert_eq!(read(&mut tail), ["two", "three"]);
+        assert_eq!(read(&mut tail), Vec::<String>::new());
     }
 }

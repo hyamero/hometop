@@ -161,14 +161,16 @@ impl Tracked {
                     self.growing = false;
                     return;
                 };
-                if tail.restarted {
+                if lines.restarted() {
                     self.chat = self.chat.restarted();
                 }
-                for line in &lines {
-                    self.chat.apply_line(line);
+                let mut grew = false;
+                for line in lines {
+                    self.chat.apply_line(&line);
+                    grew = true;
                 }
                 self.grew_at = tail.grew_at();
-                !lines.is_empty()
+                grew
             }
             Source::Document { path, seen } => {
                 let stats = path.to_str().and_then(stat_file);

@@ -232,12 +232,12 @@ impl Tracked {
         let Ok(lines) = tail.read_lines() else {
             return;
         };
-        if tail.restarted {
+        if lines.restarted() {
             self.transcript = Transcript::default();
         }
         let cwd = Path::new(&file.cwd);
-        for line in &lines {
-            self.transcript.apply(line, cwd, subagents);
+        for line in lines {
+            self.transcript.apply(&line, cwd, subagents);
         }
     }
 
