@@ -1,7 +1,11 @@
-use crate::collectors::agents::model::{AgentSession, AgentState, AgentsSnapshot};
+use crate::collectors::agents::model::{
+    AgentSession, AgentState, AgentsSnapshot, DevServer, StopTarget,
+};
+use crate::collectors::agents::stop::{StopOutcome, StopRequest};
 use crate::config::{Config, default_config};
 use crate::core::greeting::Owner;
 use crate::core::num::{js_sort_by, truthy};
+use crate::core::signal::Signal;
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
@@ -237,12 +241,50 @@ pub struct State {
 #[serde(rename_all = "camelCase")]
 pub struct Agents {
     pub snapshot: Option<AgentsSnapshot>,
-    /// A session id, so the selection stays on a session as rows move.
-    pub selected: Option<String>,
+    pub selected: Option<Selected>,
+    #[serde(skip)]
+    pub stop: Option<StopFlow>,
+    /// Set by the confirming key; the loop takes it and signals.
+    #[serde(skip)]
+    pub stop_request: Option<StopRequest>,
     /// The folder session paths show as `~`.
     #[serde(default)]
     pub home: String,
 }
+
+/// What the Agents tab's cursor is on, by identity so it stays put as rows move.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub enum Selected {
+    Session(String),
+    /// A server by pid and its first port, since Docker's rows share a pid.
+    Server {
+        pid: u32,
+        port: u16,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StopFlow {
+    Armed {
+        pid: u32,
+        start_ms: f64,
+        signal: Signal,
+        at: f64,
+    },
+    Sent {
+        pid: u32,
+        start_ms: f64,
+        signal: Signal,
+        at: f64,
+    },
+    Note {
+        pid: u32,
+        text: String,
+    },
+}
+
+pub const ARM_TIMEOUT_MS: f64 = 10_000.0;
+pub const FORCE_AFTER_MS: f64 = 3_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentStep {
@@ -305,24 +347,64 @@ pub fn initial_state(now: f64, owner: Owner, config: Config) -> State {
     }
 }
 
+fn first_port(server: &DevServer) -> u16 {
+    server.ports.first().copied().unwrap_or(0)
+}
+
+fn is_selected_server(server: &DevServer, selected: &Option<Selected>) -> bool {
+    matches!(selected, Some(Selected::Server { pid, port })
+        if *pid == server.pid && *port == first_port(server))
+}
+
 pub fn record_agents(state: &mut State, snapshot: AgentsSnapshot) {
-    let old_row = state.agents.selected.as_ref().and_then(|id| {
-        agent_order(state)
+    let old_session_row = match &state.agents.selected {
+        Some(Selected::Session(id)) => agent_order(state)
             .iter()
-            .position(|session| &session.id == id)
-    });
+            .position(|session| &session.id == id),
+        _ => None,
+    };
+    let old_server = server_order(state)
+        .iter()
+        .position(|server| is_selected_server(server, &state.agents.selected))
+        .map(|row| (row, server_order(state)[row].start_ms));
     state.agents.snapshot = Some(snapshot);
-    let order = agent_order(state);
-    let still_there = state
-        .agents
-        .selected
-        .as_ref()
-        .is_some_and(|id| order.iter().any(|session| &session.id == id));
-    if still_there {
-        return;
+    match state.agents.selected.clone() {
+        Some(Selected::Session(id)) => {
+            let order = agent_order(state);
+            if order.iter().any(|session| session.id == id) {
+                return;
+            }
+            let successor = old_session_row.and_then(|row| order.get(row).or(order.last()));
+            state.agents.selected = successor.map(|session| Selected::Session(session.id.clone()));
+        }
+        Some(Selected::Server { .. }) => {
+            let servers = server_order(state);
+            let kept = servers
+                .iter()
+                .find(|server| is_selected_server(server, &state.agents.selected));
+            let replaced = old_server.is_some_and(|(_, start_ms)| {
+                kept.is_some_and(|server| server.start_ms != start_ms)
+            });
+            if kept.is_some() {
+                if replaced {
+                    state.agents.stop = None;
+                }
+                return;
+            }
+            let successor = old_server
+                .and_then(|(row, _)| servers.get(row).or(servers.last()))
+                .map(|server| Selected::Server {
+                    pid: server.pid,
+                    port: first_port(server),
+                });
+            let last_session = agent_order(state)
+                .last()
+                .map(|session| Selected::Session(session.id.clone()));
+            state.agents.selected = successor.or(last_session);
+            state.agents.stop = None;
+        }
+        None => {}
     }
-    let successor = old_row.and_then(|row| order.get(row).or(order.last()));
-    state.agents.selected = successor.map(|session| session.id.clone());
 }
 
 fn draw_group(state: AgentState) -> u8 {
@@ -364,27 +446,52 @@ pub fn needs_you(state: &State) -> usize {
         .count()
 }
 
-/// The row the Agents tab marks: the selected session's, or the first while none is selected.
-fn selected_row(state: &State, order: &[&AgentSession]) -> usize {
-    let selected = state.agents.selected.as_ref();
-    order
-        .iter()
-        .position(|session| Some(&session.id) == selected)
-        .unwrap_or(0)
+/// Dev servers in the order the tab draws them: stale first, then by first port.
+pub fn server_order(state: &State) -> Vec<&DevServer> {
+    let Some(snapshot) = &state.agents.snapshot else {
+        return Vec::new();
+    };
+    let mut shown: Vec<&DevServer> = snapshot.servers.iter().collect();
+    shown.sort_by_key(|server| (!server.stale, first_port(server), server.pid));
+    shown
+}
+
+/// Sessions, then servers: the rows the cursor moves over.
+pub fn agent_rows(state: &State) -> usize {
+    agent_order(state).len() + server_order(state).len()
+}
+
+/// The row the Agents tab marks: the selected one's, or the first while none is selected.
+fn selected_row(state: &State) -> usize {
+    let sessions = agent_order(state);
+    match &state.agents.selected {
+        Some(Selected::Session(id)) => sessions
+            .iter()
+            .position(|session| &session.id == id)
+            .unwrap_or(0),
+        Some(selected @ Selected::Server { .. }) => server_order(state)
+            .iter()
+            .position(|server| is_selected_server(server, &Some(selected.clone())))
+            .map_or(0, |row| sessions.len() + row),
+        None => 0,
+    }
 }
 
 pub fn selected_agent(state: &State) -> Option<&AgentSession> {
-    let order = agent_order(state);
-    order.get(selected_row(state, &order)).copied()
+    agent_order(state).get(selected_row(state)).copied()
+}
+
+pub fn selected_server(state: &State) -> Option<&DevServer> {
+    let row = selected_row(state).checked_sub(agent_order(state).len())?;
+    server_order(state).get(row).copied()
 }
 
 /// Whether the selection moved.
 pub fn select_agent(state: &mut State, step: AgentStep) -> bool {
-    let order = agent_order(state);
-    let Some(last) = order.len().checked_sub(1) else {
+    let Some(last) = agent_rows(state).checked_sub(1) else {
         return false;
     };
-    let current = selected_row(state, &order);
+    let current = selected_row(state);
     let target = match step {
         AgentStep::First => 0,
         AgentStep::Last => last,
@@ -394,16 +501,24 @@ pub fn select_agent(state: &mut State, step: AgentStep) -> bool {
     select_agent_row(state, target)
 }
 
-/// Selects the session on `row` of `agent_order`; whether the selection moved.
+/// Selects `row` of the sessions then the servers; whether the selection moved.
 pub fn select_agent_row(state: &mut State, row: usize) -> bool {
-    let Some(id) = agent_order(state)
-        .get(row)
-        .map(|session| session.id.clone())
-    else {
-        return false;
+    let sessions = agent_order(state);
+    let selected = match row.checked_sub(sessions.len()) {
+        None => Selected::Session(sessions[row].id.clone()),
+        Some(server_row) => match server_order(state).get(server_row) {
+            Some(server) => Selected::Server {
+                pid: server.pid,
+                port: first_port(server),
+            },
+            None => return false,
+        },
     };
-    let moved = state.agents.selected.as_ref() != Some(&id);
-    state.agents.selected = Some(id);
+    let moved = state.agents.selected.as_ref() != Some(&selected);
+    state.agents.selected = Some(selected);
+    if moved {
+        state.agents.stop = None;
+    }
     moved
 }
 
@@ -419,6 +534,132 @@ fn agent_step(key: &Key) -> Option<AgentStep> {
     .into_iter()
     .find(|(shortcut, _)| matches_shortcut(key, shortcut))
     .map(|(_, step)| step)
+}
+
+fn armed_and_live(flow: &Option<StopFlow>, now: f64) -> bool {
+    matches!(flow, Some(StopFlow::Armed { at, .. }) if now - at < ARM_TIMEOUT_MS)
+}
+
+enum StopKey {
+    Handled(bool),
+    /// Not the stop flow's; whether it disarmed on the way.
+    Pass {
+        disarmed: bool,
+    },
+}
+
+fn stop_key(state: &mut State, key: &Key) -> StopKey {
+    let Some(server) = selected_server(state) else {
+        return StopKey::Pass { disarmed: false };
+    };
+    let (pid, start_ms, never) = (
+        server.pid,
+        server.start_ms,
+        server.stop == StopTarget::Never,
+    );
+    let now = state.now;
+    let flow = state.agents.stop.clone();
+    if matches_shortcut(key, "x") {
+        match flow {
+            Some(StopFlow::Armed { signal, at, .. }) if now - at < ARM_TIMEOUT_MS => {
+                state.agents.stop_request = Some(StopRequest {
+                    pid,
+                    start_ms,
+                    signal,
+                });
+                state.agents.stop = Some(StopFlow::Sent {
+                    pid,
+                    start_ms,
+                    signal,
+                    at: now,
+                });
+            }
+            Some(StopFlow::Sent { at, .. }) => {
+                if now - at < FORCE_AFTER_MS {
+                    return StopKey::Handled(false);
+                }
+                state.agents.stop = Some(StopFlow::Armed {
+                    pid,
+                    start_ms,
+                    signal: Signal::Kill,
+                    at: now,
+                });
+            }
+            _ if never => {
+                state.agents.stop = Some(StopFlow::Note {
+                    pid,
+                    text: "docker servers are stopped in docker".to_string(),
+                });
+            }
+            _ => {
+                state.agents.stop = Some(StopFlow::Armed {
+                    pid,
+                    start_ms,
+                    signal: Signal::Term,
+                    at: now,
+                });
+            }
+        }
+        return StopKey::Handled(true);
+    }
+    if !matches!(flow, Some(StopFlow::Armed { .. })) {
+        return StopKey::Pass { disarmed: false };
+    }
+    state.agents.stop = None;
+    if matches_shortcut(key, "escape") && armed_and_live(&flow, now) {
+        return StopKey::Handled(true);
+    }
+    StopKey::Pass { disarmed: true }
+}
+
+/// What the detail view says about stopping the selected server, and whether it is amber.
+pub fn stop_line(state: &State) -> Option<(String, bool)> {
+    let server = selected_server(state)?;
+    match state.agents.stop.as_ref()? {
+        StopFlow::Armed { at, .. } if state.now - at < ARM_TIMEOUT_MS => {
+            let target = match &server.stop {
+                StopTarget::Job { names, .. } => {
+                    let count = names.len();
+                    let noun = if count == 1 { "process" } else { "processes" };
+                    format!("its job ({} · {count} {noun})", names.join(", "))
+                }
+                StopTarget::Process { .. } => "only this process".to_string(),
+                StopTarget::Never => return None,
+            };
+            Some((
+                format!("stop {target}? x to confirm · esc to cancel"),
+                false,
+            ))
+        }
+        StopFlow::Armed { .. } => None,
+        StopFlow::Sent { at, .. } if state.now - at < FORCE_AFTER_MS => {
+            Some(("stopping…".to_string(), false))
+        }
+        StopFlow::Sent { .. } => Some(("still running · x to force quit".to_string(), true)),
+        StopFlow::Note { text, .. } => Some((text.clone(), false)),
+    }
+}
+
+pub fn record_stop(state: &mut State, outcome: StopOutcome) {
+    let Some(StopFlow::Sent { pid, start_ms, .. }) = state.agents.stop.clone() else {
+        return;
+    };
+    state.agents.stop = Some(match outcome {
+        StopOutcome::Sent { at, signal } => StopFlow::Sent {
+            pid,
+            start_ms,
+            signal,
+            at,
+        },
+        StopOutcome::AlreadyStopped => StopFlow::Note {
+            pid,
+            text: "already stopped".to_string(),
+        },
+        StopOutcome::Failed(reason) => StopFlow::Note {
+            pid,
+            text: format!("couldn't stop it: {reason}"),
+        },
+    });
 }
 
 /// The state the golden screens were recorded with (`tests/golden/fixture-state.json`).
@@ -578,6 +819,16 @@ pub fn handle_key(state: &mut State, key: &Key) -> bool {
     if state.menu.is_some() {
         return menu_key(state, key);
     }
+    if tab_spec(state).id == TabId::Ai {
+        match stop_key(state, key) {
+            StopKey::Handled(redraw) => return redraw,
+            StopKey::Pass { disarmed } => return plain_key(state, key) || disarmed,
+        }
+    }
+    plain_key(state, key)
+}
+
+fn plain_key(state: &mut State, key: &Key) -> bool {
     if matches_shortcut(key, "shift+tab") {
         return set_tab(state, state.tab as i64 - 1);
     }
@@ -1023,7 +1274,7 @@ mod tests {
                 working("claude:c", 1.0),
             ]),
         );
-        state.agents.selected = Some("claude:b".to_string());
+        state.agents.selected = Some(Selected::Session("claude:b".to_string()));
         record_agents(
             &mut state,
             snapshot(vec![
@@ -1033,7 +1284,10 @@ mod tests {
                 working("claude:b", 2.0),
             ]),
         );
-        assert_eq!(state.agents.selected.as_deref(), Some("claude:b"));
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Session("claude:b".to_string()))
+        );
         assert_eq!(ids(&state)[3], "claude:b");
     }
 
@@ -1049,15 +1303,21 @@ mod tests {
                 working("claude:c", 1.0),
             ]),
         );
-        state.agents.selected = Some("claude:b".to_string());
+        state.agents.selected = Some(Selected::Session("claude:b".to_string()));
         record_agents(
             &mut state,
             snapshot(vec![working("claude:a", 3.0), working("claude:c", 1.0)]),
         );
-        assert_eq!(state.agents.selected.as_deref(), Some("claude:c"));
-        state.agents.selected = Some("claude:c".to_string());
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Session("claude:c".to_string()))
+        );
+        state.agents.selected = Some(Selected::Session("claude:c".to_string()));
         record_agents(&mut state, snapshot(vec![working("claude:a", 3.0)]));
-        assert_eq!(state.agents.selected.as_deref(), Some("claude:a"));
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Session("claude:a".to_string()))
+        );
         record_agents(&mut state, snapshot(Vec::new()));
         assert_eq!(state.agents.selected, None);
     }
@@ -1112,7 +1372,10 @@ mod tests {
             Some("claude:a")
         );
         assert!(select_agent(&mut state, AgentStep::Up));
-        assert_eq!(state.agents.selected.as_deref(), Some("claude:a"));
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Session("claude:a".to_string()))
+        );
         assert!(select_agent_row(&mut state, 1));
         assert_eq!(
             selected_agent(&state).map(|s| s.id.as_str()),
@@ -1130,12 +1393,300 @@ mod tests {
             snapshot(vec![working("claude:a", 3.0), working("claude:b", 2.0)]),
         );
         assert!(select_agent(&mut state, AgentStep::Down));
-        assert_eq!(state.agents.selected.as_deref(), Some("claude:b"));
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Session("claude:b".to_string()))
+        );
         assert!(!select_agent(&mut state, AgentStep::Down));
-        assert_eq!(state.agents.selected.as_deref(), Some("claude:b"));
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Session("claude:b".to_string()))
+        );
         assert!(select_agent(&mut state, AgentStep::First));
         assert!(select_agent(&mut state, AgentStep::Last));
         assert!(select_agent(&mut state, AgentStep::Up));
-        assert_eq!(state.agents.selected.as_deref(), Some("claude:a"));
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Session("claude:a".to_string()))
+        );
+    }
+
+    fn server(pid: u32, port: u16, stale: bool, stop: StopTarget) -> DevServer {
+        DevServer {
+            pid,
+            start_ms: 100.0,
+            pgid: pid,
+            name: "vite".to_string(),
+            args: Vec::new(),
+            ports: vec![port],
+            bind: crate::core::procinfo::Bind::Loopback,
+            cwd: "/p".to_string(),
+            project: "p".to_string(),
+            branch: None,
+            launched_by: crate::collectors::agents::model::LaunchedBy::Terminal,
+            stale,
+            stop,
+        }
+    }
+
+    fn alone() -> StopTarget {
+        StopTarget::Process {
+            reason: "alone".to_string(),
+        }
+    }
+
+    fn with_servers(servers: Vec<DevServer>) -> State {
+        let mut state = fixture_state();
+        state.tab = 2;
+        let mut agents = snapshot(vec![session(
+            "claude:a",
+            ToolId::Claude,
+            AgentState::Working,
+            1.0,
+        )]);
+        agents.servers = servers;
+        record_agents(&mut state, agents);
+        state
+    }
+
+    fn on_server(servers: Vec<DevServer>) -> State {
+        let mut state = with_servers(servers);
+        assert!(select_agent(&mut state, AgentStep::Last));
+        state
+    }
+
+    fn flow(state: &State) -> Option<&StopFlow> {
+        state.agents.stop.as_ref()
+    }
+
+    #[test]
+    fn the_cursor_runs_from_sessions_into_servers() {
+        let mut state = with_servers(vec![
+            server(3, 5173, false, alone()),
+            server(2, 9000, true, alone()),
+            server(4, 3000, false, alone()),
+        ]);
+        let order: Vec<u16> = server_order(&state).iter().map(|s| s.ports[0]).collect();
+        assert_eq!(order, [9000, 3000, 5173]);
+        assert_eq!(agent_rows(&state), 4);
+        assert!(select_agent(&mut state, AgentStep::Down));
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Server { pid: 2, port: 9000 })
+        );
+        assert!(selected_agent(&state).is_none());
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(2));
+        assert!(select_agent(&mut state, AgentStep::Last));
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(3));
+        assert!(!select_agent(&mut state, AgentStep::Down));
+        assert!(select_agent(&mut state, AgentStep::Up));
+        assert!(select_agent(&mut state, AgentStep::First));
+        assert!(selected_agent(&state).is_some() && selected_server(&state).is_none());
+        assert!(select_agent_row(&mut state, 2));
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(4));
+        assert!(!select_agent_row(&mut state, 9));
+    }
+
+    #[test]
+    fn none_selects_the_first_row() {
+        let state = with_servers(vec![server(2, 9000, false, alone())]);
+        assert_eq!(state.agents.selected, None);
+        assert!(selected_agent(&state).is_some() && selected_server(&state).is_none());
+        let mut only_servers = fixture_state();
+        let mut agents = snapshot(Vec::new());
+        agents.servers = vec![server(2, 9000, false, alone())];
+        record_agents(&mut only_servers, agents);
+        assert!(selected_agent(&only_servers).is_none());
+        assert_eq!(selected_server(&only_servers).map(|s| s.pid), Some(2));
+    }
+
+    #[test]
+    fn a_vanished_server_moves_the_cursor_and_disarms() {
+        let mut state = on_server(vec![
+            server(2, 3000, false, alone()),
+            server(3, 4000, false, alone()),
+        ]);
+        select_agent(&mut state, AgentStep::Up);
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(2));
+        press(&mut state, "x");
+        assert!(flow(&state).is_some());
+        let mut agents = state.agents.snapshot.clone().expect("snapshot");
+        agents.servers.retain(|s| s.pid != 2);
+        record_agents(&mut state, agents);
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(3));
+        assert_eq!(flow(&state), None);
+        let mut agents = state.agents.snapshot.clone().expect("snapshot");
+        agents.servers.clear();
+        record_agents(&mut state, agents);
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Session("claude:a".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_replaced_server_disarms() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        let mut agents = state.agents.snapshot.clone().expect("snapshot");
+        agents.servers[0].start_ms = 999.0;
+        record_agents(&mut state, agents);
+        assert_eq!(flow(&state), None);
+    }
+
+    #[test]
+    fn x_arms_then_confirms_into_a_request() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        assert!(press(&mut state, "x"));
+        assert!(matches!(
+            flow(&state),
+            Some(StopFlow::Armed {
+                signal: Signal::Term,
+                ..
+            })
+        ));
+        assert_eq!(
+            stop_line(&state),
+            Some((
+                "stop only this process? x to confirm · esc to cancel".to_string(),
+                false
+            ))
+        );
+        assert!(state.agents.stop_request.is_none());
+        assert!(press(&mut state, "x"));
+        assert_eq!(
+            state.agents.stop_request,
+            Some(StopRequest {
+                pid: 2,
+                start_ms: 100.0,
+                signal: Signal::Term
+            })
+        );
+        assert_eq!(stop_line(&state), Some(("stopping…".to_string(), false)));
+    }
+
+    #[test]
+    fn a_job_names_what_stops_with_it() {
+        let job = StopTarget::Job {
+            pgid: 2,
+            names: vec!["vite".to_string(), "node".to_string()],
+        };
+        let mut state = on_server(vec![server(2, 3000, false, job)]);
+        press(&mut state, "x");
+        assert_eq!(
+            stop_line(&state).map(|line| line.0),
+            Some(
+                "stop its job (vite, node · 2 processes)? x to confirm · esc to cancel".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn escape_disarms_without_opening_the_menu() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        assert!(press(&mut state, "escape"));
+        assert_eq!(flow(&state), None);
+        assert!(state.menu.is_none());
+        assert!(press(&mut state, "escape"));
+        assert!(state.menu.is_some());
+    }
+
+    #[test]
+    fn another_key_disarms_and_still_acts() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        assert!(press(&mut state, "2"));
+        assert_eq!(flow(&state), None);
+        assert!(hidden_boxes(&state).contains("session"));
+    }
+
+    #[test]
+    fn an_arm_lapses_after_ten_seconds() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        state.now += ARM_TIMEOUT_MS;
+        assert_eq!(stop_line(&state), None);
+        press(&mut state, "x");
+        assert!(state.agents.stop_request.is_none());
+        assert!(matches!(flow(&state), Some(StopFlow::Armed { .. })));
+    }
+
+    #[test]
+    fn force_is_offered_after_three_seconds() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        press(&mut state, "x");
+        state.agents.stop_request = None;
+        let sent = state.now;
+        state.now = sent + FORCE_AFTER_MS - 1.0;
+        assert!(!press(&mut state, "x"));
+        assert!(matches!(flow(&state), Some(StopFlow::Sent { .. })));
+        state.now = sent + FORCE_AFTER_MS;
+        assert_eq!(
+            stop_line(&state),
+            Some(("still running · x to force quit".to_string(), true))
+        );
+        assert!(press(&mut state, "x"));
+        assert!(matches!(
+            flow(&state),
+            Some(StopFlow::Armed {
+                signal: Signal::Kill,
+                ..
+            })
+        ));
+        press(&mut state, "x");
+        assert_eq!(
+            state.agents.stop_request.map(|request| request.signal),
+            Some(Signal::Kill)
+        );
+    }
+
+    #[test]
+    fn docker_cannot_be_armed() {
+        let mut state = on_server(vec![server(2, 3000, false, StopTarget::Never)]);
+        assert!(press(&mut state, "x"));
+        assert_eq!(
+            stop_line(&state),
+            Some(("docker servers are stopped in docker".to_string(), false))
+        );
+        press(&mut state, "x");
+        assert!(state.agents.stop_request.is_none());
+    }
+
+    #[test]
+    fn record_stop_notes_failures() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        press(&mut state, "x");
+        record_stop(&mut state, StopOutcome::Failed("denied".to_string()));
+        assert_eq!(
+            stop_line(&state),
+            Some(("couldn't stop it: denied".to_string(), false))
+        );
+        press(&mut state, "x");
+        press(&mut state, "x");
+        record_stop(&mut state, StopOutcome::AlreadyStopped);
+        assert_eq!(
+            stop_line(&state),
+            Some(("already stopped".to_string(), false))
+        );
+        press(&mut state, "x");
+        press(&mut state, "x");
+        record_stop(
+            &mut state,
+            StopOutcome::Sent {
+                at: 5.0,
+                signal: Signal::Term,
+            },
+        );
+        assert!(matches!(flow(&state), Some(StopFlow::Sent { at, .. }) if *at == 5.0));
+    }
+
+    #[test]
+    fn x_does_nothing_off_a_server() {
+        let mut state = with_servers(vec![server(2, 3000, false, alone())]);
+        assert!(!press(&mut state, "x"));
+        assert_eq!(flow(&state), None);
     }
 }

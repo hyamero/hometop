@@ -191,6 +191,11 @@ impl Collectors {
         }
     }
 
+    /// Polls at once, so a stopped server leaves the list without waiting out the interval.
+    pub fn agents_now(&self) {
+        self.agents.wake();
+    }
+
     /// A new tab samples at once, so the process list shows up without waiting a whole interval.
     pub fn tab_changed(&self) {
         self.system.wake();
