@@ -22,6 +22,7 @@ use common::project_name;
 use gemini::GeminiTracker;
 use model::{AgentSession, AgentsSnapshot, FinishedSession};
 use opencode::OpencodeTracker;
+use servers::{Launches, Own};
 
 pub struct AgentsCollector {
     env: Env,
@@ -33,10 +34,16 @@ pub struct AgentsCollector {
     last_seen: HashMap<String, (ToolId, String)>,
     missed_once: HashMap<String, (ToolId, String)>,
     finished_today: Vec<FinishedSession>,
+    launches: Launches,
+    own: Own,
 }
 
 impl AgentsCollector {
     pub fn new(env: Env, procs: Box<dyn ProcessTable + Send>) -> AgentsCollector {
+        AgentsCollector::with_own(env, procs, Own::current())
+    }
+
+    pub fn with_own(env: Env, procs: Box<dyn ProcessTable + Send>, own: Own) -> AgentsCollector {
         AgentsCollector {
             env,
             procs,
@@ -47,6 +54,8 @@ impl AgentsCollector {
             last_seen: HashMap::new(),
             missed_once: HashMap::new(),
             finished_today: Vec::new(),
+            launches: Launches::default(),
+            own,
         }
     }
 
@@ -61,12 +70,20 @@ impl AgentsCollector {
         for session in &mut sessions {
             session.branch = git::branch(Path::new(&session.cwd));
         }
+        let servers = servers::scan(
+            procs,
+            &list,
+            &sessions,
+            &self.env.home,
+            &self.own,
+            &mut self.launches,
+        );
         self.finish_gone(&sessions, now);
         AgentsSnapshot {
             sessions,
             finished_today: self.finished_today.clone(),
             taken_at: now,
-            servers: Vec::new(),
+            servers,
         }
     }
 
@@ -134,7 +151,8 @@ fn with_parent(cwd: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::procinfo::{FakeProcesses, Listener, ProcInfo};
+    use crate::collectors::agents::model::LaunchedBy;
+    use crate::core::procinfo::{Bind, FakeProcesses, Listener, ProcInfo};
     use crate::core::test_dir;
     use std::fs;
     use std::path::PathBuf;
@@ -208,6 +226,56 @@ mod tests {
         let list = Arc::new(std::sync::Mutex::new(procs.to_vec()));
         let calls = Arc::new(AtomicUsize::new(0));
         (Shared(Arc::clone(&list), Arc::clone(&calls)), list, calls)
+    }
+
+    const OWN: Own = Own {
+        pid: 9000,
+        pgid: 9000,
+        uid: 501,
+    };
+
+    struct SharedFake(Arc<std::sync::Mutex<FakeProcesses>>);
+
+    impl ProcessTable for SharedFake {
+        fn list(&self) -> Vec<ProcInfo> {
+            self.0.lock().unwrap().list()
+        }
+        fn path(&self, pid: u32) -> Option<PathBuf> {
+            self.0.lock().unwrap().path(pid)
+        }
+        fn args(&self, pid: u32) -> Vec<String> {
+            self.0.lock().unwrap().args(pid)
+        }
+        fn cwd(&self, pid: u32) -> Option<PathBuf> {
+            self.0.lock().unwrap().cwd(pid)
+        }
+        fn open_files(&self, pid: u32) -> Vec<PathBuf> {
+            self.0.lock().unwrap().open_files(pid)
+        }
+        fn listening(&self, pid: u32) -> Vec<Listener> {
+            self.0.lock().unwrap().listening(pid)
+        }
+    }
+
+    fn node_server(fake: &mut FakeProcesses, pid: u32, ppid: u32) {
+        fake.procs.push(ProcInfo {
+            pid,
+            ppid,
+            pgid: pid,
+            uid: OWN.uid,
+            name: "node".to_string(),
+            start_ms: PROC_START + 500.0,
+        });
+        fake.paths.insert(pid, PathBuf::from("/usr/local/bin/node"));
+        fake.args
+            .insert(pid, vec!["node".to_string(), "/x/server.js".to_string()]);
+        fake.listeners.insert(
+            pid,
+            vec![Listener {
+                port: 3000,
+                bind: Bind::Loopback,
+            }],
+        );
     }
 
     fn folder(env: &Env, path: &str) -> String {
@@ -371,5 +439,45 @@ mod tests {
         assert_eq!(calls.load(Ordering::Relaxed), 1);
         collector.run(PROC_START + 62_000.0);
         assert_eq!(calls.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_run_reports_dev_servers() {
+        let env = home("agents-servers");
+        let mut fake = FakeProcesses::default();
+        node_server(&mut fake, 300, 1);
+        let table = SharedFake(Arc::new(std::sync::Mutex::new(fake)));
+        let mut collector = AgentsCollector::with_own(env, Box::new(table), OWN);
+        let snapshot = collector.run(PROC_START + 60_000.0);
+        assert_eq!(snapshot.servers.len(), 1);
+        assert_eq!(snapshot.servers[0].pid, 300);
+    }
+
+    #[test]
+    fn the_launch_memory_survives_between_runs() {
+        let env = home("agents-launch-memory");
+        let cwd = folder(&env, "p/hometop");
+        claude_session(&env, 101, &cwd);
+        let mut fake = FakeProcesses::default();
+        fake.procs.push(claude_proc(101));
+        node_server(&mut fake, 300, 101);
+        let shared = Arc::new(std::sync::Mutex::new(fake));
+        let mut collector =
+            AgentsCollector::with_own(env, Box::new(SharedFake(Arc::clone(&shared))), OWN);
+        let first = collector.run(PROC_START + 60_000.0);
+        assert!(matches!(
+            first.servers[0].launched_by,
+            LaunchedBy::Agent { .. }
+        ));
+        {
+            let mut fake = shared.lock().unwrap();
+            fake.procs.retain(|proc| proc.pid != 101);
+            fake.procs.iter_mut().for_each(|proc| proc.ppid = 1);
+        }
+        let second = collector.run(PROC_START + 62_000.0);
+        assert!(matches!(
+            second.servers[0].launched_by,
+            LaunchedBy::AgentEnded { .. }
+        ));
     }
 }
