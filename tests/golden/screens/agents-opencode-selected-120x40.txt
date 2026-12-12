@@ -3,17 +3,17 @@
                             ▔▔▔▔▔▔▔▔▔▔
  ╭─┤¹agents├─┤menu├────────┤4 running├─╮ ╭─┤²blog├──────────────┤opencode · claude-sonnet-5-5 · ~/sites/blog · draft├─╮
  │ needs you · 1                       │ │ ○ working · 40s                                                            │
- │   ● hometop     claude           3m │ │                                                                            │
+ │   ● hometop     claude      48%  3m │ │                                                                            │
  │     agents list and session         │ │ draft: rust port notes                                     started 15m ago │
  │                                     │ │                                                                            │
  │ working · 2                         │ │ context                                                24.0K of 200K · 12% │
- │ ▸ ○ blog        opencode        40s │ │ ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■ │
+ │ ▸ ○ blog        opencode    12% 40s │ │ ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■ │
  │     draft: rust port notes          │ │                                                                            │
- │   ○ api-gateway codex            2m │ │ tokens  in 50.0K  out 4.0K  cache read 0  cache write 0  $0.18             │
+ │   ○ api-gateway codex       54%  2m │ │ tokens  in 50.0K  out 4.0K  cache read 0  cache write 0  $0.18             │
  │     rate limiter refactor           │ │                                                                            │
  │                                     │ │ timeline                                                                   │
  │ idle · 1                            │ │ OpenCode doesn't share its tool calls with hometop                         │
- │   ○ research    gemini          45m │ │                                                                            │
+ │   ○ research    gemini       2% 45m │ │                                                                            │
  │     orbital decay notes             │ │                                                                            │
  │                                     │ │                                                                            │
  │                                     │ │                                                                            │
@@ -43,17 +43,17 @@ f2f2f2*9 d4d4d4*1 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1
 d4d4d4*28 6cbf84*10 d4d4d4*82
 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*3 6cbf84*1 8f8f8f*3 1e3525*10 8f8f8f*9 1e3525*3 d4d4d4*1 1b3733*3 6cbf84*1 f2f2f2*4 1b3733*16 5fc4b5*8 8f8f8f*43 1b3733*3 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*13 d4d4d4*23 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 8f8f8f*1 f2f2f2*8 8f8f8f*6 d4d4d4*60 1b3733*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 e5c07b*1 d4d4d4*1 f2f2f2*7 d4d4d4*5 d9825b*6 d4d4d4*11 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 e5c07b*1 d4d4d4*1 f2f2f2*7 d4d4d4*5 d9825b*6 d4d4d4*6 8f8f8f*3 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*23 d4d4d4*9 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 f2f2f2*22 d4d4d4*37 5c5c5c*15 d4d4d4*1 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*37 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*11 d4d4d4*25 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 f2f2f2*7 d4d4d4*68 1b3733*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*1 d4d4d4*1 8f8f8f*1 d4d4d4*1 c5c5c5*4 d4d4d4*8 5fc4b5*8 d4d4d4*8 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 6dbf84*1 70bf84*1 72bf84*1 75bf83*1 77bf83*1 7abf83*1 7cbf83*1 7fbf83*1 81bf82*1 262626*65 d4d4d4*1 1b3733*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*1 d4d4d4*1 8f8f8f*1 d4d4d4*1 c5c5c5*4 d4d4d4*8 5fc4b5*8 d4d4d4*4 8f8f8f*3 d4d4d4*1 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 6dbf84*1 70bf84*1 72bf84*1 75bf83*1 77bf83*1 7abf83*1 7cbf83*1 7fbf83*1 81bf82*1 262626*65 d4d4d4*1 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*22 d4d4d4*10 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 979797*11 d4d4d4*1 7aa2f7*5 d4d4d4*12 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 f2f2f2*6 5c5c5c*5 d4d4d4*5 5c5c5c*6 d4d4d4*4 5c5c5c*13 d4d4d4*1 5c5c5c*14 d4d4d4*1 5c5c5c*2 d4d4d4*18 1b3733*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 979797*11 d4d4d4*1 7aa2f7*5 d4d4d4*7 8f8f8f*3 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 f2f2f2*6 5c5c5c*5 d4d4d4*5 5c5c5c*6 d4d4d4*4 5c5c5c*13 d4d4d4*1 5c5c5c*14 d4d4d4*1 5c5c5c*2 d4d4d4*18 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*21 d4d4d4*11 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*37 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 f2f2f2*8 d4d4d4*67 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*8 d4d4d4*28 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 5c5c5c*50 d4d4d4*25 1b3733*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 4a4a4a*1 d4d4d4*1 6a6a6a*8 d4d4d4*4 a98bf0*6 d4d4d4*10 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 4a4a4a*1 d4d4d4*1 6a6a6a*8 d4d4d4*4 a98bf0*6 d4d4d4*7 8f8f8f*2 d4d4d4*1 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*19 d4d4d4*13 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*37 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*37 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*76 1b3733*1 d4d4d4*1
