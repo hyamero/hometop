@@ -132,3 +132,13 @@ pub(crate) fn test_dir(tag: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).expect("create test dir");
     dir
 }
+
+/// The names of the `.tmp` files a save left in `dir`.
+#[cfg(test)]
+pub(crate) fn leftover_temporaries(dir: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .expect("read test dir")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect()
+}

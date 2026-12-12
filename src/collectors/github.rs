@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -13,7 +13,7 @@ use crate::core::json::{as_array, as_number, as_object, as_string, parse_error, 
 use crate::core::num::{js_number_string, js_trim};
 use crate::core::paths::{Env, current_env};
 use crate::core::time::day_offset;
-use crate::logs::cache::{node_error, uv_error};
+use crate::logs::cache::{uv_error, write_atomically};
 use crate::state::{Calendar, CalendarDay};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -242,19 +242,11 @@ fn cache_json(value: &CachedCalendar) -> String {
     )
 }
 
-/// Writes through a temporary file in the same directory, so a crash never leaves half a cache. Errors read
-/// like Node's.
+/// Writes through a temporary file, so a crash never leaves half a cache.
 pub fn save_calendar_cache(dir: &Path, value: &CachedCalendar) -> Result<(), String> {
-    fs::create_dir_all(dir).map_err(|error| node_error(&error, "mkdir", &[dir]))?;
-    let path = dir.join(CACHE_FILE);
-    let mut temporary = path.clone().into_os_string();
-    temporary.push(format!(".{}.tmp", std::process::id()));
-    let temporary = PathBuf::from(temporary);
-    fs::File::create(&temporary)
-        .and_then(|mut file| file.write_all(cache_json(value).as_bytes()))
-        .map_err(|error| node_error(&error, "open", &[&temporary]))?;
-    fs::rename(&temporary, &path)
-        .map_err(|error| node_error(&error, "rename", &[&temporary, &path]))
+    write_atomically(dir, CACHE_FILE, |out| {
+        out.write_all(cache_json(value).as_bytes())
+    })
 }
 
 #[cfg(test)]
@@ -263,6 +255,7 @@ mod tests {
     use crate::core::paths::Env;
     use crate::providers::fake;
     use serde_json::json;
+    use std::path::PathBuf;
     use std::time::Instant;
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/github/calendar.json");
@@ -389,6 +382,22 @@ mod tests {
         assert!(
             error.starts_with("ENOTDIR") || error.starts_with("EEXIST"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_temporary_file() {
+        let dir = crate::core::test_dir("gh-cache-rename");
+        fs::create_dir_all(dir.join(CACHE_FILE).join("taken")).expect("block the cache path");
+        let value = CachedCalendar {
+            at: 1.0,
+            calendar: fixture(),
+        };
+        let error = save_calendar_cache(&dir, &value).expect_err("rename onto a folder");
+        assert!(error.contains("rename"), "{error}");
+        assert_eq!(
+            crate::core::leftover_temporaries(&dir),
+            Vec::<String>::new()
         );
     }
 
