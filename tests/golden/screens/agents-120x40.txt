@@ -3,19 +3,19 @@
                             ▔▔▔▔▔▔▔▔▔▔
  ╭─┤¹agents├─┤menu├────────┤6 running├─╮ ╭─┤²hometop├───────────────────┤claude · opus · ~/…/personal/hometop · main├─╮
  │ needs you · 2                       │ │ ● waiting for your approval · for 4m12s                                    │
- │ ▸ ● hometop     claude           4m │ │   Bash cargo test --release                                                │
+ │ ▸ ● hometop     claude      64%  4m │ │   Bash cargo test --release                                                │
  │     agents tab design               │ │   answer it in the terminal running this session                           │
- │   ● dotfiles    claude           3m │ │                                                                            │
+ │   ● dotfiles    claude      31%  3m │ │                                                                            │
  │     zsh startup profiling           │ │ agents tab design                                          started 47m ago │
  │ looks stuck · 1                     │ │                                                                            │
- │   ● research    gemini           9m │ │ context                                                 128K of 200K · 64% │
+ │   ● research    gemini       2%  9m │ │ context                                                 128K of 200K · 64% │
  │     orbital decay notes             │ │ ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■ │
  │ working · 3                         │ │                                                                            │
- │   ○ infra       claude           6s │ │ tokens  in 412K  out 38.0K  cache read 2.1M  cache write 96.0K  $3.41      │
+ │   ○ infra       claude      88%  6s │ │ tokens  in 412K  out 38.0K  cache read 2.1M  cache write 96.0K  $3.41      │
  │     move state to s3                │ │                                                                            │
- │   ○ api-gateway codex           38s │ │ timeline                                                                   │
+ │   ○ api-gateway codex       47% 38s │ │ timeline                                                                   │
  │     rate limiter refactor           │ │ 18:31 · Read src/view/ai.rs                                              ✓ │
- │   ○ blog        opencode         1m │ │ 18:32 · Grep "BoxTitle" in src/view                                      ✓ │
+ │   ○ blog        opencode    12%  1m │ │ 18:32 · Grep "BoxTitle" in src/view                                      ✓ │
  │     draft: rust port notes          │ │ 18:33 · Edit src/view/agents.rs                                          ✗ │
  │                                     │ │ 18:36 · Bash cargo clippy --all-targets                              ✓ 31s │
  │ finished today · 5  notes-site      │ │ 18:37 ● Bash cargo test --release                                       4m │
@@ -43,19 +43,19 @@ f2f2f2*9 d4d4d4*1 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1
 d4d4d4*28 6cbf84*10 d4d4d4*82
 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*3 6cbf84*1 8f8f8f*3 1e3525*10 8f8f8f*9 1e3525*3 d4d4d4*1 3d2419*3 6cbf84*1 f2f2f2*7 3d2419*21 d9825b*6 8f8f8f*37 3d2419*3 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*13 d4d4d4*23 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 e5c07b*1 f2f2f2*26 8f8f8f*12 d4d4d4*36 3d2419*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*1 d4d4d4*1 e5c07b*1 d4d4d4*1 f2f2f2*7 d4d4d4*5 d9825b*6 d4d4d4*11 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*3 8f8f8f*4 d4d4d4*69 3d2419*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*1 d4d4d4*1 e5c07b*1 d4d4d4*1 f2f2f2*7 d4d4d4*5 d9825b*6 d4d4d4*6 8f8f8f*3 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*3 8f8f8f*4 d4d4d4*69 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*17 d4d4d4*15 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*48 d4d4d4*27 3d2419*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 e5c07b*1 d4d4d4*1 f2f2f2*8 d4d4d4*4 d9825b*6 d4d4d4*11 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*76 3d2419*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 e5c07b*1 d4d4d4*1 f2f2f2*8 d4d4d4*4 d9825b*6 d4d4d4*6 8f8f8f*3 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*76 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*21 d4d4d4*11 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*17 d4d4d4*42 5c5c5c*15 d4d4d4*1 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*15 d4d4d4*21 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*76 3d2419*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 ef7b7b*1 d4d4d4*1 f2f2f2*8 d4d4d4*4 a98bf0*6 d4d4d4*11 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*7 d4d4d4*68 3d2419*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 ef7b7b*1 d4d4d4*1 f2f2f2*8 d4d4d4*4 a98bf0*6 d4d4d4*7 8f8f8f*2 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*7 d4d4d4*68 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*19 d4d4d4*13 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 6dbf84*1 70bf84*1 72bf84*1 75bf83*1 77bf83*1 7abf83*1 7cbf83*1 7fbf83*1 81bf82*1 84bf82*1 86bf82*1 89bf82*1 8bbf82*1 8ebf81*1 90bf81*1 93bf81*1 96bf81*1 98bf81*1 9bbf81*1 9dbf80*1 a0bf80*1 a2bf80*1 a5bf80*1 a7bf80*1 aac07f*1 acc07f*1 afc07f*1 b1c07f*1 b4c07f*1 b6c07e*1 b9c07e*1 bbc07e*1 bec07e*1 c0c07e*1 c3c07e*1 c5c07d*1 c8c07d*1 cac07d*1 cdc07d*1 cfc07d*1 d2c07c*1 d4c07c*1 d7c07c*1 d9c07c*1 dcc07c*1 dec07b*1 e1c07b*1 262626*27 d4d4d4*1 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*11 d4d4d4*25 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*76 3d2419*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 c5c5c5*5 d4d4d4*7 d9825b*6 d4d4d4*11 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*6 5c5c5c*5 d4d4d4*4 5c5c5c*6 d4d4d4*5 5c5c5c*13 d4d4d4*4 5c5c5c*14 d4d4d4*5 5c5c5c*2 d4d4d4*11 3d2419*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 c5c5c5*5 d4d4d4*7 d9825b*6 d4d4d4*6 e5c07b*3 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*6 5c5c5c*5 d4d4d4*4 5c5c5c*6 d4d4d4*5 5c5c5c*13 d4d4d4*4 5c5c5c*14 d4d4d4*5 5c5c5c*2 d4d4d4*11 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*16 d4d4d4*16 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*76 3d2419*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 979797*11 d4d4d4*1 7aa2f7*5 d4d4d4*11 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*8 d4d4d4*67 3d2419*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 979797*11 d4d4d4*1 7aa2f7*5 d4d4d4*7 8f8f8f*3 d4d4d4*1 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*8 d4d4d4*67 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*21 d4d4d4*11 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*8 606060*4 5a5a5a*15 d4d4d4*46 5c5c5c*1 d4d4d4*1 3d2419*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 6a6a6a*4 d4d4d4*8 5fc4b5*8 d4d4d4*9 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*8 858585*4 797979*23 d4d4d4*38 5c5c5c*1 d4d4d4*1 3d2419*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 6a6a6a*4 d4d4d4*8 5fc4b5*8 d4d4d4*4 8f8f8f*3 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*8 858585*4 797979*23 d4d4d4*38 5c5c5c*1 d4d4d4*1 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*22 d4d4d4*10 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*8 a9a9a9*4 979797*19 d4d4d4*42 ef7b7b*1 d4d4d4*1 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*37 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*8 cecece*4 b6b6b6*27 d4d4d4*30 5c5c5c*5 d4d4d4*1 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*30 d4d4d4*6 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*6 e5c07b*1 5c5c5c*1 f2f2f2*4 d4d4d4*60 e5c07b*2 d4d4d4*1 3d2419*1 d4d4d4*1

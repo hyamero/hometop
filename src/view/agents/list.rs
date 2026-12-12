@@ -11,7 +11,8 @@ use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame, menu_button};
 use crate::view::palette::{
-    AMBER, DIM, GREEN, Inks, MUTED, PANEL, RAISED, RED, TEXT, WHITE, fade, ink, tool_color,
+    AMBER, DIM, GREEN, Inks, MUTED, PANEL, RAISED, RED, TEXT, WHITE, alert_or, fade, ink,
+    tool_color,
 };
 
 const MARKER_COLUMNS: i32 = 4;
@@ -127,6 +128,17 @@ fn scroll(lines: &[Line], selected: usize, rows: usize) -> usize {
 struct Columns {
     project: i32,
     tool: Option<i32>,
+    age: i32,
+    share: i32,
+}
+
+fn share_of(session: &AgentSession) -> Option<f64> {
+    let (used, window) = session.context.filter(|(_, window)| *window > 0.0)?;
+    Some((used / window * 100.0).round())
+}
+
+fn share_text(session: &AgentSession) -> String {
+    share_of(session).map_or_else(String::new, |percent| format!("{percent}%"))
 }
 
 fn age_of(session: &AgentSession, now: f64) -> String {
@@ -143,19 +155,24 @@ fn columns_for(order: &[&AgentSession], width: i32, now: f64) -> Columns {
     let project = widest(&|session| printable(&session.project).into_owned());
     let tool = widest(&|session| session.tool.as_str().to_string());
     let age = widest(&|session| age_of(session, now));
+    let share = widest(&share_text);
     let room = width - MARKER_COLUMNS - age - 1;
-    let with_tool = room - tool - 1;
-    if with_tool >= MIN_PROJECT_COLUMNS.min(project) {
-        let project = project.min(with_tool);
-        Columns {
-            project,
-            tool: Some(MARKER_COLUMNS + project + 1),
-        }
+    let fits = |taken: i32| room - taken >= MIN_PROJECT_COLUMNS.min(project);
+    let (share, with_tool) = if share > 0 && room - (tool + 1 + share + 1) >= project {
+        (share, true)
+    } else if fits(tool + 1) {
+        (0, true)
     } else {
-        Columns {
-            project: project.min(room).max(0),
-            tool: None,
-        }
+        (0, false)
+    };
+    let beside = room - if share > 0 { share + 1 } else { 0 };
+    let project_room = if with_tool { beside - tool - 1 } else { beside };
+    let project = project.min(project_room).max(0);
+    Columns {
+        project,
+        tool: with_tool.then_some(MARKER_COLUMNS + project + 1),
+        age,
+        share,
     }
 }
 
@@ -216,9 +233,28 @@ fn draw_row(out: &mut Surface, inner: Rect, y: i32, row: &Row, columns: &Columns
             clip,
         );
     }
+    let right = x + i32::from(inner.width);
     let age = age_of(session, now);
-    let age_x = x + i32::from(inner.width) - i32::from(width_of(&age));
-    text(out.buf, age_x, y, &age, &pen(MUTED, false), clip);
+    text(
+        out.buf,
+        right - i32::from(width_of(&age)),
+        y,
+        &age,
+        &pen(MUTED, false),
+        clip,
+    );
+    if let Some(percent) = share_of(session).filter(|_| columns.share > 0) {
+        let share = format!("{percent}%");
+        let share_x = right - columns.age - 1 - i32::from(width_of(&share));
+        text(
+            out.buf,
+            share_x,
+            y,
+            &share,
+            &pen(alert_or(percent, MUTED), false),
+            clip,
+        );
+    }
 }
 
 /// `finished today · N` and as many of the three latest projects as fit in `columns`.
@@ -492,5 +528,50 @@ mod tests {
         }
         let screen = lines(&buf).join("\n");
         assert!(!screen.contains("NaN"), "{screen}");
+    }
+
+    #[test]
+    fn each_row_shows_its_context_share() {
+        let buf = list(&with_agents(SIX), 56, 30);
+        let row = &lines(&buf)[usize::from(row_of(&buf, "hometop"))];
+        assert!(row.contains("64%"), "{row}");
+    }
+
+    #[test]
+    fn a_full_context_reads_red() {
+        let mut state = with_agents(SIX);
+        let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+        snapshot.sessions[0].context = Some((196_000.0, 200_000.0));
+        let buf = list(&state, 56, 30);
+        let y = row_of(&buf, "98%");
+        let x = find(&buf, "98%").expect("the share").0;
+        assert_eq!(fg(&buf, x, y), Some(RED));
+        let calm = list(&with_agents(SIX), 56, 30);
+        let (x, y) = find(&calm, "64%").expect("the share");
+        assert_eq!(fg(&calm, x, y), Some(MUTED));
+    }
+
+    #[test]
+    fn no_context_leaves_the_column_blank() {
+        let mut state = with_agents(SIX);
+        let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+        for session in &mut snapshot.sessions {
+            session.context = None;
+        }
+        snapshot.sessions[0].context = Some((10.0, 0.0));
+        let screen = lines(&list(&state, 56, 30)).join("\n");
+        assert!(!screen.contains('%'), "{screen}");
+    }
+
+    #[test]
+    fn a_narrow_row_keeps_the_age_over_the_share() {
+        let state = with_agents(SIX);
+        let wide = lines(&list(&state, 56, 30)).join("\n");
+        assert!(wide.contains("64%"), "{wide}");
+        let buf = list(&state, 30, 30);
+        let row = &lines(&buf)[usize::from(row_of(&buf, "hometop"))];
+        assert!(!row.contains('%'), "{row}");
+        assert!(row.contains("claude"), "{row}");
+        assert!(row.trim_end_matches(['│', ' ']).ends_with("4m"), "{row}");
     }
 }
