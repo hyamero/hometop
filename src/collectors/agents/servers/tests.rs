@@ -785,3 +785,52 @@ fn framework_python_in_a_group_is_not_an_app_veto() {
         }
     );
 }
+
+#[test]
+fn an_app_helper_is_hidden() {
+    let mut fake = FakeProcesses::default();
+    add(
+        &mut fake,
+        300,
+        1,
+        300,
+        "/Applications/Raycast.app/Contents/MacOS/Raycast",
+        &["Raycast"],
+    );
+    add(
+        &mut fake,
+        301,
+        300,
+        301,
+        "/usr/local/bin/node",
+        &["node", "/x/extension.js"],
+    );
+    listen(&mut fake, 301, &[7265]);
+    assert!(scan_once(&fake, &[]).is_empty());
+}
+
+#[test]
+fn a_server_from_an_ide_terminal_is_listed() {
+    let mut fake = FakeProcesses::default();
+    add(
+        &mut fake,
+        300,
+        1,
+        300,
+        "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper",
+        &["Code Helper"],
+    );
+    add(&mut fake, 301, 300, 301, "/bin/zsh", &["zsh"]);
+    add(
+        &mut fake,
+        302,
+        301,
+        302,
+        "/usr/local/bin/node",
+        &["node", "/x/server.js"],
+    );
+    listen(&mut fake, 302, &[3000]);
+    let servers = scan_once(&fake, &[]);
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].launched_by, LaunchedBy::Terminal);
+}
