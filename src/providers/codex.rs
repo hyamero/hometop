@@ -226,8 +226,15 @@ fn probe(env: &Env) -> Result<Limits, String> {
     probe_within(env, PROBE_TIMEOUT)
 }
 
+pub(crate) fn codex_home(env: &Env) -> PathBuf {
+    env.vars
+        .get("CODEX_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| env.home.join(".codex"), PathBuf::from)
+}
+
 fn sessions_dir(env: &Env) -> PathBuf {
-    env.home.join(".codex").join("sessions")
+    codex_home(env).join("sessions")
 }
 
 pub const PROVIDER: Provider = Provider {
