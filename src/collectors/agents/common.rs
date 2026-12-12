@@ -2,8 +2,8 @@ use super::model::{Outcome, TIMELINE_KEPT, ToolCall};
 use crate::core::procinfo::{ProcInfo, children};
 use crate::core::time::js_date_parse;
 use crate::core::types::TokenCounts;
-use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
 use std::path::{Path, PathBuf};
 
 const FRESH_CHILD_SLACK_MS: f64 = 500.0;
@@ -63,20 +63,21 @@ pub fn done(called_at: f64, finished_at: f64) -> Outcome {
     }
 }
 
-/// A field whose shape varies: anything that doesn't fit `T` is skipped, not an error.
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub enum Lenient<T> {
-    Value(T),
-    Other(IgnoredAny),
+/// A field whose shape varies: anything that doesn't fit `T` is skipped, not an error. `T` is read
+/// from the field's text borrowed from the line, never from a copy of the value, so a large
+/// field costs nothing; that needs `serde_json::from_str`, outside any untagged enum.
+pub struct Lenient<T>(Option<T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Lenient<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Lenient<T>, D::Error> {
+        let raw = <&'de RawValue>::deserialize(deserializer)?;
+        Ok(Lenient(serde_json::from_str(raw.get()).ok()))
+    }
 }
 
 impl<T> Lenient<T> {
     pub fn value(self) -> Option<T> {
-        match self {
-            Lenient::Value(value) => Some(value),
-            Lenient::Other(_) => None,
-        }
+        self.0
     }
 }
 
@@ -121,5 +122,32 @@ impl Calls {
 
     pub fn timeline(&self) -> Vec<ToolCall> {
         self.calls.iter().map(|(_, call)| call.clone()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Shapes {
+        name: Option<Lenient<String>>,
+        sizes: Option<Lenient<Vec<Lenient<u32>>>>,
+    }
+
+    #[test]
+    fn a_lenient_field_skips_what_does_not_fit() {
+        let shapes: Shapes =
+            serde_json::from_str(r#"{"name":{"nested":[1,2]},"sizes":[1,"two",{"x":3},4]}"#)
+                .unwrap();
+        assert_eq!(shapes.name.and_then(Lenient::value), None);
+        let sizes: Vec<u32> = shapes
+            .sizes
+            .and_then(Lenient::value)
+            .unwrap()
+            .into_iter()
+            .filter_map(Lenient::value)
+            .collect();
+        assert_eq!(sizes, [1, 4]);
     }
 }
