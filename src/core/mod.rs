@@ -9,6 +9,7 @@ pub mod jssort;
 pub mod lines;
 pub mod num;
 pub mod paths;
+pub mod procinfo;
 pub mod time;
 
 pub mod types {
