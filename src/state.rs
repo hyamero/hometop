@@ -285,7 +285,7 @@ pub enum StopFlow {
 
 pub const ARM_TIMEOUT_MS: f64 = 10_000.0;
 pub const FORCE_AFTER_MS: f64 = 3_000.0;
-pub const CONFIRM_AFTER_MS: f64 = 300.0;
+pub const CONFIRM_AFTER_MS: f64 = 600.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentStep {
@@ -422,7 +422,7 @@ fn same_start(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0
 }
 
-/// Whether the flow belongs to the server the cursor is on now.
+/// Whether `flow` is about `server`: the same pid and, when the flow has one, the same start.
 fn flow_is_for(flow: &StopFlow, server: &DevServer) -> bool {
     let (pid, start_ms) = flow_server(flow);
     pid == server.pid && start_ms.is_none_or(|start| same_start(start, server.start_ms))
@@ -567,6 +567,15 @@ fn agent_step(key: &Key) -> Option<AgentStep> {
     .map(|(_, step)| step)
 }
 
+/// Force needs a collector run at least `FORCE_AFTER_MS` after the signal that still lists the server.
+fn force_offered(state: &State, sent_at: f64) -> bool {
+    state
+        .agents
+        .snapshot
+        .as_ref()
+        .is_some_and(|snapshot| snapshot.taken_at - sent_at >= FORCE_AFTER_MS)
+}
+
 fn armed_and_live(flow: &Option<StopFlow>, now: f64) -> bool {
     matches!(flow, Some(StopFlow::Armed { at, .. }) if now - at < ARM_TIMEOUT_MS)
 }
@@ -602,6 +611,12 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
         match own_flow {
             Some(StopFlow::Armed { signal, at, .. }) if now - at < ARM_TIMEOUT_MS => {
                 if now - at < CONFIRM_AFTER_MS {
+                    state.agents.stop = Some(StopFlow::Armed {
+                        pid,
+                        start_ms,
+                        signal,
+                        at: now,
+                    });
                     return StopKey::Handled(false);
                 }
                 state.agents.stop_request = Some(StopRequest {
@@ -617,7 +632,7 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                 });
             }
             Some(StopFlow::Sent { at, .. }) => {
-                if now - at < FORCE_AFTER_MS {
+                if !force_offered(state, at) {
                     return StopKey::Handled(false);
                 }
                 state.agents.stop = Some(StopFlow::Armed {
@@ -679,7 +694,7 @@ pub fn stop_line(state: &State) -> Option<(String, bool)> {
             Some((format!("stop {target}? x to confirm · esc to cancel"), true))
         }
         StopFlow::Armed { .. } => None,
-        StopFlow::Sent { at, .. } if state.now - at < FORCE_AFTER_MS => {
+        StopFlow::Sent { at, .. } if !force_offered(state, *at) => {
             Some(("stopping…".to_string(), false))
         }
         StopFlow::Sent { .. } => Some(("still running · x to force quit".to_string(), true)),
@@ -1664,17 +1679,28 @@ mod tests {
         assert!(matches!(flow(&state), Some(StopFlow::Armed { .. })));
     }
 
-    #[test]
-    fn force_is_offered_after_three_seconds() {
+    fn snapshot_taken_at(state: &mut State, taken_at: f64) {
+        state.agents.snapshot.as_mut().expect("snapshot").taken_at = taken_at;
+    }
+
+    fn sent_server() -> (State, f64) {
         let mut state = on_server(vec![server(2, 3000, false, alone())]);
         press(&mut state, "x");
         confirm(&mut state);
         state.agents.stop_request = None;
         let sent = state.now;
-        state.now = sent + FORCE_AFTER_MS - 1.0;
+        (state, sent)
+    }
+
+    #[test]
+    fn force_is_offered_after_three_seconds() {
+        let (mut state, sent) = sent_server();
+        state.now = sent + FORCE_AFTER_MS;
+        snapshot_taken_at(&mut state, sent + FORCE_AFTER_MS - 1.0);
         assert!(!press(&mut state, "x"));
         assert!(matches!(flow(&state), Some(StopFlow::Sent { .. })));
-        state.now = sent + FORCE_AFTER_MS;
+        assert_eq!(stop_line(&state), Some(("stopping…".to_string(), false)));
+        snapshot_taken_at(&mut state, sent + FORCE_AFTER_MS);
         assert_eq!(
             stop_line(&state),
             Some(("still running · x to force quit".to_string(), true))
@@ -1692,6 +1718,25 @@ mod tests {
             state.agents.stop_request.map(|request| request.signal),
             Some(Signal::Kill)
         );
+    }
+
+    #[test]
+    fn force_waits_for_a_run_after_three_seconds() {
+        let (mut state, sent) = sent_server();
+        state.now = sent + 5_000.0;
+        snapshot_taken_at(&mut state, sent + 2_000.0);
+        assert!(!press(&mut state, "x"));
+        assert!(matches!(flow(&state), Some(StopFlow::Sent { .. })));
+        assert_eq!(stop_line(&state), Some(("stopping…".to_string(), false)));
+        snapshot_taken_at(&mut state, sent + 3_000.0);
+        assert!(press(&mut state, "x"));
+        assert!(matches!(
+            flow(&state),
+            Some(StopFlow::Armed {
+                signal: Signal::Kill,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -1791,15 +1836,34 @@ mod tests {
     }
 
     #[test]
+    fn a_held_x_never_confirms() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        for _ in 0..125 {
+            state.now += 40.0;
+            press(&mut state, "x");
+            assert!(state.agents.stop_request.is_none());
+        }
+        assert!(matches!(flow(&state), Some(StopFlow::Armed { .. })));
+    }
+
+    #[test]
+    fn a_deliberate_second_x_confirms() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        state.now += 700.0;
+        press(&mut state, "x");
+        assert!(state.agents.stop_request.is_some());
+    }
+
+    #[test]
     fn a_held_x_does_not_confirm() {
         let mut state = on_server(vec![server(2, 3000, false, alone())]);
         press(&mut state, "x");
-        let armed = state.now;
-        state.now = armed + CONFIRM_AFTER_MS - 1.0;
+        state.now += CONFIRM_AFTER_MS - 1.0;
         press(&mut state, "x");
         assert!(state.agents.stop_request.is_none());
-        assert!(matches!(flow(&state), Some(StopFlow::Armed { .. })));
-        state.now = armed + CONFIRM_AFTER_MS;
+        state.now += CONFIRM_AFTER_MS;
         press(&mut state, "x");
         assert!(state.agents.stop_request.is_some());
     }
