@@ -8,6 +8,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::collectors::agents::AgentsCollector;
 use crate::collectors::github::{CachedCalendar, fetch_calendar, save_calendar_cache};
 use crate::collectors::procs;
 use crate::collectors::system::SystemSampler;
@@ -15,12 +16,14 @@ use crate::collectors::temps::TempsReader;
 use crate::config::Config;
 use crate::core::num::{js_max, js_min};
 use crate::core::paths::{Env, cache_dir};
+use crate::core::procinfo::LiveProcesses;
 use crate::core::types::{Limits, ToolId};
 use crate::event::Event;
 use crate::logs::worker::{self, UsageWorker};
 use crate::poller::{Poller, duration_ms};
 use crate::providers::{Pace, provider_for};
 use crate::state::{State, UsageSnapshot, hidden_boxes, shows_temps};
+use crate::tabs::{TABS, TabId};
 
 use super::now_ms;
 
@@ -62,6 +65,11 @@ pub fn probe_delay(
     duration_ms(ms)
 }
 
+/// Two seconds while the Agents tab is on screen, ten otherwise.
+pub fn agents_delay(visible: bool) -> Duration {
+    Duration::from_secs(if visible { 2 } else { 10 })
+}
+
 /// Until 50 ms past the next minute boundary, when the header clock changes.
 pub fn clock_delay(now: f64) -> Duration {
     duration_ms(60_000.0 - now.rem_euclid(60_000.0) + 50.0)
@@ -70,6 +78,11 @@ pub fn clock_delay(now: f64) -> Duration {
 /// Whether the system poller should list processes: the System tab with its proc box shown.
 pub fn wants_processes(state: &State) -> bool {
     state.tab == 1 && !hidden_boxes(state).contains("proc")
+}
+
+/// Whether the Agents tab is on screen.
+pub fn agents_visible(state: &State) -> bool {
+    TABS.get(state.tab).is_some_and(|tab| tab.id == TabId::Ai)
 }
 
 /// An `f64` several threads read and one writes.
@@ -119,6 +132,8 @@ pub struct Collectors {
     probes: Vec<Probe>,
     temps: Option<TempsPoller>,
     usage: UsageWorker,
+    agents: Poller,
+    agents_visible: Arc<AtomicBool>,
     interval_ms: Arc<AtomicU64>,
     wants_processes: Arc<AtomicBool>,
 }
@@ -142,6 +157,8 @@ impl Collectors {
             }
         }
         let usage = worker::spawn(env.clone(), tx.clone());
+        let agents_visible = Arc::new(AtomicBool::new(agents_visible(state)));
+        let agents = agents_poller(env, Arc::clone(&agents_visible), tx.clone())?;
         let temps = match temps {
             Some(reader) => Some(temps_poller(
                 reader,
@@ -157,6 +174,8 @@ impl Collectors {
             probes,
             temps,
             usage,
+            agents,
+            agents_visible,
             interval_ms,
             wants_processes: wants,
         })
@@ -164,6 +183,14 @@ impl Collectors {
 
     pub fn set_wants_processes(&self, wants: bool) {
         self.wants_processes.store(wants, Ordering::Relaxed);
+    }
+
+    /// Polls at once when the Agents tab comes on screen.
+    pub fn set_agents_visible(&self, visible: bool) {
+        let was = self.agents_visible.swap(visible, Ordering::Relaxed);
+        if visible && !was {
+            self.agents.wake();
+        }
     }
 
     /// A new tab samples at once, so the process list shows up without waiting a whole interval.
@@ -226,6 +253,7 @@ impl Collectors {
             temps.poller.stop();
         }
         self.usage.stop();
+        self.agents.stop();
     }
 }
 
@@ -251,6 +279,19 @@ fn system_poller(
             if let Some(processes) = processes {
                 let _ = tx.send(Event::Processes(processes));
             }
+            Ok(())
+        },
+    )
+}
+
+fn agents_poller(env: &Env, visible: Arc<AtomicBool>, tx: Sender<Event>) -> io::Result<Poller> {
+    let mut collector = AgentsCollector::new(env.clone(), Box::new(LiveProcesses));
+    let paced = Arc::clone(&visible);
+    Poller::spawn(
+        "agents",
+        move || agents_delay(paced.load(Ordering::Relaxed)),
+        move || {
+            let _ = tx.send(Event::Agents(collector.run(now_ms())));
             Ok(())
         },
     )
@@ -408,6 +449,12 @@ mod tests {
             probe_delay(copilot, 0.0, 0.0, Some(&late), now),
             ms(600_000)
         );
+    }
+
+    #[test]
+    fn the_delay_is_two_seconds_on_the_tab_and_ten_elsewhere() {
+        assert_eq!(agents_delay(true), ms(2_000));
+        assert_eq!(agents_delay(false), ms(10_000));
     }
 
     #[test]
