@@ -285,6 +285,7 @@ pub enum StopFlow {
 
 pub const ARM_TIMEOUT_MS: f64 = 10_000.0;
 pub const FORCE_AFTER_MS: f64 = 3_000.0;
+pub const CONFIRM_AFTER_MS: f64 = 300.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentStep {
@@ -363,11 +364,19 @@ pub fn record_agents(state: &mut State, snapshot: AgentsSnapshot) {
             .position(|session| &session.id == id),
         _ => None,
     };
-    let old_server = server_order(state)
+    let old_server_row = server_order(state)
         .iter()
-        .position(|server| is_selected_server(server, &state.agents.selected))
-        .map(|row| (row, server_order(state)[row].start_ms));
+        .position(|server| is_selected_server(server, &state.agents.selected));
     state.agents.snapshot = Some(snapshot);
+    keep_selection(state, old_session_row, old_server_row);
+    drop_unbound_stop(state);
+}
+
+fn keep_selection(
+    state: &mut State,
+    old_session_row: Option<usize>,
+    old_server_row: Option<usize>,
+) {
     match state.agents.selected.clone() {
         Some(Selected::Session(id)) => {
             let order = agent_order(state);
@@ -379,20 +388,14 @@ pub fn record_agents(state: &mut State, snapshot: AgentsSnapshot) {
         }
         Some(Selected::Server { .. }) => {
             let servers = server_order(state);
-            let kept = servers
+            if servers
                 .iter()
-                .find(|server| is_selected_server(server, &state.agents.selected));
-            let replaced = old_server.is_some_and(|(_, start_ms)| {
-                kept.is_some_and(|server| server.start_ms != start_ms)
-            });
-            if kept.is_some() {
-                if replaced {
-                    state.agents.stop = None;
-                }
+                .any(|server| is_selected_server(server, &state.agents.selected))
+            {
                 return;
             }
-            let successor = old_server
-                .and_then(|(row, _)| servers.get(row).or(servers.last()))
+            let successor = old_server_row
+                .and_then(|row| servers.get(row).or(servers.last()))
                 .map(|server| Selected::Server {
                     pid: server.pid,
                     port: first_port(server),
@@ -401,9 +404,37 @@ pub fn record_agents(state: &mut State, snapshot: AgentsSnapshot) {
                 .last()
                 .map(|session| Selected::Session(session.id.clone()));
             state.agents.selected = successor.or(last_session);
-            state.agents.stop = None;
         }
         None => {}
+    }
+}
+
+fn flow_server(flow: &StopFlow) -> (u32, Option<f64>) {
+    match flow {
+        StopFlow::Armed { pid, start_ms, .. } | StopFlow::Sent { pid, start_ms, .. } => {
+            (*pid, Some(*start_ms))
+        }
+        StopFlow::Note { pid, .. } => (*pid, None),
+    }
+}
+
+fn same_start(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1.0
+}
+
+/// Whether the flow belongs to the server the cursor is on now.
+fn flow_is_for(flow: &StopFlow, server: &DevServer) -> bool {
+    let (pid, start_ms) = flow_server(flow);
+    pid == server.pid && start_ms.is_none_or(|start| same_start(start, server.start_ms))
+}
+
+fn drop_unbound_stop(state: &mut State) {
+    let bound = match (&state.agents.stop, selected_server(state)) {
+        (Some(flow), Some(server)) => flow_is_for(flow, server),
+        _ => false,
+    };
+    if !bound {
+        state.agents.stop = None;
     }
 }
 
@@ -552,16 +583,27 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
     let Some(server) = selected_server(state) else {
         return StopKey::Pass { disarmed: false };
     };
+    let selected = Selected::Server {
+        pid: server.pid,
+        port: first_port(server),
+    };
     let (pid, start_ms, never) = (
         server.pid,
         server.start_ms,
         server.stop == StopTarget::Never,
     );
     let now = state.now;
-    let flow = state.agents.stop.clone();
+    let own_flow = state
+        .agents
+        .stop
+        .clone()
+        .filter(|flow| flow_is_for(flow, server));
     if matches_shortcut(key, "x") {
-        match flow {
+        match own_flow {
             Some(StopFlow::Armed { signal, at, .. }) if now - at < ARM_TIMEOUT_MS => {
+                if now - at < CONFIRM_AFTER_MS {
+                    return StopKey::Handled(false);
+                }
                 state.agents.stop_request = Some(StopRequest {
                     pid,
                     start_ms,
@@ -585,23 +627,26 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                     at: now,
                 });
             }
-            _ if never => {
-                state.agents.stop = Some(StopFlow::Note {
-                    pid,
-                    text: "docker servers are stopped in docker".to_string(),
-                });
-            }
             _ => {
-                state.agents.stop = Some(StopFlow::Armed {
-                    pid,
-                    start_ms,
-                    signal: Signal::Term,
-                    at: now,
+                state.agents.selected = Some(selected);
+                state.agents.stop = Some(if never {
+                    StopFlow::Note {
+                        pid,
+                        text: "docker servers are stopped in docker".to_string(),
+                    }
+                } else {
+                    StopFlow::Armed {
+                        pid,
+                        start_ms,
+                        signal: Signal::Term,
+                        at: now,
+                    }
                 });
             }
         }
         return StopKey::Handled(true);
     }
+    let flow = state.agents.stop.clone();
     if !matches!(flow, Some(StopFlow::Armed { .. })) {
         return StopKey::Pass { disarmed: false };
     }
@@ -615,7 +660,12 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
 /// What the detail view says about stopping the selected server, and whether it is amber.
 pub fn stop_line(state: &State) -> Option<(String, bool)> {
     let server = selected_server(state)?;
-    match state.agents.stop.as_ref()? {
+    let flow = state
+        .agents
+        .stop
+        .as_ref()
+        .filter(|flow| flow_is_for(flow, server))?;
+    match flow {
         StopFlow::Armed { at, .. } if state.now - at < ARM_TIMEOUT_MS => {
             let target = match &server.stop {
                 StopTarget::Job { names, .. } => {
@@ -626,10 +676,7 @@ pub fn stop_line(state: &State) -> Option<(String, bool)> {
                 StopTarget::Process { .. } => "only this process".to_string(),
                 StopTarget::Never => return None,
             };
-            Some((
-                format!("stop {target}? x to confirm · esc to cancel"),
-                false,
-            ))
+            Some((format!("stop {target}? x to confirm · esc to cancel"), true))
         }
         StopFlow::Armed { .. } => None,
         StopFlow::Sent { at, .. } if state.now - at < FORCE_AFTER_MS => {
@@ -1455,6 +1502,11 @@ mod tests {
         state
     }
 
+    fn confirm(state: &mut State) -> bool {
+        state.now += CONFIRM_AFTER_MS;
+        press(state, "x")
+    }
+
     fn flow(state: &State) -> Option<&StopFlow> {
         state.agents.stop.as_ref()
     }
@@ -1549,11 +1601,11 @@ mod tests {
             stop_line(&state),
             Some((
                 "stop only this process? x to confirm · esc to cancel".to_string(),
-                false
+                true
             ))
         );
         assert!(state.agents.stop_request.is_none());
-        assert!(press(&mut state, "x"));
+        assert!(confirm(&mut state));
         assert_eq!(
             state.agents.stop_request,
             Some(StopRequest {
@@ -1616,7 +1668,7 @@ mod tests {
     fn force_is_offered_after_three_seconds() {
         let mut state = on_server(vec![server(2, 3000, false, alone())]);
         press(&mut state, "x");
-        press(&mut state, "x");
+        confirm(&mut state);
         state.agents.stop_request = None;
         let sent = state.now;
         state.now = sent + FORCE_AFTER_MS - 1.0;
@@ -1635,7 +1687,7 @@ mod tests {
                 ..
             })
         ));
-        press(&mut state, "x");
+        confirm(&mut state);
         assert_eq!(
             state.agents.stop_request.map(|request| request.signal),
             Some(Signal::Kill)
@@ -1658,21 +1710,21 @@ mod tests {
     fn record_stop_notes_failures() {
         let mut state = on_server(vec![server(2, 3000, false, alone())]);
         press(&mut state, "x");
-        press(&mut state, "x");
+        confirm(&mut state);
         record_stop(&mut state, StopOutcome::Failed("denied".to_string()));
         assert_eq!(
             stop_line(&state),
             Some(("couldn't stop it: denied".to_string(), false))
         );
         press(&mut state, "x");
-        press(&mut state, "x");
+        confirm(&mut state);
         record_stop(&mut state, StopOutcome::AlreadyStopped);
         assert_eq!(
             stop_line(&state),
             Some(("already stopped".to_string(), false))
         );
         press(&mut state, "x");
-        press(&mut state, "x");
+        confirm(&mut state);
         record_stop(
             &mut state,
             StopOutcome::Sent {
@@ -1688,5 +1740,67 @@ mod tests {
         let mut state = with_servers(vec![server(2, 3000, false, alone())]);
         assert!(!press(&mut state, "x"));
         assert_eq!(flow(&state), None);
+    }
+
+    #[test]
+    fn a_reordered_list_does_not_confirm_on_another_server() {
+        let mut state = fixture_state();
+        state.tab = 2;
+        let mut agents = snapshot(Vec::new());
+        agents.servers = vec![server(2, 5000, false, alone())];
+        record_agents(&mut state, agents.clone());
+        press(&mut state, "x");
+        agents.servers.push(server(3, 3000, false, alone()));
+        record_agents(&mut state, agents);
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(2));
+        confirm(&mut state);
+        assert_eq!(
+            state.agents.stop_request.map(|request| request.pid),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn a_stopped_server_vanishing_leaves_no_flow_on_the_next() {
+        let mut state = fixture_state();
+        state.tab = 2;
+        let mut agents = snapshot(Vec::new());
+        agents.servers = vec![
+            server(2, 3000, false, alone()),
+            server(3, 5000, false, alone()),
+        ];
+        record_agents(&mut state, agents.clone());
+        press(&mut state, "x");
+        confirm(&mut state);
+        state.agents.stop_request = None;
+        agents.servers.remove(0);
+        record_agents(&mut state, agents);
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(3));
+        assert_eq!(stop_line(&state), None);
+        state.now += FORCE_AFTER_MS;
+        press(&mut state, "x");
+        assert!(state.agents.stop_request.is_none());
+        assert!(matches!(
+            flow(&state),
+            Some(StopFlow::Armed {
+                pid: 3,
+                signal: Signal::Term,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_held_x_does_not_confirm() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        let armed = state.now;
+        state.now = armed + CONFIRM_AFTER_MS - 1.0;
+        press(&mut state, "x");
+        assert!(state.agents.stop_request.is_none());
+        assert!(matches!(flow(&state), Some(StopFlow::Armed { .. })));
+        state.now = armed + CONFIRM_AFTER_MS;
+        press(&mut state, "x");
+        assert!(state.agents.stop_request.is_some());
     }
 }
