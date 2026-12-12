@@ -14,6 +14,8 @@ const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "nu", "tcsh", "k
 const TERMINAL_HOSTS: [&str; 5] = ["tmux", "screen", "zellij", "sshd", "login"];
 const RUNTIMES: [&str; 5] = ["node", "bun", "deno", "ruby", "php"];
 const APP_MARKER: &str = ".app/Contents/";
+/// Framework Python runs from a `Python.app` inside its `.framework`, which is no app.
+const FRAMEWORK_MARKER: &str = ".framework/";
 const DOCKER_MARKER: &str = "/Docker.app/";
 const ELSEWHERE: &str = "its group is led elsewhere";
 
@@ -146,7 +148,8 @@ fn is_docker(exe: &Path) -> bool {
 }
 
 fn in_app_bundle(exe: &Path) -> bool {
-    exe.to_string_lossy().contains(APP_MARKER)
+    let text = exe.to_string_lossy();
+    text.contains(APP_MARKER) && !text.contains(FRAMEWORK_MARKER)
 }
 
 fn is_agent_cli(exe: &Path, home: &Path) -> bool {
@@ -341,7 +344,7 @@ pub fn server_name(exe: &Path, args: &[String]) -> String {
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     let rest = args.get(1..).unwrap_or_default();
-    let is_python = file.starts_with("python");
+    let is_python = file.to_ascii_lowercase().starts_with("python");
     let (name, after) = if is_python && let Some(at) = rest.iter().position(|arg| arg == "-m") {
         match rest.get(at + 1) {
             Some(module) => (module.clone(), at + 2),
