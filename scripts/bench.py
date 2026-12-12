@@ -5,6 +5,7 @@ Usage: python3 -I scripts/bench.py OUT.json -- COMMAND [ARGS...]
 Every scenario starts a fresh process with its own config and cache dirs, so the user's settings and cache are never
 touched; warm scenarios copy the real cache in first.
 It runs against this Mac's real AI logs and signed-in CLIs, so compare runs from the same machine only.
+The agents-tab scenario instead gets a fake HOME with five Claude sessions and an OpenCode session, spawned here and killed at the end.
 BENCH_RUNS (default 3) repeats each scenario and reports medians; BENCH_ONLY=a,b picks scenarios;
 BENCH_SCALE=0.1 shortens every wait for a quick check of the script itself.
 """
@@ -21,22 +22,28 @@ import struct
 import subprocess
 import sys
 import tempfile
+import sqlite3
 import termios
+import threading
 import time
 
 COLUMNS, ROWS = 200, 50
 SAMPLE_SECONDS = 1.0
 EXIT_GRACE_SECONDS = 3.0
 
-# name, scene, keys sent after start, seconds before measuring, seconds measured, fresh cache
+# name, scene, keys sent after start, seconds before measuring, seconds measured, fresh cache, fake agent sessions
 SCENARIOS = [
-    ("overview-nebula", "nebula", b"", 10, 60, False),
-    ("overview-lily-pond", "lily", b"", 10, 60, False),
-    ("overview-no-wallpaper", "none", b"", 10, 60, False),
-    ("system-tab", "none", b"s", 10, 60, False),
-    ("idle-after-5min", "nebula", b"", 310, 60, False),
-    ("cold-cache-start", "nebula", b"", 0, 30, True),
+    ("overview-nebula", "nebula", b"", 10, 60, False, False),
+    ("overview-lily-pond", "lily", b"", 10, 60, False, False),
+    ("overview-no-wallpaper", "none", b"", 10, 60, False, False),
+    ("system-tab", "none", b"s", 10, 60, False, False),
+    ("agents-tab", "none", b"a", 10, 60, False, True),
+    ("idle-after-5min", "nebula", b"", 310, 60, False, False),
+    ("cold-cache-start", "nebula", b"", 0, 30, True, False),
 ]
+
+FAKE_CLAUDE_SESSIONS = 5
+OPENCODE_ROWS = 50_000
 
 
 def process_table():
@@ -117,12 +124,135 @@ def stop(pid, master, members):
     os.close(master)
 
 
-def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, scale):
+def parse_lstart(text):
+    """`ps` prints the day before the month on some systems and after it on others."""
+    for layout in ("%a %b %d %H:%M:%S %Y", "%a %d %b %H:%M:%S %Y"):
+        try:
+            return time.strptime(text, layout)
+        except ValueError:
+            pass
+    raise ValueError(f"unreadable process start {text!r}")
+
+
+def utc_ctime(pid):
+    """A process's start as `ctime` text in UTC, the form Claude writes as `procStart`."""
+    local = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    started = time.mktime(parse_lstart(local))
+    return time.asctime(time.gmtime(started))
+
+
+def spawn_sleep(program, cwd, spawned):
+    process = subprocess.Popen([program, "600"], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    spawned.append(process)
+    return process
+
+
+def assistant_line(session_id, cwd, index):
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+    message = {
+        "id": f"msg_{index}",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-5",
+        "content": [{"type": "text", "text": "bench reply"}],
+        "usage": {"input_tokens": 10, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 20000, "output_tokens": 50},
+    }
+    line = {"type": "assistant", "message": message, "requestId": f"req_{index}", "uuid": f"a{index}", "timestamp": stamp, "cwd": cwd, "sessionId": session_id}
+    return json.dumps(line) + "\n"
+
+
+def write_fake_claude(home, project, spawned):
+    sessions = os.path.join(home, ".claude", "sessions")
+    projects = os.path.join(home, ".claude", "projects", "-bench")
+    os.makedirs(sessions)
+    os.makedirs(projects)
+    transcripts = []
+    for index in range(FAKE_CLAUDE_SESSIONS):
+        process = spawn_sleep("/bin/sleep", project, spawned)
+        session_id = f"bench-{index}"
+        now_ms = int(time.time() * 1000)
+        session = {
+            "pid": process.pid,
+            "sessionId": session_id,
+            "cwd": project,
+            "startedAt": now_ms,
+            "procStart": utc_ctime(process.pid),
+            "version": "0.0.0",
+            "kind": "interactive",
+            "entrypoint": "cli",
+            "status": "busy" if index % 2 == 0 else "idle",
+            "updatedAt": now_ms,
+            "statusUpdatedAt": now_ms,
+        }
+        with open(os.path.join(sessions, f"{process.pid}.json"), "w") as file:
+            json.dump(session, file)
+        path = os.path.join(projects, f"{session_id}.jsonl")
+        with open(path, "w") as file:
+            file.write(assistant_line(session_id, project, 0))
+        transcripts.append((session_id, path))
+    return transcripts
+
+
+def append_transcripts(transcripts, project, stop):
+    index = 1
+    while not stop.wait(1.0):
+        for session_id, path in transcripts:
+            with open(path, "a") as file:
+                file.write(assistant_line(session_id, project, index))
+        index += 1
+
+
+def write_fake_opencode(home, scratch, project, spawned):
+    """An `opencode` process in `project` and a database of OPENCODE_ROWS messages with no index on time_updated."""
+    bin_dir = os.path.join(scratch, "bin")
+    os.makedirs(bin_dir)
+    program = os.path.join(bin_dir, "opencode")
+    shutil.copy("/bin/sleep", program)
+    spawn_sleep(program, project, spawned)
+    directory = os.path.join(home, ".local", "share", "opencode")
+    os.makedirs(directory)
+    db = sqlite3.connect(os.path.join(directory, "opencode.db"))
+    db.execute("CREATE TABLE message (id text, session_id text, time_created integer, time_updated integer, data text)")
+    base = int(time.time() * 1000) - OPENCODE_ROWS * 1000
+    rows = []
+    for index in range(OPENCODE_ROWS):
+        created = base + index * 1000
+        role = "user" if index % 2 == 0 else "assistant"
+        data = {"role": role, "time": {"created": created, "completed": created + 500}, "path": {"cwd": project, "root": project}}
+        if role == "assistant":
+            data.update(modelID="claude-opus-5-5", tokens={"input": 10, "output": 50, "reasoning": 0, "cache": {"read": 2000, "write": 100}})
+        rows.append((f"msg_{index}", "ses_bench", created, created + 500, json.dumps(data)))
+    db.executemany("INSERT INTO message VALUES (?, ?, ?, ?, ?)", rows)
+    db.commit()
+    db.close()
+
+
+def child_env(scratch, home):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("XDG_") and key not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME")}
+    env.update(HOME=home, XDG_CONFIG_HOME=os.path.join(scratch, "config"), XDG_CACHE_HOME=os.path.join(scratch, "cache"))
+    return env
+
+
+def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agents, scale):
     warmup, seconds = warmup * scale, seconds * scale
     scratch = tempfile.mkdtemp(prefix="hometop-bench-")
+    spawned = []
+    stop_writing = threading.Event()
+    writer = None
     try:
         write_config(os.path.join(scratch, "config"), scene)
-        env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(scratch, "config"), TERM="xterm-256color", COLORTERM="truecolor")
+        if fake_agents:
+            home = os.path.join(scratch, "home")
+            project = os.path.join(scratch, "project")
+            os.makedirs(project)
+            transcripts = write_fake_claude(home, project, spawned)
+            write_fake_opencode(home, scratch, project, spawned)
+            writer = threading.Thread(target=append_transcripts, args=(transcripts, project, stop_writing), daemon=True)
+            writer.start()
+            env = child_env(scratch, home)
+        else:
+            env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(scratch, "config"))
+        env.update(TERM="xterm-256color", COLORTERM="truecolor")
         env["XDG_CACHE_HOME"] = os.path.join(scratch, "cache")
         if not fresh_cache:
             seed_cache(os.path.join(scratch, "cache", "hometop"))
@@ -188,6 +318,12 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, scale):
 
         stop(pid, master, members)
     finally:
+        stop_writing.set()
+        if writer:
+            writer.join()
+        for process in spawned:
+            process.kill()
+            process.wait()
         shutil.rmtree(scratch, ignore_errors=True)
 
     measured = samples[-1]["t"] - samples[0]["t"] if len(samples) > 1 else 0
