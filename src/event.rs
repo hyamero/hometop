@@ -7,6 +7,8 @@ use crate::state::{Calendar, Proc, SystemSample, Temps, UsageSnapshot};
 #[derive(Debug)]
 pub enum Event {
     Input(crossterm::event::Event),
+    /// The terminal's input can't be read any more, so nothing typed would reach the app.
+    InputLost(String),
     /// A signal the signals thread caught; `terminal::action_for` says what it asks of the app.
     Signal(i32),
     System(SystemSample),

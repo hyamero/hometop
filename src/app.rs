@@ -262,9 +262,11 @@ fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
 }
 
 /// What a turn of the loop ends with.
+#[derive(Debug)]
 enum Turn {
     Continue,
-    Quit,
+    /// Leave the loop and exit with this status.
+    Quit(u8),
 }
 
 struct App {
@@ -302,11 +304,13 @@ impl App {
         let state = &mut self.dashboard.state;
         match event {
             Event::Input(input) => return self.react(&input),
+            Event::InputLost(why) => {
+                return Err(io::Error::other(format!(
+                    "can't read the terminal any more: {why}"
+                )));
+            }
             Event::Signal(signal) => match terminal::action_for(signal) {
-                SignalAction::Exit(status) => {
-                    terminal::leave(&mut self.out);
-                    std::process::exit(status);
-                }
+                SignalAction::Exit(status) => return Ok(Turn::Quit(status)),
                 SignalAction::Stop(whom) => self.suspend(whom)?,
                 SignalAction::Resume => {
                     terminal::retake(&mut self.out)?;
@@ -389,7 +393,7 @@ impl App {
     fn react(&mut self, input: &Input) -> io::Result<Turn> {
         let reaction = self.dashboard.input(input, Instant::now());
         if reaction.quit {
-            return Ok(Turn::Quit);
+            return Ok(Turn::Quit(0));
         }
         if reaction.suspend {
             self.suspend(Stop::Group)?;
@@ -433,7 +437,8 @@ impl App {
         Ok(())
     }
 
-    fn run(&mut self, events: &Receiver<Event>) -> io::Result<()> {
+    /// Returns the status to exit with.
+    fn run(&mut self, events: &Receiver<Event>) -> io::Result<u8> {
         loop {
             let due = earliest(self.dashboard.wallpaper_due(), Some(self.clock_due));
             let wait = due.map_or(Duration::MAX, |due| {
@@ -443,13 +448,13 @@ impl App {
             match events.recv_timeout(wait) {
                 Ok(event) => batch.push(event),
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Err(RecvTimeoutError::Disconnected) => return Ok(0),
             }
             batch.extend(events.try_iter());
             coalesce_moves(&mut batch);
             for event in batch {
-                if let Turn::Quit = self.handle(event)? {
-                    return Ok(());
+                if let Turn::Quit(status) = self.handle(event)? {
+                    return Ok(status);
                 }
             }
             let now = Instant::now();
@@ -469,8 +474,9 @@ fn env_var<'a>(env: &'a Env, name: &str) -> Option<&'a str> {
     env.vars.get(name).map(String::as_str)
 }
 
-/// Runs the dashboard until it quits, with the terminal taken over and given back.
-pub fn run() -> io::Result<()> {
+/// Runs the dashboard until it quits, with the terminal taken over and given back; returns the
+/// status to exit with.
+pub fn run() -> io::Result<u8> {
     let env = current_env();
     let settings = config_path(&env);
     let owner = Owner {
@@ -499,12 +505,12 @@ pub fn run() -> io::Result<()> {
         settings,
         env,
     };
-    let started = start(&mut app, temps, tx).and_then(|()| app.run(&events));
+    let ran = start(&mut app, temps, tx).and_then(|()| app.run(&events));
     if let Some(collectors) = app.collectors.take() {
         collectors.stop();
     }
     terminal::leave(&mut app.out);
-    started
+    ran
 }
 
 /// The first frame, then what can wait until it is on screen: the cached calendar, the threads,
@@ -643,6 +649,43 @@ mod tests {
         let mut dashboard = Dashboard::new(state, columns, rows, Instant::now());
         dashboard.draw();
         dashboard
+    }
+
+    /// An app with no threads behind it, writing to stdout only if a test makes it draw.
+    fn app() -> App {
+        let dir = crate::core::test_dir("app");
+        App {
+            env: Env {
+                home: dir.clone(),
+                path: String::new(),
+                cache_home: dir.join("cache"),
+                data_home: dir.join("data"),
+                vars: Default::default(),
+            },
+            settings: dir.join("config.json"),
+            dashboard: open(fixture_state()),
+            renderer: Renderer::new(crate::ui::render::ColorDepth::None),
+            out: BufWriter::new(io::stdout()),
+            library: Library::default(),
+            collectors: None,
+            clock_due: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn an_exit_signal_ends_the_loop_with_128_plus_the_signal() {
+        let turn = app().handle(Event::Signal(signal_hook::consts::SIGTERM));
+        assert!(matches!(turn, Ok(Turn::Quit(143))), "{turn:?}");
+    }
+
+    #[test]
+    fn losing_the_terminal_input_ends_the_loop_with_an_error() {
+        let turn = app().handle(Event::InputLost("Bad file descriptor".to_string()));
+        let error = turn.expect_err("no keyboard left to quit with");
+        assert_eq!(
+            error.to_string(),
+            "can't read the terminal any more: Bad file descriptor"
+        );
     }
 
     fn find(dashboard: &Dashboard, needle: &str) -> (u16, u16) {
