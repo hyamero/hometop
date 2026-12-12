@@ -29,8 +29,8 @@ pub struct AgentsCollector {
     codex: CodexTracker,
     opencode: OpencodeTracker,
     gemini: GeminiTracker,
-    branches: HashMap<String, Option<String>>,
     last_seen: HashMap<String, (ToolId, String)>,
+    missed_once: HashMap<String, (ToolId, String)>,
     finished_today: Vec<FinishedSession>,
 }
 
@@ -43,8 +43,8 @@ impl AgentsCollector {
             codex: CodexTracker::default(),
             opencode: OpencodeTracker::default(),
             gemini: GeminiTracker::default(),
-            branches: HashMap::new(),
             last_seen: HashMap::new(),
+            missed_once: HashMap::new(),
             finished_today: Vec::new(),
         }
     }
@@ -57,7 +57,9 @@ impl AgentsCollector {
         sessions.extend(self.opencode.sessions(&self.env, procs, &list, now));
         sessions.extend(self.gemini.sessions(&self.env, procs, &list, now));
         name_projects(&mut sessions);
-        self.attach_branches(&mut sessions);
+        for session in &mut sessions {
+            session.branch = git::branch(Path::new(&session.cwd));
+        }
         self.finish_gone(&sessions, now);
         AgentsSnapshot {
             sessions,
@@ -66,34 +68,32 @@ impl AgentsCollector {
         }
     }
 
-    fn attach_branches(&mut self, sessions: &mut [AgentSession]) {
-        let ids: HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
-        self.branches.retain(|id, _| ids.contains(id.as_str()));
-        for session in sessions {
-            session.branch = self
-                .branches
-                .entry(session.id.clone())
-                .or_insert_with(|| git::branch(Path::new(&session.cwd)))
-                .clone();
-        }
-    }
-
     fn finish_gone(&mut self, sessions: &[AgentSession], now: f64) {
         let today = local_day(now);
         let current: HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
-        for (id, (tool, project)) in &self.last_seen {
-            if !current.contains(id.as_str()) {
-                self.finished_today.push(FinishedSession {
-                    id: id.clone(),
-                    tool: *tool,
-                    project: project.clone(),
+        let mut gone: Vec<(String, (ToolId, String))> = self
+            .missed_once
+            .drain()
+            .filter(|(id, _)| !current.contains(id.as_str()))
+            .collect();
+        gone.sort_by(|a, b| a.0.cmp(&b.0));
+        self.finished_today.extend(
+            gone.into_iter()
+                .map(|(id, (tool, project))| FinishedSession {
+                    id,
+                    tool,
+                    project,
                     finished_at: now,
-                });
-            }
-        }
+                }),
+        );
         self.finished_today.retain(|finished| {
             !current.contains(finished.id.as_str()) && local_day(finished.finished_at) == today
         });
+        self.missed_once = self
+            .last_seen
+            .drain()
+            .filter(|(id, _)| !current.contains(id.as_str()))
+            .collect();
         self.last_seen = sessions
             .iter()
             .map(|session| (session.id.clone(), (session.tool, session.project.clone())))
@@ -204,36 +204,104 @@ mod tests {
         (Shared(Arc::clone(&list), Arc::clone(&calls)), list, calls)
     }
 
+    fn folder(env: &Env, path: &str) -> String {
+        let dir = env.home.join(path);
+        fs::create_dir_all(&dir).unwrap();
+        dir.display().to_string()
+    }
+
     #[test]
     fn a_session_that_ends_is_finished_today() {
         let env = home("agents-ends");
-        claude_session(&env, 101, "/p/hometop");
+        let cwd = folder(&env, "p/hometop");
+        claude_session(&env, 101, &cwd);
         let (table, list, _) = shared(&[claude_proc(101)]);
         let mut collector = AgentsCollector::new(env, Box::new(table));
         let first = collector.run(PROC_START + 60_000.0);
         assert_eq!(first.sessions.len(), 1);
         assert!(first.finished_today.is_empty());
         list.lock().unwrap().clear();
-        let second = collector.run(PROC_START + 62_000.0);
+        assert!(
+            collector
+                .run(PROC_START + 62_000.0)
+                .finished_today
+                .is_empty()
+        );
+        let second = collector.run(PROC_START + 64_000.0);
         assert!(second.sessions.is_empty());
         assert_eq!(second.finished_today.len(), 1);
         let done = &second.finished_today[0];
         assert_eq!(done.id, "claude:s101");
         assert_eq!(done.project, "hometop");
-        assert_eq!(done.finished_at, PROC_START + 62_000.0);
-        let third = collector.run(PROC_START + 64_000.0);
+        assert_eq!(done.finished_at, PROC_START + 64_000.0);
+        let third = collector.run(PROC_START + 66_000.0);
         assert_eq!(third.finished_today, second.finished_today);
+    }
+
+    #[test]
+    fn one_missed_run_is_not_the_end_of_a_session() {
+        let env = home("agents-blip");
+        let cwd = folder(&env, "p/hometop");
+        claude_session(&env, 101, &cwd);
+        let (table, list, _) = shared(&[claude_proc(101)]);
+        let mut collector = AgentsCollector::new(env, Box::new(table));
+        collector.run(PROC_START + 60_000.0);
+        let alive = list.lock().unwrap().clone();
+        list.lock().unwrap().clear();
+        collector.run(PROC_START + 62_000.0);
+        *list.lock().unwrap() = alive.clone();
+        let back = collector.run(PROC_START + 64_000.0);
+        assert_eq!(back.sessions.len(), 1);
+        assert!(back.finished_today.is_empty());
+        list.lock().unwrap().clear();
+        collector.run(PROC_START + 66_000.0);
+        assert!(
+            collector
+                .run(PROC_START + 68_000.0)
+                .finished_today
+                .iter()
+                .any(|done| done.id == "claude:s101")
+        );
+        *list.lock().unwrap() = alive;
+        collector.run(PROC_START + 70_000.0);
+        list.lock().unwrap().clear();
+        collector.run(PROC_START + 72_000.0);
+        let last = collector.run(PROC_START + 74_000.0);
+        assert_eq!(last.finished_today.len(), 1);
+    }
+
+    #[test]
+    fn sessions_that_end_together_are_listed_by_id() {
+        let env = home("agents-order");
+        for (pid, name) in [(103, "c"), (101, "a"), (102, "b")] {
+            let cwd = folder(&env, &format!("p/{name}"));
+            claude_session(&env, pid, &cwd);
+        }
+        let (table, list, _) = shared(&[claude_proc(101), claude_proc(102), claude_proc(103)]);
+        let mut collector = AgentsCollector::new(env, Box::new(table));
+        collector.run(PROC_START + 60_000.0);
+        list.lock().unwrap().clear();
+        collector.run(PROC_START + 62_000.0);
+        let ids: Vec<String> = collector
+            .run(PROC_START + 64_000.0)
+            .finished_today
+            .into_iter()
+            .map(|done| done.id)
+            .collect();
+        assert_eq!(ids, ["claude:s101", "claude:s102", "claude:s103"]);
     }
 
     #[test]
     fn finished_sessions_are_dropped_at_midnight() {
         let env = home("agents-midnight");
-        claude_session(&env, 101, "/p/hometop");
+        let cwd = folder(&env, "p/hometop");
+        claude_session(&env, 101, &cwd);
         let (table, list, _) = shared(&[claude_proc(101)]);
         let mut collector = AgentsCollector::new(env, Box::new(table));
         collector.run(PROC_START + 60_000.0);
         list.lock().unwrap().clear();
-        assert_eq!(collector.run(PROC_START + 62_000.0).finished_today.len(), 1);
+        collector.run(PROC_START + 62_000.0);
+        assert_eq!(collector.run(PROC_START + 64_000.0).finished_today.len(), 1);
         assert!(
             collector
                 .run(PROC_START + 2.0 * DAY_MS)
@@ -245,9 +313,12 @@ mod tests {
     #[test]
     fn two_sessions_in_same_named_folders_show_their_parent() {
         let env = home("agents-projects");
-        claude_session(&env, 101, "/work/api/web");
-        claude_session(&env, 102, "/work/shop/web");
-        claude_session(&env, 103, "/work/hometop");
+        let api = folder(&env, "work/api/web");
+        let shop = folder(&env, "work/shop/web");
+        let own = folder(&env, "work/hometop");
+        claude_session(&env, 101, &api);
+        claude_session(&env, 102, &shop);
+        claude_session(&env, 103, &own);
         let table = FakeProcesses {
             procs: vec![claude_proc(101), claude_proc(102), claude_proc(103)],
             ..FakeProcesses::default()
@@ -264,12 +335,13 @@ mod tests {
     }
 
     #[test]
-    fn sessions_carry_their_branch() {
+    fn sessions_follow_their_branch() {
         let env = home("agents-branch");
-        let repo = env.home.join("repo");
-        fs::create_dir_all(repo.join(".git")).unwrap();
-        fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-        claude_session(&env, 101, &repo.display().to_string());
+        let repo = folder(&env, "repo");
+        let head = env.home.join("repo/.git/HEAD");
+        fs::create_dir_all(head.parent().unwrap()).unwrap();
+        fs::write(&head, "ref: refs/heads/main\n").unwrap();
+        claude_session(&env, 101, &repo);
         let table = FakeProcesses {
             procs: vec![claude_proc(101)],
             ..FakeProcesses::default()
@@ -277,15 +349,16 @@ mod tests {
         let mut collector = AgentsCollector::new(env, Box::new(table));
         let sessions = collector.run(PROC_START + 60_000.0).sessions;
         assert_eq!(sessions[0].branch.as_deref(), Some("main"));
-        fs::write(repo.join(".git/HEAD"), "ref: refs/heads/other\n").unwrap();
+        fs::write(&head, "ref: refs/heads/other\n").unwrap();
         let sessions = collector.run(PROC_START + 62_000.0).sessions;
-        assert_eq!(sessions[0].branch.as_deref(), Some("main"));
+        assert_eq!(sessions[0].branch.as_deref(), Some("other"));
     }
 
     #[test]
     fn one_process_listing_per_run() {
         let env = home("agents-listing");
-        claude_session(&env, 101, "/p/hometop");
+        let cwd = folder(&env, "p/hometop");
+        claude_session(&env, 101, &cwd);
         let (table, _, calls) = shared(&[claude_proc(101)]);
         let mut collector = AgentsCollector::new(env, Box::new(table));
         collector.run(PROC_START + 60_000.0);

@@ -3,9 +3,12 @@ use std::path::Path;
 
 const SHORT_HASH: usize = 7;
 
-/// The branch checked out in `cwd`, or the short hash of a detached head. Reads files only.
+/// The branch checked out in the repository holding `cwd`, or the short hash of a detached head. Reads files only.
 pub fn branch(cwd: &Path) -> Option<String> {
-    let dot_git = cwd.join(".git");
+    let (root, dot_git) = cwd
+        .ancestors()
+        .map(|dir| (dir, dir.join(".git")))
+        .find(|(_, dot_git)| dot_git.exists())?;
     let head = if dot_git.is_dir() {
         dot_git.join("HEAD")
     } else {
@@ -13,7 +16,7 @@ pub fn branch(cwd: &Path) -> Option<String> {
         let gitdir = pointer
             .lines()
             .find_map(|line| line.strip_prefix("gitdir:"))?;
-        cwd.join(gitdir.trim()).join("HEAD")
+        root.join(gitdir.trim()).join("HEAD")
     };
     let head = fs::read_to_string(head).ok()?;
     let head = head.trim();
@@ -60,7 +63,17 @@ mod tests {
         fs::write(relative.join(".git"), "gitdir: ../.git/worktrees/wt\n").unwrap();
         assert_eq!(branch(&relative).as_deref(), Some("fix/linked"));
 
-        assert_eq!(branch(&repo.join("nowhere")), None);
+        let nested = repo.join("src/deep");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(repo.join(".git/HEAD"), "ref: refs/heads/feat/agents\n").unwrap();
+        assert_eq!(branch(&nested).as_deref(), Some("feat/agents"));
+        let inside_worktree = worktree.join("src");
+        fs::create_dir_all(&inside_worktree).unwrap();
+        assert_eq!(branch(&inside_worktree).as_deref(), Some("fix/linked"));
+        let inside_relative = relative.join("src");
+        fs::create_dir_all(&inside_relative).unwrap();
+        assert_eq!(branch(&inside_relative).as_deref(), Some("fix/linked"));
+
         let plain = test_dir("git-none");
         assert_eq!(branch(&plain), None);
     }
