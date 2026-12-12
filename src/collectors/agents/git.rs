@@ -8,7 +8,11 @@ const FORBIDDEN_IN_REF: &str = "~^:?*[\\";
 
 /// The branch checked out in the repository holding `cwd`, or the short hash of a detached head.
 /// A `.git` that is neither a file nor a folder is no repository, so the walk goes on above it.
+/// A relative or empty `cwd` would be read from hometop's own folder, so it has no branch.
 pub fn branch(cwd: &Path) -> Option<String> {
+    if !cwd.is_absolute() {
+        return None;
+    }
     let (root, dot_git) =
         cwd.ancestors()
             .map(|dir| (dir, dir.join(".git")))
@@ -63,6 +67,12 @@ mod tests {
     use crate::core::test_dir;
 
     const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    #[test]
+    fn an_empty_or_relative_folder_has_no_branch() {
+        assert_eq!(branch(Path::new("")), None);
+        assert_eq!(branch(Path::new("src")), None);
+    }
 
     #[test]
     fn the_branch_comes_from_head_and_worktrees() {
