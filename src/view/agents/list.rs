@@ -158,7 +158,7 @@ fn columns_for(order: &[&AgentSession], width: i32, now: f64) -> Columns {
     let share = widest(&share_text);
     let room = width - MARKER_COLUMNS - age - 1;
     let fits = |taken: i32| room - taken >= MIN_PROJECT_COLUMNS.min(project);
-    let (share, with_tool) = if share > 0 && room - (tool + 1 + share + 1) >= project {
+    let (share, with_tool) = if share > 0 && fits(tool + 1 + share + 1) {
         (share, true)
     } else if fits(tool + 1) {
         (0, true)
@@ -568,10 +568,24 @@ mod tests {
         let state = with_agents(SIX);
         let wide = lines(&list(&state, 56, 30)).join("\n");
         assert!(wide.contains("64%"), "{wide}");
-        let buf = list(&state, 30, 30);
+        let buf = list(&state, 28, 30);
         let row = &lines(&buf)[usize::from(row_of(&buf, "hometop"))];
         assert!(!row.contains('%'), "{row}");
         assert!(row.contains("claude"), "{row}");
         assert!(row.trim_end_matches(['│', ' ']).ends_with("4m"), "{row}");
+    }
+
+    #[test]
+    fn a_narrow_list_truncates_the_project_before_dropping_the_share() {
+        let buf = list(&with_agents(SIX), 34, 30);
+        let screen = lines(&buf).join("\n");
+        let row = &lines(&buf)[usize::from(row_of(&buf, "api-"))];
+        assert!(row.contains("api-") && row.contains('…'), "{screen}");
+        assert!(row.contains("codex") && row.contains("47%"), "{screen}");
+        assert!(
+            row.trim_end_matches(['│', ' ']).ends_with("38s"),
+            "{screen}"
+        );
+        assert!(screen.contains("64%"), "{screen}");
     }
 }
