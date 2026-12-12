@@ -834,3 +834,60 @@ fn a_server_from_an_ide_terminal_is_listed() {
     assert_eq!(servers.len(), 1);
     assert_eq!(servers[0].launched_by, LaunchedBy::Terminal);
 }
+
+#[test]
+fn a_node_run_agent_cli_is_hidden() {
+    let mut fake = FakeProcesses::default();
+    let node = "/opt/homebrew/bin/node";
+    let agents: [(u32, &[&str]); 6] = [
+        (
+            300,
+            &[
+                "node",
+                "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js",
+            ],
+        ),
+        (301, &["node", "/opt/homebrew/bin/gemini"]),
+        (
+            302,
+            &[
+                "node",
+                "--no-warnings",
+                "/x/node_modules/@google/gemini-cli/dist/index.js",
+            ],
+        ),
+        (303, &["node", "/x/node_modules/@openai/codex/bin/codex.js"]),
+        (304, &["node", "/x/node_modules/opencode-ai/bin/opencode"]),
+        (
+            305,
+            &["node", "/x/node_modules/.bin/claude", "mcp", "serve"],
+        ),
+    ];
+    for (pid, args) in agents {
+        add(&mut fake, pid, 1, pid, node, args);
+        listen(&mut fake, pid, &[4000 + pid as u16]);
+    }
+    assert!(scan_once(&fake, &[]).is_empty());
+}
+
+#[test]
+fn a_group_holding_a_node_run_agent_is_not_a_job() {
+    let mut fake = FakeProcesses::default();
+    add(
+        &mut fake,
+        100,
+        1,
+        100,
+        "/opt/homebrew/bin/node",
+        &["node", "/x/node_modules/@openai/codex/bin/codex.js"],
+    );
+    add(
+        &mut fake,
+        102,
+        100,
+        100,
+        "/usr/local/bin/node",
+        &["node", "/x/server.js"],
+    );
+    assert_eq!(stop(&fake, 102, &[]), process("its group holds an agent"));
+}
