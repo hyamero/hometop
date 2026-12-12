@@ -9,7 +9,7 @@ use crate::core::signal::{Signal, Target};
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
-use crate::tabs::{TABS, TabId, TabSpec, box_ids};
+use crate::tabs::{SESSION_BOX, TABS, TabId, TabSpec, box_ids};
 use crate::view::summaries::SummaryCache;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, shown_fish};
 use crate::wallpaper::fish::FishSetting;
@@ -592,7 +592,19 @@ enum StopKey {
     },
 }
 
+/// Stopping happens in the session box, so it is offered only while that box is shown.
+pub fn stop_shown(state: &State) -> bool {
+    !hidden_boxes(state).contains(SESSION_BOX)
+}
+
 fn stop_key(state: &mut State, key: &Key) -> StopKey {
+    if !stop_shown(state) {
+        let disarmed = matches!(state.agents.stop, Some(StopFlow::Armed { .. }));
+        if disarmed {
+            state.agents.stop = None;
+        }
+        return StopKey::Pass { disarmed };
+    }
     let Some(server) = selected_server(state) else {
         return StopKey::Pass { disarmed: false };
     };
@@ -1826,6 +1838,14 @@ mod tests {
             },
         );
         assert!(matches!(flow(&state), Some(StopFlow::Sent { at, .. }) if *at == 5.0));
+    }
+
+    #[test]
+    fn x_does_nothing_with_the_session_box_hidden() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        toggle_box(&mut state, "session");
+        assert!(!press(&mut state, "x"));
+        assert_eq!(flow(&state), None);
     }
 
     #[test]

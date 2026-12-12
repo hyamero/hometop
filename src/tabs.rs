@@ -44,7 +44,11 @@ pub const TABS: [TabSpec; 3] = [
     TabSpec {
         id: TabId::Ai,
         label: "Agents",
-        rows: &[&["agents", "session"], &["servers"], &["limits", "history"]],
+        rows: &[
+            &["agents", SESSION_BOX],
+            &["servers"],
+            &["limits", "history"],
+        ],
         drop: &["history", "servers", "limits"],
         wallpaper_before: None,
     },
@@ -52,6 +56,7 @@ pub const TABS: [TabSpec; 3] = [
 
 /// Numbered after a tab's own boxes, so its number hides and shows it like any other box.
 pub const WALLPAPER_BOX: &str = "wallpaper";
+pub const SESSION_BOX: &str = "session";
 
 pub fn box_ids(tab: usize) -> Vec<&'static str> {
     let own = TABS.get(tab).map_or(&[][..], |spec| spec.rows);
