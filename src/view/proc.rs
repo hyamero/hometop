@@ -11,7 +11,7 @@ use crate::ui::text::{text, truncate, width_of};
 use crate::view::boxes::Surface;
 use crate::view::braille::{braille_columns, heat_color};
 use crate::view::clicks::Action;
-use crate::view::frame::{BoxTitle, Button, draw_box_frame};
+use crate::view::frame::{BoxTitle, Button, Segment, draw_box_frame};
 use crate::view::palette::{FAINT, HOTKEY, Inks, MUTED, PANEL, RAISED, TEXT, WHITE, ink};
 
 pub fn sorted_processes(processes: &[Proc], sort: ProcSort, reverse: bool) -> Vec<&Proc> {
@@ -274,8 +274,9 @@ pub fn draw_processes(out: &mut Surface, rect: Rect, number: u32, state: &State,
                 on_press: Some(Action::ReverseProcs),
             },
         ],
-        right: Some(&count),
+        right: vec![Segment::muted(&count)],
         border: None,
+        accent: None,
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
     let (left, top) = (i32::from(inner.x), i32::from(inner.y));

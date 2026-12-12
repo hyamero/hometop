@@ -13,7 +13,7 @@ use crate::ui::layout::{Dir, split};
 use crate::ui::text::{text, truncate};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
 use crate::view::chart::{ChartSpec, Series, draw_chart};
-use crate::view::frame::{BoxTitle, draw_box_frame, menu_button};
+use crate::view::frame::{BoxTitle, Segment, draw_box_frame, menu_button};
 use crate::view::hover::TipLine;
 use crate::view::palette::{Inks, color_ink, tool_color};
 use crate::view::summaries::{summary_across, summary_of};
@@ -222,7 +222,7 @@ fn draw_models(
     let title = BoxTitle {
         number: Some(number),
         name: "models",
-        right: Some("tokens and API-equivalent cost"),
+        right: vec![Segment::muted("tokens and API-equivalent cost")],
         ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
