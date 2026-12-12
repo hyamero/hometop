@@ -4,7 +4,8 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::state::{State, hidden_boxes};
+use crate::collectors::agents::model::StopTarget;
+use crate::state::{State, hidden_boxes, selected_server};
 use crate::tabs::{WALLPAPER_BOX, box_ids};
 use crate::ui::text::{text, width_of};
 use crate::view::clicks::{Action, Clicks};
@@ -17,6 +18,11 @@ struct KeyHint {
     label: &'static str,
 }
 
+const STOP_HINT: KeyHint = KeyHint {
+    key: "x",
+    label: "stop",
+};
+const AGENTS_TAB: usize = 2;
 const KEY_HINTS: [KeyHint; 4] = [
     KeyHint {
         key: "m",
@@ -40,6 +46,12 @@ const DROPPED_MARK: &str = "⋯";
 
 fn hint_width(hint: &KeyHint) -> i32 {
     i32::from(width_of(hint.key)) + 1 + i32::from(width_of(hint.label))
+}
+
+fn offers_stop(state: &State) -> bool {
+    state.tab == AGENTS_TAB
+        && state.menu.is_none()
+        && selected_server(state).is_some_and(|server| server.stop != StopTarget::Never)
 }
 
 pub fn draw_hint_bar(
@@ -84,10 +96,14 @@ pub fn draw_hint_bar(
         x += GAP;
     }
     let end = i32::from(rect.x) + i32::from(rect.width) - 1;
-    for count in (1..=KEY_HINTS.len()).rev() {
-        let shown = &KEY_HINTS[..count];
+    let mut hints: Vec<&KeyHint> = KEY_HINTS.iter().collect();
+    if offers_stop(state) {
+        hints.insert(0, &STOP_HINT);
+    }
+    for count in (1..=hints.len()).rev() {
+        let shown = &hints[..count];
         let gaps = GAP * (shown.len() as i32 - 1);
-        let width = shown.iter().map(hint_width).sum::<i32>() + gaps;
+        let width = shown.iter().map(|hint| hint_width(hint)).sum::<i32>() + gaps;
         if end - width < x {
             continue;
         }
@@ -152,5 +168,35 @@ mod tests {
         let line = &Screen::from_buffer(&buf).text[0];
         assert!(line.contains("¹mac  ²ai  ³tokens  ⁴github"), "{line}");
         assert!(!line.contains("quit"), "{line}");
+    }
+
+    #[test]
+    fn the_hint_bar_offers_x_only_for_a_server() {
+        use crate::state::Selected;
+        use crate::view::agents::fixtures::{SIX, with_agents};
+        let line = |state: &State| Screen::from_buffer(&hint_bar(state, 120, &[])).text[0].clone();
+        let mut state = with_agents(SIX);
+        state.tab = 2;
+        assert!(!line(&state).contains("x stop"), "{}", line(&state));
+        state.agents.selected = Some(Selected::Server {
+            pid: 30877,
+            port: 5173,
+        });
+        assert!(line(&state).contains("x stop  m menu"), "{}", line(&state));
+        state.tab = 0;
+        assert!(!line(&state).contains("x stop"));
+        state.tab = 2;
+        state.menu = Some(crate::state::MenuState {
+            page: crate::state::MenuPage::Main,
+            index: 0,
+        });
+        assert!(!line(&state).contains("x stop"));
+        state.menu = None;
+        state.agents.selected = Some(Selected::Server {
+            pid: 1412,
+            port: 54321,
+        });
+        state.agents.snapshot.as_mut().expect("a snapshot").servers[3].stop = StopTarget::Never;
+        assert!(!line(&state).contains("x stop"));
     }
 }
