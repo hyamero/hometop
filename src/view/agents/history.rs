@@ -45,7 +45,6 @@ fn longest_model(models: &[ModelRow]) -> i32 {
         .fold(i32::from(width_of(MODEL_HEADING)), i32::max)
 }
 
-/// The list's columns: the periods from `first` on, and how wide the model names are.
 struct Layout {
     first: usize,
     model: i32,
@@ -173,9 +172,8 @@ fn draw_models(
     }
 }
 
-/// The list takes up to half the width, and more before it cuts model names as long as
-/// `MIN_CHART_COLUMNS` of chart stay; otherwise it takes the whole width. Returns the list's
-/// columns and the chart's width.
+/// The list gets half the width; past that, the chart gives up columns before a model name is cut,
+/// down to `MIN_CHART_COLUMNS`, and then gives way to the list altogether.
 fn split_list_and_chart(models: &[ModelRow], width: i32) -> (Layout, i32) {
     for budget in [width / 2, width - GAP - MIN_CHART_COLUMNS] {
         let layout = fit(models, budget);

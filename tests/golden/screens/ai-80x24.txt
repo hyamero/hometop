@@ -19,7 +19,7 @@
  │ week       ■■■■■  12% │ │                                                  │
  │ 2 banked resets       │ │                                                  │
  │                       │ │                                                  │
- │ ● Copilot · Individua │ │                                                  │
+ │ ● Copilot · Individu… │ │                                                  │
  │ chat       ■■■■■  12% │ │                                                  │
  ╰───────────────────────╯ ╰──────────────────────────────────────────────────╯
  ¹agents  ²session  ³limits  ⁴history          m menu  ? help  tab next  q quit
