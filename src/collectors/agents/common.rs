@@ -39,7 +39,6 @@ pub fn innermost(running: Vec<(&ProcInfo, PathBuf)>) -> Vec<(&ProcInfo, PathBuf)
         .collect()
 }
 
-/// The first line of a prompt, cut to `TITLE_CHARS`.
 pub fn title(text: &str) -> Option<String> {
     let line = text.trim().lines().next()?.trim();
     (!line.is_empty()).then(|| line.chars().take(TITLE_CHARS).collect())
