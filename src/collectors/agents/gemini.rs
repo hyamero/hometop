@@ -235,6 +235,8 @@ impl Tracked {
             started_at,
             timeline: chat.calls.timeline(),
             timeline_hidden: false,
+            pid: proc.pid,
+            start_ms: proc.start_ms,
         }
     }
 }
@@ -613,6 +615,8 @@ mod tests {
         let session = only(read(&env, &gemini("/p/hometop"), replied + 60_000.0));
         assert_eq!(session.id, "gemini:5e1f0000-0000-4000-8000-000000000001");
         assert_eq!(session.tool, ToolId::Gemini);
+        assert_eq!(session.pid, GEMINI);
+        assert_eq!(session.start_ms, PROC_START + 300.0);
         assert_eq!(session.project, "hometop");
         assert_eq!(session.cwd, "/p/hometop");
         assert_eq!(

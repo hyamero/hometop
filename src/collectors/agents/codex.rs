@@ -244,6 +244,8 @@ impl Tracked {
             started_at,
             timeline: rollout.calls.timeline(),
             timeline_hidden: false,
+            pid: proc.pid,
+            start_ms: proc.start_ms,
         }
     }
 }
@@ -786,6 +788,8 @@ mod tests {
         assert!(!resolved.starts_with(&home.codex));
         let session = only(read(&home, &codex(&resolved), COMPLETED_AT));
         assert_eq!(session.id, format!("codex:{}", id(3)));
+        assert_eq!(session.pid, CODEX);
+        assert_eq!(session.start_ms, PROC_START + 400.0);
     }
 
     #[test]

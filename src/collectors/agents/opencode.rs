@@ -281,6 +281,8 @@ impl Thread {
             started_at,
             timeline: Vec::new(),
             timeline_hidden: true,
+            pid: proc.pid,
+            start_ms: proc.start_ms,
         }
     }
 }
@@ -487,6 +489,8 @@ mod tests {
             &assistant("/p/api-gateway", at, Some(at + 5_000.0), Some("tool-calls")),
         );
         let session = only(read(&env, &opencode("/p/api-gateway"), at + 10_000.0));
+        assert_eq!(session.pid, OPENCODE);
+        assert_eq!(session.start_ms, PROC_START);
         assert_eq!(
             (session.state, session.state_since),
             (AgentState::Working, at + 5_000.0)

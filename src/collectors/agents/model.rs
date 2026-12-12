@@ -67,6 +67,11 @@ pub struct AgentSession {
     /// The last `TIMELINE_KEPT` calls.
     pub timeline: Vec<ToolCall>,
     pub timeline_hidden: bool,
+    /// The agent's process and when it started (epoch ms), to tell it from a later reuse of the pid.
+    #[serde(default)]
+    pub pid: u32,
+    #[serde(default)]
+    pub start_ms: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

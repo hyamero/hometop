@@ -1,6 +1,6 @@
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const SHORT_HASH: usize = 7;
 const MAX_FILE_BYTES: u64 = 4096;
@@ -10,15 +10,7 @@ const FORBIDDEN_IN_REF: &str = "~^:?*[\\";
 /// A `.git` that is neither a file nor a folder is no repository, so the walk goes on above it.
 /// A relative or empty `cwd` would be read from hometop's own folder, so it has no branch.
 pub fn branch(cwd: &Path) -> Option<String> {
-    if !cwd.is_absolute() {
-        return None;
-    }
-    let (root, dot_git) =
-        cwd.ancestors()
-            .map(|dir| (dir, dir.join(".git")))
-            .find(|(_, dot_git)| {
-                fs::metadata(dot_git).is_ok_and(|meta| meta.is_file() || meta.is_dir())
-            })?;
+    let (root, dot_git) = find_repo(cwd)?;
     let head = if dot_git.is_dir() {
         dot_git.join("HEAD")
     } else {
@@ -37,6 +29,22 @@ pub fn branch(cwd: &Path) -> Option<String> {
             .filter(|hash| hash.bytes().all(|byte| byte.is_ascii_hexdigit()))?,
     };
     is_showable(shown).then(|| shown.to_string())
+}
+
+/// The folder holding the repository `cwd` is in, or `cwd` itself when it is the top.
+pub fn root(cwd: &Path) -> Option<PathBuf> {
+    find_repo(cwd).map(|(root, _)| root.to_path_buf())
+}
+
+fn find_repo(cwd: &Path) -> Option<(&Path, PathBuf)> {
+    if !cwd.is_absolute() {
+        return None;
+    }
+    cwd.ancestors()
+        .map(|dir| (dir, dir.join(".git")))
+        .find(|(_, dot_git)| {
+            fs::metadata(dot_git).is_ok_and(|meta| meta.is_file() || meta.is_dir())
+        })
 }
 
 /// A regular file of at most `MAX_FILE_BYTES`; anything else could block or be huge.
@@ -137,6 +145,34 @@ mod tests {
         fs::create_dir_all(fifo_head.join(".git")).unwrap();
         make_fifo(&fifo_head.join(".git/HEAD"));
         assert_eq!(branch(&fifo_head), None);
+    }
+
+    #[test]
+    fn root_finds_the_repo_above_a_subfolder() {
+        let repo = test_dir("git-root");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        let nested = repo.join("a/b");
+        fs::create_dir_all(&nested).unwrap();
+        assert_eq!(root(&nested), Some(repo.clone()));
+        assert_eq!(root(&repo), Some(repo));
+    }
+
+    #[test]
+    fn root_is_none_outside_a_repo() {
+        assert_eq!(root(&test_dir("git-root-none")), None);
+    }
+
+    #[test]
+    fn root_is_none_for_a_relative_path() {
+        assert_eq!(root(Path::new("")), None);
+        assert_eq!(root(Path::new("src")), None);
+    }
+
+    #[test]
+    fn a_fifo_named_git_is_not_a_repo() {
+        let dir = test_dir("git-root-fifo");
+        make_fifo(&dir.join(".git"));
+        assert_eq!(root(&dir), None);
     }
 
     #[test]
