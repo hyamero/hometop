@@ -88,6 +88,7 @@ fn cell(server: &DevServer, column: Column, now: f64) -> String {
     match column {
         Column::Ports => ports_of(server),
         Column::Name => printable(&server.name).into_owned(),
+        Column::Project if server.launched_by == LaunchedBy::Docker => String::new(),
         Column::Project => printable(&server.project).into_owned(),
         Column::Uptime => uptime_of(server, now),
         Column::Launcher => launcher_of(server),
@@ -236,7 +237,6 @@ mod tests {
     use crate::state::{Selected, fixture_state};
     use crate::ui::draw::rgb_of;
     use crate::view::agents::fixtures::{SIX, drawn, find, lines, with_agents};
-    use crate::view::clicks::Clicks;
     use crate::view::palette::{CLAY, FAINT, RAISED, inks};
     use crate::view::testing::App;
 
@@ -289,6 +289,7 @@ mod tests {
         let y = find(&buf, ":54321").expect("the docker row").1;
         let row = &lines(&buf)[usize::from(y)];
         assert!(row.contains("docker"), "{row}");
+        assert!(!row.contains('/'), "{row}");
         let docker_at = row.rfind("docker").expect("docker");
         let x = crate::view::testing::column_of(row, docker_at);
         assert_eq!(rgb_of(buf[(x, y)].fg), Some(DIM));
@@ -343,6 +344,5 @@ mod tests {
             })
         );
         assert!(app.screen()[usize::from(y)].contains('▸'));
-        let _ = Clicks::default();
     }
 }

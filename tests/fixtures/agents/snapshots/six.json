@@ -43,7 +43,7 @@
         {
           "at": 1796840820000,
           "name": "Task",
-          "arg": "Explore \u00b7 find the session files",
+          "arg": "Explore · find the session files",
           "outcome": {
             "subagent": {
               "calls": 6
@@ -437,7 +437,7 @@
       ],
       "bind": "loopback",
       "cwd": "/",
-      "project": "docker",
+      "project": "/",
       "branch": null,
       "launchedBy": "docker",
       "stale": false,
