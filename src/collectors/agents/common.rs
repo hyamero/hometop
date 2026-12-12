@@ -1,11 +1,13 @@
 use super::model::{Outcome, TIMELINE_KEPT, ToolCall};
 use crate::core::procinfo::{ProcInfo, children};
+use crate::core::time::js_date_parse;
 use crate::core::types::TokenCounts;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const FRESH_CHILD_SLACK_MS: f64 = 500.0;
+const TITLE_CHARS: usize = 40;
 
 /// When the earliest child started for a call made at `called_at` began. Children from before
 /// the call, such as MCP servers, don't count.
@@ -21,6 +23,30 @@ pub fn project_name(cwd: &str) -> String {
         || cwd.to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+/// The processes running an agent, without those that started a child in the same folder: a
+/// launcher that relaunches itself leaves the session to the child.
+pub fn innermost(running: Vec<(&ProcInfo, PathBuf)>) -> Vec<(&ProcInfo, PathBuf)> {
+    running
+        .iter()
+        .filter(|(proc, cwd)| {
+            !running
+                .iter()
+                .any(|(other, other_cwd)| other.ppid == proc.pid && other_cwd == cwd)
+        })
+        .cloned()
+        .collect()
+}
+
+/// The first line of a prompt, cut to `TITLE_CHARS`.
+pub fn title(text: &str) -> Option<String> {
+    let line = text.trim().lines().next()?.trim();
+    (!line.is_empty()).then(|| line.chars().take(TITLE_CHARS).collect())
+}
+
+pub fn finite_time(timestamp: Option<&str>) -> Option<f64> {
+    timestamp.map(js_date_parse).filter(|time| time.is_finite())
 }
 
 pub fn add(total: &mut TokenCounts, counts: &TokenCounts) {

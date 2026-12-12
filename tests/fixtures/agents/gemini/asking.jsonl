@@ -1,0 +1,5 @@
+{"sessionId":"5e1f0000-0000-4000-8000-000000000002","projectHash":"dcd6d4895d4f6808b249cac0abcffad0f6db34b849b495b4839ab40be73747ea","startTime":"2026-12-11T12:40:00.000Z","lastUpdated":"2026-12-11T12:40:00.000Z","messages":[]}
+{"id":"u-1","timestamp":"2026-12-11T12:40:10.000Z","type":"user","content":"Sort the changelog"}
+{"id":"g-1","timestamp":"2026-12-11T12:40:20.000Z","type":"gemini","content":"Sorted.","model":"gemini-2.5-flash","tokens":{"input":1000,"output":30,"cached":0,"thoughts":0,"tool":0,"total":1030}}
+{"id":"u-2","timestamp":"2026-12-11T12:41:00.000Z","type":"user","content":"Now add a table of contents"}
+{"$set":{"lastUpdated":"2026-12-11T12:41:00.000Z"}}
