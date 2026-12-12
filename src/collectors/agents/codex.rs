@@ -310,6 +310,24 @@ struct Payload {
     content: Option<Lenient<Vec<Lenient<Part>>>>,
     message: Option<Lenient<String>>,
     info: Option<Lenient<Info>>,
+    output: Option<Lenient<String>>,
+}
+
+/// Shell calls record their result as JSON inside the `output` string, with the exit code in
+/// its metadata; other calls' output is plain text.
+#[derive(Deserialize)]
+struct ShellOutput {
+    metadata: Option<Lenient<ShellMetadata>>,
+}
+
+#[derive(Deserialize)]
+struct ShellMetadata {
+    exit_code: Option<Lenient<i64>>,
+}
+
+fn exit_code(output: &str) -> Option<i64> {
+    let output: ShellOutput = serde_json::from_str(output).ok()?;
+    output.metadata?.value()?.exit_code?.value()
 }
 
 #[derive(Deserialize)]
@@ -466,12 +484,21 @@ impl Rollout {
                 }
             }
             Kind::Output => {
+                let failed = payload
+                    .output
+                    .and_then(Lenient::value)
+                    .and_then(|output| exit_code(&output))
+                    .is_some_and(|code| code != 0);
                 let call = payload
                     .call_id
                     .as_deref()
                     .and_then(|id| self.calls.get_mut(id));
                 if let (Some(call), Some(at)) = (call, at) {
-                    call.outcome = done(call.at, at);
+                    call.outcome = if failed {
+                        Outcome::Failed
+                    } else {
+                        done(call.at, at)
+                    };
                 }
             }
         }
@@ -946,6 +973,34 @@ mod tests {
             (done.state, done.state_since),
             (AgentState::YourTurn, started)
         );
+    }
+
+    #[test]
+    fn a_non_zero_exit_code_fails_the_call() {
+        let outcome = |tag: &str, output: &str| {
+            let home = Home::new(tag);
+            let rollout = home.rollout("pending-call");
+            append(
+                &rollout,
+                &line(
+                    "2026-12-11T12:41:12Z",
+                    "response_item",
+                    json!({ "type": "function_call_output", "call_id": "call_1", "output": output }),
+                ),
+            );
+            let session = only(read(&home, &codex(&rollout), PENDING_AT + 60_000.0));
+            session.timeline[0].outcome.clone()
+        };
+        let exited = |code: i32| {
+            json!({ "output": "synthetic\n", "metadata": { "exit_code": code, "duration_seconds": 1.9 } })
+                .to_string()
+        };
+        assert_eq!(outcome("codex-exit-1", &exited(1)), Outcome::Failed);
+        let done = Outcome::Done {
+            took_ms: Some(2_000.0),
+        };
+        assert_eq!(outcome("codex-exit-0", &exited(0)), done);
+        assert_eq!(outcome("codex-no-exit", "synthetic"), done);
     }
 
     #[test]
