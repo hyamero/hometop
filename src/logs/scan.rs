@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// How much of a log is read at once; a longer line grows the buffer until it fits.
-const CHUNK: usize = 1 << 20;
+pub const CHUNK: usize = 1 << 20;
 
 /// What `stat` gave for a log file, as Node's `Stats` holds it.
 #[derive(Clone, Copy, Debug, PartialEq)]

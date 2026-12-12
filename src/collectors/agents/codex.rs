@@ -155,7 +155,7 @@ impl SessionIndex {
         let Ok(lines) = self.tail.read_lines() else {
             return;
         };
-        if self.tail.restarted {
+        if lines.restarted() {
             self.names.clear();
         }
         for line in lines {
@@ -186,11 +186,11 @@ impl Tracked {
         let Ok(lines) = self.tail.read_lines() else {
             return;
         };
-        if self.tail.restarted {
+        if lines.restarted() {
             self.rollout = Rollout::new(Path::new(&self.rollout.usage.path));
         }
-        for line in &lines {
-            self.rollout.apply(line);
+        for line in lines {
+            self.rollout.apply(&line);
         }
     }
 
