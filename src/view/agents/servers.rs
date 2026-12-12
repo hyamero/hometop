@@ -21,7 +21,7 @@ const MARKER_COLUMNS: i32 = 2;
 const GAP_COLUMNS: i32 = 2;
 const MAX_NAME_COLUMNS: i32 = 20;
 const MAX_PROJECT_COLUMNS: i32 = 24;
-const ALL_INTERFACES: &str = "all interfaces";
+pub(super) const ALL_INTERFACES: &str = "all interfaces";
 
 /// The box's height for `servers` rows: one per server inside the border, within its bounds.
 pub(super) fn servers_rows(servers: usize) -> i32 {
@@ -66,7 +66,7 @@ fn uptime_of(server: &DevServer, now: f64) -> String {
     span_text(now - server.start_ms, false)
 }
 
-fn launcher_of(server: &DevServer) -> String {
+pub(super) fn launcher_of(server: &DevServer) -> String {
     match &server.launched_by {
         LaunchedBy::Agent { tool, .. } => format!("○ {}", tool.as_str()),
         LaunchedBy::AgentEnded { .. } => "stale · agent ended".to_string(),
@@ -76,7 +76,7 @@ fn launcher_of(server: &DevServer) -> String {
     }
 }
 
-fn launcher_color(server: &DevServer) -> u32 {
+pub(super) fn launcher_color(server: &DevServer) -> u32 {
     match &server.launched_by {
         LaunchedBy::Agent { tool, .. } => tool_color(*tool),
         LaunchedBy::AgentEnded { .. } | LaunchedBy::Orphaned => AMBER,
