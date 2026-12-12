@@ -681,6 +681,7 @@ mod tests {
             ppid: 1,
             name: "claude".to_string(),
             start_ms: PROC_START + 400.0,
+            ..ProcInfo::default()
         }
     }
 
@@ -690,6 +691,7 @@ mod tests {
             ppid,
             name: "child".to_string(),
             start_ms,
+            ..ProcInfo::default()
         }
     }
 

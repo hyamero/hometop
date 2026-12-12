@@ -132,7 +132,7 @@ fn with_parent(cwd: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::procinfo::{FakeProcesses, ProcInfo};
+    use crate::core::procinfo::{FakeProcesses, Listener, ProcInfo};
     use crate::core::test_dir;
     use std::fs;
     use std::path::PathBuf;
@@ -168,6 +168,7 @@ mod tests {
             ppid: 1,
             name: "claude".to_string(),
             start_ms: PROC_START + 400.0,
+            ..ProcInfo::default()
         }
     }
 
@@ -188,6 +189,9 @@ mod tests {
             None
         }
         fn open_files(&self, _: u32) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn listening(&self, _: u32) -> Vec<Listener> {
             Vec::new()
         }
     }

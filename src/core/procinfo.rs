@@ -1,17 +1,56 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, c_char, c_int};
 use std::mem::MaybeUninit;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr;
 
-#[derive(Clone, Debug, PartialEq)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcInfo {
     pub pid: u32,
     pub ppid: u32,
+    pub pgid: u32,
+    pub uid: u32,
     pub name: String,
     /// Epoch ms.
     pub start_ms: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Bind {
+    Loopback,
+    All,
+    Other(String),
+}
+
+impl Bind {
+    fn reach(&self) -> u8 {
+        match self {
+            Bind::Loopback => 0,
+            Bind::Other(_) => 1,
+            Bind::All => 2,
+        }
+    }
+
+    fn of(addr: std::net::IpAddr) -> Bind {
+        if addr.is_unspecified() {
+            Bind::All
+        } else if addr.is_loopback() {
+            Bind::Loopback
+        } else {
+            Bind::Other(addr.to_string())
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listener {
+    pub port: u16,
+    pub bind: Bind,
 }
 
 /// A read of the machine's processes. Every call that fails (the pid is gone, or belongs to
@@ -22,6 +61,8 @@ pub trait ProcessTable {
     fn args(&self, pid: u32) -> Vec<String>;
     fn cwd(&self, pid: u32) -> Option<PathBuf>;
     fn open_files(&self, pid: u32) -> Vec<PathBuf>;
+    /// TCP sockets in LISTEN, one per port (the widest bind wins), sorted by port.
+    fn listening(&self, pid: u32) -> Vec<Listener>;
 }
 
 pub fn children(list: &[ProcInfo], pid: u32) -> impl Iterator<Item = &ProcInfo> {
@@ -40,6 +81,8 @@ impl ProcessTable for LiveProcesses {
                 Some(ProcInfo {
                     pid,
                     ppid: info.pbi_ppid,
+                    pgid: info.pbi_pgid,
+                    uid: info.pbi_uid,
                     name: String::from_utf8_lossy(&until_nul(&info.pbi_comm)).into_owned(),
                     start_ms: info.pbi_start_tvsec as f64 * 1000.0
                         + (info.pbi_start_tvusec / 1000) as f64,
@@ -79,6 +122,25 @@ impl ProcessTable for LiveProcesses {
             .filter_map(|fd| fd_path(pid, fd.proc_fd))
             .collect()
     }
+
+    fn listening(&self, pid: u32) -> Vec<Listener> {
+        let mut by_port: HashMap<u16, Bind> = HashMap::new();
+        let sockets = fds(pid)
+            .into_iter()
+            .filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32);
+        for listener in sockets.filter_map(|fd| listener_of(pid, fd.proc_fd)) {
+            let widest = by_port.entry(listener.port).or_insert(Bind::Loopback);
+            if listener.bind.reach() > widest.reach() {
+                *widest = listener.bind;
+            }
+        }
+        let mut listeners: Vec<Listener> = by_port
+            .into_iter()
+            .map(|(port, bind)| Listener { port, bind })
+            .collect();
+        listeners.sort_by_key(|listener| listener.port);
+        listeners
+    }
 }
 
 const PROC_PIDFDVNODEPATHINFO: c_int = 2;
@@ -91,6 +153,24 @@ struct VnodeFdInfoWithPath {
     pfi: [u8; 24],
     pvip: libc::vnode_info_path,
 }
+
+const PROC_PIDFDSOCKETINFO: c_int = 3;
+
+/// `struct socket_fdinfo` is a 24-byte `proc_fileinfo` then `struct socket_info` (`psi`), whose
+/// `soi_kind` sits 232 bytes in and whose `soi_proto` union starts 240 bytes in; for TCP that
+/// is `struct tcp_sockinfo` opening with an `in_sockinfo`. libc has no binding for it, so the
+/// reads are by byte offset, measured from the macOS 27 SDK and checked by the live tests.
+const SOCKET_FDINFO_SIZE: usize = 792;
+const SOCKET_KIND_OFFSET: usize = 256;
+const LOCAL_PORT_OFFSET: usize = 268;
+const IP_VERSION_FLAGS_OFFSET: usize = 288;
+const LOCAL_V6_ADDR_OFFSET: usize = 312;
+const LOCAL_V4_ADDR_OFFSET: usize = 324;
+const TCP_STATE_OFFSET: usize = 344;
+const SOCKINFO_TCP: i32 = 2;
+const TSI_S_LISTEN: i32 = 1;
+const INI_IPV4: u8 = 1;
+const INI_IPV6: u8 = 2;
 
 fn all_pids() -> Vec<u32> {
     let mut capacity = 1024;
@@ -169,6 +249,44 @@ fn fd_path(pid: u32, fd: i32) -> Option<PathBuf> {
     // SAFETY: the kernel wrote the whole record, which is plain C integers and characters.
     let info = (written == size).then(|| unsafe { info.assume_init() })?;
     vnode_path(&info.pvip)
+}
+
+fn listener_of(pid: u32, fd: i32) -> Option<Listener> {
+    let mut info = [0u8; SOCKET_FDINFO_SIZE];
+    // SAFETY: `info` has `SOCKET_FDINFO_SIZE` writable bytes.
+    let written = unsafe {
+        libc::proc_pidfdinfo(
+            pid as c_int,
+            fd,
+            PROC_PIDFDSOCKETINFO,
+            info.as_mut_ptr().cast(),
+            SOCKET_FDINFO_SIZE as c_int,
+        )
+    };
+    if written != SOCKET_FDINFO_SIZE as c_int {
+        return None;
+    }
+    let int_at = |offset: usize| i32::from_ne_bytes(info[offset..offset + 4].try_into().unwrap());
+    if int_at(SOCKET_KIND_OFFSET) != SOCKINFO_TCP || int_at(TCP_STATE_OFFSET) != TSI_S_LISTEN {
+        return None;
+    }
+    let addr = if info[IP_VERSION_FLAGS_OFFSET] & INI_IPV4 != 0 {
+        let octets: [u8; 4] = info[LOCAL_V4_ADDR_OFFSET..LOCAL_V4_ADDR_OFFSET + 4]
+            .try_into()
+            .unwrap();
+        Ipv4Addr::from(octets).into()
+    } else if info[IP_VERSION_FLAGS_OFFSET] & INI_IPV6 != 0 {
+        let octets: [u8; 16] = info[LOCAL_V6_ADDR_OFFSET..LOCAL_V6_ADDR_OFFSET + 16]
+            .try_into()
+            .unwrap();
+        Ipv6Addr::from(octets).into()
+    } else {
+        return None;
+    };
+    Some(Listener {
+        port: u16::from_be_bytes([info[LOCAL_PORT_OFFSET], info[LOCAL_PORT_OFFSET + 1]]),
+        bind: Bind::of(addr),
+    })
 }
 
 fn procargs(pid: u32) -> Option<Vec<u8>> {
@@ -253,6 +371,7 @@ pub struct FakeProcesses {
     pub args: HashMap<u32, Vec<String>>,
     pub cwds: HashMap<u32, PathBuf>,
     pub files: HashMap<u32, Vec<PathBuf>>,
+    pub listeners: HashMap<u32, Vec<Listener>>,
 }
 
 impl ProcessTable for FakeProcesses {
@@ -274,6 +393,10 @@ impl ProcessTable for FakeProcesses {
 
     fn open_files(&self, pid: u32) -> Vec<PathBuf> {
         self.files.get(&pid).cloned().unwrap_or_default()
+    }
+
+    fn listening(&self, pid: u32) -> Vec<Listener> {
+        self.listeners.get(&pid).cloned().unwrap_or_default()
     }
 }
 
@@ -379,5 +502,75 @@ mod tests {
         assert_eq!(procs.args(pid), Vec::<String>::new());
         assert_eq!(procs.cwd(pid), None);
         assert_eq!(procs.open_files(pid), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn a_listening_socket_is_found_with_its_port() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let found = live().listening(own_pid());
+        assert!(
+            found.contains(&Listener {
+                port,
+                bind: Bind::Loopback
+            }),
+            "{found:?}"
+        );
+        drop(listener);
+        assert!(!live().listening(own_pid()).iter().any(|l| l.port == port));
+    }
+
+    #[test]
+    fn ipv4_and_ipv6_on_one_port_collapse() {
+        let v6 = std::net::TcpListener::bind("[::]:0").unwrap();
+        let port = v6.local_addr().unwrap().port();
+        let _v4 = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let found: Vec<_> = live()
+            .listening(own_pid())
+            .into_iter()
+            .filter(|l| l.port == port)
+            .collect();
+        assert_eq!(
+            found,
+            [Listener {
+                port,
+                bind: Bind::All
+            }]
+        );
+    }
+
+    #[test]
+    fn the_list_carries_group_and_user() {
+        let me = live()
+            .list()
+            .into_iter()
+            .find(|p| p.pid == own_pid())
+            .unwrap();
+        assert_eq!(me.uid, unsafe { libc::getuid() });
+        assert_eq!(me.pgid, unsafe { libc::getpgrp() } as u32);
+    }
+
+    #[test]
+    fn a_connected_socket_is_not_listening() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let (_accepted, _) = listener.accept().unwrap();
+        let ephemeral = client.local_addr().unwrap().port();
+        let found = live().listening(own_pid());
+        assert_eq!(
+            found.iter().filter(|l| l.port == port).count(),
+            1,
+            "{found:?}"
+        );
+        assert!(!found.iter().any(|l| l.port == ephemeral), "{found:?}");
+    }
+
+    #[test]
+    fn a_gone_pid_listens_on_nothing() {
+        let mut child = Command::new("true").spawn().expect("spawn true");
+        let pid = child.id();
+        child.wait().expect("reap true");
+        assert_eq!(live().listening(pid), Vec::<Listener>::new());
     }
 }
