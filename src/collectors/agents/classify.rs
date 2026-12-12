@@ -27,11 +27,12 @@ pub fn classify(signals: &Signals, now: f64) -> (AgentState, f64) {
         return (AgentState::Background, signals.since);
     }
     if signals.turn_done {
-        return if now - signals.since >= IDLE_AFTER_MS {
-            (AgentState::Idle, signals.since + IDLE_AFTER_MS)
+        let state = if now - signals.since >= IDLE_AFTER_MS {
+            AgentState::Idle
         } else {
-            (AgentState::YourTurn, signals.since)
+            AgentState::YourTurn
         };
+        return (state, signals.since);
     }
     if signals.says_waiting == Some(true) {
         return (AgentState::Approve, signals.since);
@@ -39,7 +40,7 @@ pub fn classify(signals: &Signals, now: f64) -> (AgentState, f64) {
     if let Some(pending) = &signals.pending {
         if let Some(child_since) = signals.fresh_child_since {
             return if now - child_since >= LONG_TOOL_STUCK_AFTER_MS {
-                (AgentState::Stuck, child_since + LONG_TOOL_STUCK_AFTER_MS)
+                (AgentState::Stuck, child_since.max(signals.last_growth))
             } else {
                 (AgentState::Working, child_since)
             };
@@ -97,24 +98,36 @@ mod tests {
     }
 
     #[test]
-    fn your_turn_turns_idle_after_thirty_minutes() {
+    fn your_turn_turns_idle_after_thirty_minutes_and_keeps_the_turns_end() {
         let s = Signals {
             turn_done: true,
+            since: 5_000.0,
             ..busy()
         };
-        assert_eq!(classify(&s, 1_799_999.0), (AgentState::YourTurn, 0.0));
-        assert_eq!(classify(&s, 1_800_000.0), (AgentState::Idle, 1_800_000.0));
+        assert_eq!(classify(&s, 1_804_999.0), (AgentState::YourTurn, 5_000.0));
+        assert_eq!(classify(&s, 1_805_000.0), (AgentState::Idle, 5_000.0));
     }
 
     #[test]
     fn a_running_tool_is_only_stuck_after_thirty_minutes() {
         let s = Signals {
             pending: pending(0.0, true, false),
-            fresh_child_since: Some(0.0),
+            fresh_child_since: Some(1_000.0),
             ..busy()
         };
-        assert_eq!(classify(&s, 1_799_999.0), (AgentState::Working, 0.0));
-        assert_eq!(classify(&s, 1_800_000.0), (AgentState::Stuck, 1_800_000.0));
+        assert_eq!(classify(&s, 1_800_999.0), (AgentState::Working, 1_000.0));
+        assert_eq!(classify(&s, 1_801_000.0), (AgentState::Stuck, 1_000.0));
+    }
+
+    #[test]
+    fn a_stuck_tool_is_silent_since_the_last_thing_it_did() {
+        let s = Signals {
+            pending: pending(0.0, true, false),
+            fresh_child_since: Some(1_000.0),
+            last_growth: 60_000.0,
+            ..busy()
+        };
+        assert_eq!(classify(&s, 1_801_000.0), (AgentState::Stuck, 60_000.0));
     }
 
     #[test]
