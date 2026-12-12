@@ -7,10 +7,10 @@ use crate::core::greeting::display_name;
 use crate::core::num::utf16_len;
 use crate::menu::{MAIN_ITEMS, apply, choose_main, option_rows, step_mood};
 use crate::state::{
-    MenuPage, State, cycle_sort, hidden_boxes, next_fish, next_scene, open_menu, tab_spec,
-    toggle_box,
+    MenuPage, State, cycle_sort, hidden_boxes, needs_you, next_fish, next_scene, open_menu,
+    select_agent_row, tab_spec, toggle_box,
 };
-use crate::tabs::{WALLPAPER_BOX, box_ids};
+use crate::tabs::{TABS, TabId, WALLPAPER_BOX, box_ids};
 use crate::ui::draw::paint;
 use crate::ui::layout::center;
 use crate::ui::text::text;
@@ -22,7 +22,7 @@ use crate::view::hints::draw_hint_bar;
 use crate::view::hover::Hover;
 use crate::view::menu::draw_menu;
 use crate::view::overview::Overview;
-use crate::view::palette::{Inks, inks};
+use crate::view::palette::{AMBER, Inks, inks};
 use crate::view::pixels::Pixels;
 use crate::view::still::Still;
 use crate::view::system::System;
@@ -146,16 +146,10 @@ impl Ui {
             state.proc_offset = offset;
         }
         let header = Rect::new(screen.x, screen.y, screen.width, HEADER_ROWS);
-        let now = (!greeted).then_some(state.now);
-        draw_header(
-            buf,
-            header,
-            state.tab,
-            now,
-            name.as_deref(),
-            look,
-            &mut self.clicks,
-        );
+        let clock = (!greeted).then_some((state.now, name.as_deref()));
+        let needing = needs_you(state);
+        let badge = (needing > 0).then(|| (agents_tab(), needing.to_string(), AMBER));
+        draw_header(buf, header, state.tab, clock, badge, look, &mut self.clicks);
         let hints = Rect::new(screen.x, screen.bottom() - 1, screen.width, 1);
         draw_hint_bar(buf, hints, state, &layout.dropped, look, &mut self.clicks);
         if state.menu.is_some() {
@@ -194,6 +188,9 @@ impl Ui {
             }
             Action::ReverseProcs => state.proc_reverse = !state.proc_reverse,
             Action::Swallow => {}
+            Action::SelectAgent(row) => {
+                select_agent_row(state, row);
+            }
             Action::MenuItem(index) => {
                 if let Some(item) = MAIN_ITEMS.get(index) {
                     choose_main(state, item.target);
@@ -219,6 +216,12 @@ impl Ui {
         }
         true
     }
+}
+
+fn agents_tab() -> usize {
+    TABS.iter()
+        .position(|spec| spec.id == TabId::Ai)
+        .unwrap_or(TABS.len())
 }
 
 /// The views of the boxes on `state`'s tab; a tab not yet drawn has none.
@@ -318,7 +321,7 @@ mod tests {
 
     #[test]
     fn the_agents_tab_lists_every_limit_window_and_per_model_usage() {
-        let screen = open_tab(2, 80, 24).text();
+        let screen = open_tab(2, 120, 40).text();
         for needle in [
             "week Fable",
             "2 banked resets",
@@ -353,7 +356,9 @@ mod tests {
     #[test]
     fn token_table_cells_stay_separate_at_the_minimum_width() {
         let model = "claude-sonnet-5-5";
-        let lines = open_tab(2, 60, 24).screen();
+        let narrowest = 74;
+        assert!(!open_tab(2, narrowest - 1, 24).text().contains(model));
+        let lines = open_tab(2, narrowest, 24).screen();
         let row = lines
             .iter()
             .find(|line| line.contains(model))

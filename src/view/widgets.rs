@@ -14,7 +14,7 @@ use crate::core::time::{
 use crate::core::types::{LimitWindow, Limits, ToolId};
 use crate::state::{Calendar, State};
 use crate::ui::draw::Ink;
-use crate::ui::text::{text, truncate};
+use crate::ui::text::{printable, text, truncate};
 use crate::view::braille::heat_color;
 use crate::view::hover::{Hover, Tip, TipLine};
 use crate::view::palette::{
@@ -162,7 +162,7 @@ pub fn meter_row(
         buf,
         x,
         y,
-        &truncate(&window.label, label_width - 1),
+        &truncate(&printable(&window.label), label_width - 1),
         &look.muted,
         None,
     );
@@ -403,9 +403,9 @@ pub fn tool_heading(
         Some(clip),
     );
     let title = card_title(tool, &resolved);
-    let extra = &title[name.len()..];
+    let extra = printable(&title[name.len()..]);
     if !extra.is_empty() {
-        text(buf, next, y, extra, &look.muted, Some(clip));
+        text(buf, next, y, &extra, &look.muted, Some(clip));
     }
 }
 
@@ -762,6 +762,29 @@ mod tests {
             tool_section(buf, area, tool, state, look);
         });
         assert_scene(&buf, "widgets", "sections");
+    }
+
+    #[test]
+    fn a_tool_section_draws_plan_names_and_window_labels_without_control_characters() {
+        let mut state = fixture_state();
+        let claude = state.limits.get_mut(&ToolId::Claude).expect("claude");
+        let limits = claude.value.as_mut().expect("limits");
+        limits.plan = Some("max\u{1b}[2J".to_string());
+        limits.windows[0].label = "5h\u{202e}\u{7}".to_string();
+        let mut buf = Buffer::empty(Rect::new(0, 0, 50, 3));
+        tool_section(
+            &mut buf,
+            Rect::new(1, 0, 46, 3),
+            ToolId::Claude,
+            &state,
+            inks(),
+        );
+        let screen = Screen::from_buffer(&buf).text.join("\n");
+        assert!(
+            screen.contains("Max[2J") && screen.contains("5h"),
+            "{screen}"
+        );
+        assert!(!screen.contains(['␛', '␇', '\u{202e}']), "{screen}");
     }
 
     #[test]

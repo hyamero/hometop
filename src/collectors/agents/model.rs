@@ -8,6 +8,13 @@ pub const STUCK_AFTER_MS: f64 = 300_000.0;
 pub const LONG_TOOL_STUCK_AFTER_MS: f64 = 1_800_000.0;
 pub const IDLE_AFTER_MS: f64 = 1_800_000.0;
 pub const TIMELINE_KEPT: usize = 20;
+/// The tools whose sessions the collector follows.
+pub const AGENT_TOOLS: [ToolId; 4] = [
+    ToolId::Claude,
+    ToolId::Codex,
+    ToolId::Opencode,
+    ToolId::Gemini,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

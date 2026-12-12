@@ -1,1 +1,10 @@
-[]
+[
+  { "name": "agents-80x24", "columns": 80, "rows": 24, "patch": { "tab": 2, "scene": "none", "agents": "six" } },
+  { "name": "agents-120x40", "columns": 120, "rows": 40, "patch": { "tab": 2, "scene": "none", "agents": "six" } },
+  { "name": "agents-200x50", "columns": 200, "rows": 50, "patch": { "tab": 2, "scene": "none", "agents": "six" } },
+  { "name": "agents-empty-120x40", "columns": 120, "rows": 40, "patch": { "tab": 2, "scene": "none" } },
+  { "name": "agents-each-tool-120x40", "columns": 120, "rows": 40, "patch": { "tab": 2, "scene": "none", "agents": "each-tool" } },
+  { "name": "agents-opencode-selected-120x40", "columns": 120, "rows": 40, "patch": { "tab": 2, "scene": "none", "agents": "each-tool" }, "keys": ["j"] },
+  { "name": "agents-overflow-80x24", "columns": 80, "rows": 24, "patch": { "tab": 2, "scene": "none", "agents": "overflow" }, "keys": ["end"] },
+  { "name": "overview-badge-120x40", "columns": 120, "rows": 40, "patch": { "tab": 0, "scene": "none", "agents": "six" } }
+]

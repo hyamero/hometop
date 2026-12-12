@@ -1,5 +1,6 @@
 //! What the golden-screen tests share: the fixture state, scenarios and the golden generator's patch and key handling.
 
+use hometop::collectors::agents::model::AgentsSnapshot;
 use hometop::keys::Key;
 use hometop::state::{MenuPage, MenuState, State, visible_tools};
 use hometop::wallpaper::fish::FishSetting;
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 
 const SCENARIOS: &str = include_str!("../golden/scenarios.json");
 const RUST_SCENARIOS: &str = include_str!("../golden/rust/scenarios.json");
-const KEY_NAMES: [&str; 9] = [
+const KEY_NAMES: [&str; 11] = [
     "tab",
     "shift+tab",
     "escape",
@@ -19,6 +20,8 @@ const KEY_NAMES: [&str; 9] = [
     "left",
     "right",
     "space",
+    "home",
+    "end",
 ];
 
 pub fn load_fixture_state() -> State {
@@ -52,6 +55,8 @@ pub struct Patch {
     pub menu: Option<MenuPatch>,
     pub now_offset_ms: Option<f64>,
     pub tweak: Option<String>,
+    /// A snapshot in `tests/fixtures/agents/snapshots`, by file name without `.json`.
+    pub agents: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +104,15 @@ fn hidden_list<'a>(state: &'a mut State, tab: &str) -> &'a mut Vec<String> {
     }
 }
 
+fn agents_snapshot(name: &str) -> AgentsSnapshot {
+    let path = format!(
+        "{}/tests/fixtures/agents/snapshots/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    serde_json::from_str(&source).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
 pub fn apply_patch(state: &mut State, patch: &Patch) {
     if let Some(tab) = patch.tab {
         state.tab = tab;
@@ -123,6 +137,9 @@ pub fn apply_patch(state: &mut State, patch: &Patch) {
     }
     if let Some(offset) = patch.now_offset_ms {
         state.now += offset;
+    }
+    if let Some(name) = &patch.agents {
+        state.agents.snapshot = Some(agents_snapshot(name));
     }
     match patch.tweak.as_deref() {
         None => {}

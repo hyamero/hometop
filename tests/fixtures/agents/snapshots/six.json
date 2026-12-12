@@ -1,0 +1,333 @@
+{
+  "sessions": [
+    {
+      "id": "claude:a1",
+      "tool": "claude",
+      "project": "hometop",
+      "cwd": "/Users/octo/Documents/Projects/personal/hometop",
+      "branch": "main",
+      "title": "agents tab design",
+      "model": "opus",
+      "state": "approve",
+      "stateSince": 1796841468000,
+      "doing": {
+        "at": 1796841465000,
+        "name": "Bash",
+        "arg": "cargo test --release",
+        "outcome": "pending"
+      },
+      "context": [
+        128000,
+        200000
+      ],
+      "tokens": {
+        "input": 412000,
+        "output": 38000,
+        "cacheRead": 2100000,
+        "cacheWrite": 96000,
+        "reasoning": 0
+      },
+      "cost": 3.41,
+      "startedAt": 1796838900000,
+      "timeline": [
+        {
+          "at": 1796840640000,
+          "name": "Read",
+          "arg": "docs/superpowers/specs/agents-design.md",
+          "outcome": {
+            "done": {
+              "took_ms": null
+            }
+          }
+        },
+        {
+          "at": 1796840820000,
+          "name": "Task",
+          "arg": "Explore · find the session files",
+          "outcome": {
+            "subagent": {
+              "calls": 6
+            }
+          }
+        },
+        {
+          "at": 1796841060000,
+          "name": "Read",
+          "arg": "src/view/ai.rs",
+          "outcome": {
+            "done": {
+              "took_ms": null
+            }
+          }
+        },
+        {
+          "at": 1796841120000,
+          "name": "Grep",
+          "arg": "\"BoxTitle\" in src/view",
+          "outcome": {
+            "done": {
+              "took_ms": 1200
+            }
+          }
+        },
+        {
+          "at": 1796841180000,
+          "name": "Edit",
+          "arg": "src/view/agents.rs",
+          "outcome": "failed"
+        },
+        {
+          "at": 1796841360000,
+          "name": "Bash",
+          "arg": "cargo clippy --all-targets",
+          "outcome": {
+            "done": {
+              "took_ms": 31000
+            }
+          }
+        },
+        {
+          "at": 1796841465000,
+          "name": "Bash",
+          "arg": "cargo test --release",
+          "outcome": "pending"
+        }
+      ],
+      "timelineHidden": false
+    },
+    {
+      "id": "claude:b2",
+      "tool": "claude",
+      "project": "dotfiles",
+      "cwd": "/Users/octo/dotfiles",
+      "branch": "zsh-profile",
+      "title": "zsh startup profiling",
+      "model": "sonnet",
+      "state": "yourTurn",
+      "stateSince": 1796841540000,
+      "doing": null,
+      "context": [
+        62000,
+        200000
+      ],
+      "tokens": {
+        "input": 180000,
+        "output": 21000,
+        "cacheRead": 160000,
+        "cacheWrite": 19000,
+        "reasoning": 0
+      },
+      "cost": 0.92,
+      "startedAt": 1796834220000,
+      "timeline": [
+        {
+          "at": 1796840400000,
+          "name": "Bash",
+          "arg": "zsh -i -c exit",
+          "outcome": {
+            "done": {
+              "took_ms": 8000
+            }
+          }
+        },
+        {
+          "at": 1796840940000,
+          "name": "Edit",
+          "arg": ".zshrc",
+          "outcome": {
+            "done": {
+              "took_ms": null
+            }
+          }
+        }
+      ],
+      "timelineHidden": false
+    },
+    {
+      "id": "gemini:c3",
+      "tool": "gemini",
+      "project": "research",
+      "cwd": "/Users/octo/notes/research",
+      "branch": null,
+      "title": "orbital decay notes",
+      "model": "gemini-3-pro",
+      "state": "stuck",
+      "stateSince": 1796841180000,
+      "doing": null,
+      "context": [
+        22000,
+        1000000
+      ],
+      "tokens": {
+        "input": 90000,
+        "output": 6000,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+      },
+      "cost": null,
+      "startedAt": 1796839320000,
+      "timeline": [
+        {
+          "at": 1796841180000,
+          "name": "Grep",
+          "arg": "drag coefficient",
+          "outcome": {
+            "done": {
+              "took_ms": null
+            }
+          }
+        }
+      ],
+      "timelineHidden": false
+    },
+    {
+      "id": "codex:d4",
+      "tool": "codex",
+      "project": "api-gateway",
+      "cwd": "/Users/octo/Documents/Projects/personal/api-gateway",
+      "branch": "rate-limits",
+      "title": "rate limiter refactor",
+      "model": "gpt-6.2-sol",
+      "state": "working",
+      "stateSince": 1796841682000,
+      "doing": {
+        "at": 1796841682000,
+        "name": "apply_patch",
+        "arg": "src/router.rs",
+        "outcome": "pending"
+      },
+      "context": [
+        120000,
+        258000
+      ],
+      "tokens": {
+        "input": 520000,
+        "output": 90000,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+      },
+      "cost": 1.2,
+      "startedAt": 1796840220000,
+      "timeline": [
+        {
+          "at": 1796841600000,
+          "name": "shell",
+          "arg": "cargo check",
+          "outcome": {
+            "done": {
+              "took_ms": 12000
+            }
+          }
+        },
+        {
+          "at": 1796841682000,
+          "name": "apply_patch",
+          "arg": "src/router.rs",
+          "outcome": "pending"
+        }
+      ],
+      "timelineHidden": false
+    },
+    {
+      "id": "claude:e5",
+      "tool": "claude",
+      "project": "infra",
+      "cwd": "/Users/octo/work/infra",
+      "branch": "s3-state",
+      "title": "move state to s3",
+      "model": "opus",
+      "state": "working",
+      "stateSince": 1796841714000,
+      "doing": {
+        "at": 1796841714000,
+        "name": "Read",
+        "arg": "terraform/main.tf",
+        "outcome": "pending"
+      },
+      "context": [
+        176000,
+        200000
+      ],
+      "tokens": {
+        "input": 1500000,
+        "output": 120000,
+        "cacheRead": 300000,
+        "cacheWrite": 80000,
+        "reasoning": 0
+      },
+      "cost": 5.1,
+      "startedAt": 1796837520000,
+      "timeline": [
+        {
+          "at": 1796841714000,
+          "name": "Read",
+          "arg": "terraform/main.tf",
+          "outcome": "pending"
+        }
+      ],
+      "timelineHidden": false
+    },
+    {
+      "id": "opencode:f6",
+      "tool": "opencode",
+      "project": "blog",
+      "cwd": "/Users/octo/sites/blog",
+      "branch": null,
+      "title": "draft: rust port notes",
+      "model": "claude-sonnet-5-5",
+      "state": "working",
+      "stateSince": 1796841660000,
+      "doing": null,
+      "context": [
+        24000,
+        200000
+      ],
+      "tokens": {
+        "input": 50000,
+        "output": 4000,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "reasoning": 0
+      },
+      "cost": 0.18,
+      "startedAt": 1796840820000,
+      "timeline": [],
+      "timelineHidden": true
+    }
+  ],
+  "finishedToday": [
+    {
+      "id": "claude:x1",
+      "tool": "claude",
+      "project": "notes-site",
+      "finishedAt": 1796840520000
+    },
+    {
+      "id": "claude:x2",
+      "tool": "claude",
+      "project": "scratch",
+      "finishedAt": 1796838120000
+    },
+    {
+      "id": "codex:x3",
+      "tool": "codex",
+      "project": "dotfiles",
+      "finishedAt": 1796834520000
+    },
+    {
+      "id": "claude:x4",
+      "tool": "claude",
+      "project": "hometop",
+      "finishedAt": 1796830920000
+    },
+    {
+      "id": "gemini:x5",
+      "tool": "gemini",
+      "project": "research",
+      "finishedAt": 1796827320000
+    }
+  ],
+  "takenAt": 1796841720000
+}

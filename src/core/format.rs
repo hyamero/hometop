@@ -81,6 +81,33 @@ pub fn age_text(ms: f64) -> String {
     format!("{}d ago", js_number_string((hours / 24.0).floor()))
 }
 
+/// How long something has lasted: `38s`, `4m`, `2h5m`, `3d4h`; `precise` keeps the seconds under an
+/// hour (`4m12s`). A negative or NaN span is `0s`.
+pub fn span_text(ms: f64, precise: bool) -> String {
+    let seconds = if ms.is_finite() && ms > 0.0 {
+        (ms / 1000.0) as u64
+    } else {
+        0
+    };
+    let (minutes, hours, days) = (seconds / 60, seconds / 3600, seconds / 86_400);
+    let two = |big: u64, big_unit: &str, small: u64, small_unit: &str| {
+        if small == 0 {
+            format!("{big}{big_unit}")
+        } else {
+            format!("{big}{big_unit}{small}{small_unit}")
+        }
+    };
+    if minutes == 0 {
+        format!("{seconds}s")
+    } else if hours == 0 {
+        two(minutes, "m", if precise { seconds % 60 } else { 0 }, "s")
+    } else if days == 0 {
+        two(hours, "h", minutes % 60, "m")
+    } else {
+        two(days, "d", hours % 24, "h")
+    }
+}
+
 /// The two largest units of an uptime in seconds.
 pub fn uptime_text(seconds: f64) -> String {
     let minutes = (seconds / 60.0).floor();
@@ -106,6 +133,21 @@ pub fn uptime_text(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn span_text_reads_in_its_two_largest_units() {
+        assert_eq!(span_text(38_000.0, false), "38s");
+        assert_eq!(span_text(252_000.0, false), "4m");
+        assert_eq!(span_text(252_000.0, true), "4m12s");
+        assert_eq!(span_text(240_000.0, true), "4m");
+        assert_eq!(span_text(720_000.0, false), "12m");
+        assert_eq!(span_text(7_500_000.0, false), "2h5m");
+        assert_eq!(span_text(7_200_000.0, true), "2h");
+        assert_eq!(span_text(273_600_000.0, false), "3d4h");
+        assert_eq!(span_text(-5_000.0, false), "0s");
+        assert_eq!(span_text(f64::NAN, true), "0s");
+        assert_eq!(span_text(f64::INFINITY, false), "0s");
+    }
 
     #[test]
     fn compact_tokens() {
