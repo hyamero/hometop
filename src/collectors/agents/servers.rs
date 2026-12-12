@@ -10,6 +10,12 @@ use crate::ui::text::printable;
 
 const SYSTEM_PREFIXES: [&str; 4] = ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/"];
 const AGENT_CLIS: [&str; 4] = ["claude", "codex", "opencode", "gemini"];
+const AGENT_PACKAGES: [&str; 4] = [
+    "@anthropic-ai/claude-code",
+    "@google/gemini-cli",
+    "@openai/codex",
+    "opencode-ai",
+];
 const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "nu", "tcsh", "ksh"];
 const TERMINAL_HOSTS: [&str; 5] = ["tmux", "screen", "zellij", "sshd", "login"];
 const RUNTIMES: [&str; 5] = ["node", "bun", "deno", "ruby", "php"];
@@ -108,6 +114,9 @@ pub fn scan(
             continue;
         }
         let args = procs.args(proc.pid);
+        if runs_agent_cli(&exe, &args) {
+            continue;
+        }
         let mut ports: Vec<u16> = listeners.iter().map(|listener| listener.port).collect();
         ports.sort_unstable();
         let bind = listeners
@@ -346,13 +355,14 @@ fn stop_in(
             unreadable = true;
             continue;
         };
-        if is_agent_cli(&exe, home) {
+        let args = procs.args(member.pid);
+        if is_agent_cli(&exe, home) || runs_agent_cli(&exe, &args) {
             return process("its group holds an agent");
         }
         if in_app_bundle(&exe) {
             return process("its group holds an app");
         }
-        names.push(server_name(&exe, &procs.args(member.pid)));
+        names.push(server_name(&exe, &args));
     }
     if unreadable {
         return process("its group holds a process hometop can't read");
@@ -371,12 +381,37 @@ fn stop_in(
 
 /// A short, recognisable name: the tool a runtime runs (`next dev`, `vite`) or the program.
 pub fn server_name(exe: &Path, args: &[String]) -> String {
+    let (name, after) = program(exe, args);
+    let subcommand = args
+        .get(1..)
+        .unwrap_or_default()
+        .get(after)
+        .filter(|arg| is_subcommand(arg));
+    let full = match subcommand {
+        Some(arg) => format!("{name} {arg}"),
+        None => name,
+    };
+    printable(&full).into_owned()
+}
+
+/// An agent CLI run by a runtime, such as `node …/node_modules/@openai/codex/bin/codex.js`.
+fn runs_agent_cli(exe: &Path, args: &[String]) -> bool {
+    let is_agent = |name: &str| AGENT_CLIS.contains(&name) || AGENT_PACKAGES.contains(&name);
+    is_agent(&program(exe, args).0)
+        || args
+            .iter()
+            .filter_map(|arg| arg.rsplit_once("node_modules/"))
+            .any(|(_, inside)| is_agent(&package_of(inside)))
+}
+
+/// What `exe` runs, and the index in `args[1..]` just after the part that names it.
+fn program(exe: &Path, args: &[String]) -> (String, usize) {
     let file = exe
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     let rest = args.get(1..).unwrap_or_default();
     let is_python = file.to_ascii_lowercase().starts_with("python");
-    let (name, after) = if is_python && let Some(at) = rest.iter().position(|arg| arg == "-m") {
+    if is_python && let Some(at) = rest.iter().position(|arg| arg == "-m") {
         match rest.get(at + 1) {
             Some(module) => (module.clone(), at + 2),
             None => (file, rest.len()),
@@ -388,13 +423,7 @@ pub fn server_name(exe: &Path, args: &[String]) -> String {
         }
     } else {
         (file, 0)
-    };
-    let subcommand = rest.get(after).filter(|arg| is_subcommand(arg));
-    let full = match subcommand {
-        Some(arg) => format!("{name} {arg}"),
-        None => name,
-    };
-    printable(&full).into_owned()
+    }
 }
 
 fn script_name(script: &str) -> String {
