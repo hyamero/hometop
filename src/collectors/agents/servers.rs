@@ -52,7 +52,7 @@ pub fn scan(
 ) -> Vec<DevServer> {
     let alive: HashSet<(u32, i64)> = list.iter().map(launch_key).collect();
     launches.0.retain(|key, _| alive.contains(key));
-    let by_pid: HashMap<u32, &ProcInfo> = list.iter().map(|proc| (proc.pid, proc)).collect();
+    let table = Table::of(list);
     let agent_pids: HashSet<u32> = sessions.iter().map(|session| session.pid).collect();
 
     let mut servers = Vec::new();
@@ -109,7 +109,7 @@ pub fn scan(
             .map(|listener| listener.bind)
             .max_by_key(reach)
             .unwrap_or(Bind::Loopback);
-        let launched_by = launched_by(procs, &by_pid, proc, sessions, launches);
+        let launched_by = launched_by(procs, &table.by_pid, proc, sessions, launches);
         let stale = match launched_by {
             LaunchedBy::AgentEnded { .. } => true,
             LaunchedBy::Orphaned => git::root(Path::new(&base.cwd)).is_some(),
@@ -122,7 +122,7 @@ pub fn scan(
             bind,
             launched_by,
             stale,
-            stop: stop_target(procs, list, proc.pid, &agent_pids, home, own),
+            stop: stop_in(procs, &table, proc.pid, &agent_pids, home, own),
             ..base
         });
     }
@@ -205,10 +205,15 @@ fn launched_by(
             tool: session.tool,
         };
     }
-    if let Some((id, _, name)) = launches.0.get(&key)
-        && !sessions.iter().any(|session| &session.id == id)
-    {
-        return LaunchedBy::AgentEnded { name: name.clone() };
+    if let Some((id, tool, name)) = launches.0.get(&key) {
+        return if sessions.iter().any(|session| &session.id == id) {
+            LaunchedBy::Agent {
+                session: id.clone(),
+                tool: *tool,
+            }
+        } else {
+            LaunchedBy::AgentEnded { name: name.clone() }
+        };
     }
     let in_terminal = chain.iter().any(|ancestor| {
         is_shell(ancestor)
@@ -228,6 +233,28 @@ fn is_shell(proc: &ProcInfo) -> bool {
     SHELLS.contains(&proc.name.as_str())
 }
 
+/// The listed processes by pid, and by process group with each group's members in pid order.
+struct Table<'a> {
+    by_pid: HashMap<u32, &'a ProcInfo>,
+    groups: HashMap<u32, Vec<&'a ProcInfo>>,
+}
+
+impl<'a> Table<'a> {
+    fn of(list: &'a [ProcInfo]) -> Table<'a> {
+        let mut groups: HashMap<u32, Vec<&ProcInfo>> = HashMap::new();
+        for proc in list {
+            groups.entry(proc.pgid).or_default().push(proc);
+        }
+        groups
+            .values_mut()
+            .for_each(|members| members.sort_by_key(|proc| proc.pid));
+        Table {
+            by_pid: list.iter().map(|proc| (proc.pid, proc)).collect(),
+            groups,
+        }
+    }
+}
+
 /// What stopping `server` would signal: its whole process group when that group is only the
 /// job the server belongs to, else just the server.
 pub fn stop_target(
@@ -238,10 +265,21 @@ pub fn stop_target(
     home: &Path,
     own: &Own,
 ) -> StopTarget {
+    stop_in(procs, &Table::of(list), server, agent_pids, home, own)
+}
+
+fn stop_in(
+    procs: &dyn ProcessTable,
+    table: &Table,
+    server: u32,
+    agent_pids: &HashSet<u32>,
+    home: &Path,
+    own: &Own,
+) -> StopTarget {
     let process = |reason: &str| StopTarget::Process {
         reason: reason.into(),
     };
-    let Some(target) = list.iter().find(|proc| proc.pid == server) else {
+    let Some(&target) = table.by_pid.get(&server) else {
         return process(ELSEWHERE);
     };
     if procs.path(server).is_some_and(|exe| is_docker(&exe)) {
@@ -255,10 +293,8 @@ pub fn stop_target(
         return process("its group holds hometop");
     }
 
-    let mut members: Vec<&ProcInfo> = list.iter().filter(|proc| proc.pgid == pgid).collect();
-    members.sort_by_key(|proc| proc.pid);
-    let mut names = Vec::new();
-    for member in &members {
+    let members = table.groups.get(&pgid).map_or(&[][..], Vec::as_slice);
+    for member in members {
         if member.pid == own.pid {
             return process("its group holds hometop");
         }
@@ -268,8 +304,13 @@ pub fn stop_target(
         if agent_pids.contains(&member.pid) {
             return process("its group holds an agent");
         }
+    }
+    let mut names = Vec::new();
+    let mut unreadable = false;
+    for member in members {
         let Some(exe) = procs.path(member.pid) else {
-            return process(ELSEWHERE);
+            unreadable = true;
+            continue;
         };
         if is_agent_cli(&exe, home) {
             return process("its group holds an agent");
@@ -279,10 +320,12 @@ pub fn stop_target(
         }
         names.push(server_name(&exe, &procs.args(member.pid)));
     }
+    if unreadable {
+        return process("its group holds a process hometop can't read");
+    }
 
-    let by_pid: HashMap<u32, &ProcInfo> = list.iter().map(|proc| (proc.pid, proc)).collect();
     let led_by_server_or_ancestor = pgid == server
-        || ancestors(&by_pid, target)
+        || ancestors(&table.by_pid, target)
             .iter()
             .any(|ancestor| ancestor.pid == pgid);
     let leader_listed = members.iter().any(|member| member.pid == pgid);
@@ -965,7 +1008,7 @@ mod tests {
     }
 
     #[test]
-    fn a_member_with_no_readable_path_blocks_the_job() {
+    fn an_unreadable_member_says_so() {
         let mut fake = FakeProcesses::default();
         add(&mut fake, 201, 1, 201, "/usr/local/bin/npm", &["npm"]);
         add(
@@ -977,6 +1020,65 @@ mod tests {
             &["node", "/x/s.js"],
         );
         fake.paths.remove(&201);
-        assert_eq!(stop(&fake, 202, &[]), process("its group is led elsewhere"));
+        assert_eq!(
+            stop(&fake, 202, &[]),
+            process("its group holds a process hometop can't read")
+        );
+    }
+
+    #[test]
+    fn a_shell_is_reported_even_beside_an_unreadable_member() {
+        let mut fake = FakeProcesses::default();
+        add(&mut fake, 201, 1, 201, "/usr/local/bin/npm", &["npm"]);
+        add(
+            &mut fake,
+            202,
+            201,
+            201,
+            "/usr/local/bin/node",
+            &["node", "/x/s.js"],
+        );
+        add(&mut fake, 203, 201, 201, "/bin/zsh", &["zsh"]);
+        fake.paths.remove(&201);
+        assert_eq!(stop(&fake, 202, &[]), process("its group holds a shell"));
+    }
+
+    #[test]
+    fn a_backgrounded_server_of_a_live_agent_stays_linked() {
+        let repo = test_dir("servers-bg");
+        fs::create_dir(repo.join(".git")).unwrap();
+        let mut fake = FakeProcesses::default();
+        add(&mut fake, 100, 1, 100, "/opt/tool/odd", &["odd"]);
+        add(&mut fake, 101, 100, 100, "/bin/zsh", &["zsh"]);
+        add(
+            &mut fake,
+            102,
+            101,
+            102,
+            "/usr/local/bin/node",
+            &["node", "/x/s.js"],
+        );
+        listen(&mut fake, 102, &[3000]);
+        fake.cwds.insert(102, repo.clone());
+        let sessions = [session(100, None)];
+        let mut launches = Launches::default();
+        run(&fake, &sessions, &mut launches);
+
+        fake.procs.retain(|proc| proc.pid != 101);
+        fake.procs
+            .iter_mut()
+            .find(|proc| proc.pid == 102)
+            .unwrap()
+            .ppid = 1;
+        let servers = run(&fake, &sessions, &mut launches);
+        assert_eq!(
+            servers[0].launched_by,
+            LaunchedBy::Agent {
+                session: "claude:s100".into(),
+                tool: ToolId::Claude
+            }
+        );
+        assert!(!servers[0].stale);
+        fs::remove_dir_all(repo).unwrap();
     }
 }
