@@ -71,15 +71,21 @@ impl AgentsCollector {
         for session in &mut sessions {
             session.branch = git::branch(Path::new(&session.cwd));
         }
+        self.finish_gone(&sessions, now);
+        let seen = sessions
+            .iter()
+            .map(|session| session.id.clone())
+            .chain(self.missed_once.keys().cloned())
+            .collect();
         let servers = servers::scan(
-            procs,
+            self.procs.as_ref(),
             &list,
             &sessions,
+            &seen,
             &self.env.home,
             &self.own,
             &mut self.launches,
         );
-        self.finish_gone(&sessions, now);
         AgentsSnapshot {
             sessions,
             finished_today: self.finished_today.clone(),
@@ -475,9 +481,53 @@ mod tests {
             fake.procs.retain(|proc| proc.pid != 101);
             fake.procs.iter_mut().for_each(|proc| proc.ppid = 1);
         }
-        let second = collector.run(PROC_START + 62_000.0);
+        collector.run(PROC_START + 62_000.0);
+        let third = collector.run(PROC_START + 64_000.0);
         assert!(matches!(
-            second.servers[0].launched_by,
+            third.servers[0].launched_by,
+            LaunchedBy::AgentEnded { .. }
+        ));
+    }
+
+    #[test]
+    fn a_session_missing_one_run_keeps_its_servers_linked() {
+        let env = home("agents-launch-blip");
+        let cwd = folder(&env, "p/hometop");
+        claude_session(&env, 101, &cwd);
+        let mut fake = FakeProcesses::default();
+        fake.procs.push(claude_proc(101));
+        node_server(&mut fake, 300, 101);
+        let shared = Arc::new(std::sync::Mutex::new(fake));
+        let mut collector =
+            AgentsCollector::with_own(env, Box::new(SharedFake(Arc::clone(&shared))), OWN);
+        collector.run(PROC_START + 60_000.0);
+        let agent = shared.lock().unwrap().procs[0].clone();
+        {
+            let mut fake = shared.lock().unwrap();
+            fake.procs.retain(|proc| proc.pid != 101);
+            fake.procs.iter_mut().for_each(|proc| proc.ppid = 1);
+        }
+        let blip = collector.run(PROC_START + 62_000.0);
+        assert!(blip.sessions.is_empty());
+        assert_eq!(
+            blip.servers[0].launched_by,
+            LaunchedBy::Agent {
+                session: "claude:s101".into(),
+                tool: ToolId::Claude
+            }
+        );
+        assert!(!blip.servers[0].stale);
+        shared.lock().unwrap().procs.insert(0, agent);
+        let back = collector.run(PROC_START + 64_000.0);
+        assert!(matches!(
+            back.servers[0].launched_by,
+            LaunchedBy::Agent { .. }
+        ));
+        shared.lock().unwrap().procs.retain(|proc| proc.pid != 101);
+        collector.run(PROC_START + 66_000.0);
+        let ended = collector.run(PROC_START + 68_000.0);
+        assert!(matches!(
+            ended.servers[0].launched_by,
             LaunchedBy::AgentEnded { .. }
         ));
     }

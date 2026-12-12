@@ -50,10 +50,13 @@ impl Own {
 #[derive(Default)]
 pub struct Launches(HashMap<(u32, i64), (String, ToolId, String)>);
 
+/// `seen` holds the ids of `sessions` and of any session missing from this run only, whose
+/// servers stay linked to it rather than read as outliving it.
 pub fn scan(
     procs: &dyn ProcessTable,
     list: &[ProcInfo],
     sessions: &[AgentSession],
+    seen: &HashSet<String>,
     home: &Path,
     own: &Own,
     launches: &mut Launches,
@@ -124,7 +127,7 @@ pub fn scan(
             .map(|listener| listener.bind)
             .max_by_key(reach)
             .unwrap_or(Bind::Loopback);
-        let launched_by = launched_by(&chain, proc, sessions, launches);
+        let launched_by = launched_by(&chain, proc, sessions, seen, launches);
         let stale = match launched_by {
             LaunchedBy::AgentEnded { .. } => true,
             LaunchedBy::Orphaned => root.as_deref().is_some_and(|root| is_own_repo(root, home)),
@@ -236,6 +239,7 @@ fn launched_by(
     chain: &[&ProcInfo],
     server: &ProcInfo,
     sessions: &[AgentSession],
+    seen: &HashSet<String>,
     launches: &mut Launches,
 ) -> LaunchedBy {
     let key = launch_key(server);
@@ -256,7 +260,7 @@ fn launched_by(
         };
     }
     if let Some((id, tool, name)) = launches.0.get(&key) {
-        return if sessions.iter().any(|session| &session.id == id) {
+        return if seen.contains(id) {
             LaunchedBy::Agent {
                 session: id.clone(),
                 tool: *tool,
