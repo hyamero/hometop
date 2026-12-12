@@ -13,6 +13,7 @@ use crate::prices::price_for;
 use crate::providers::FileState;
 use crate::providers::gemini::{parse_gemini_document, parse_gemini_line, tmp_dir};
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
@@ -267,12 +268,7 @@ struct Document {
 #[serde(untagged)]
 enum Content {
     Text(String),
-    Parts(Vec<Lenient<Part>>),
-}
-
-#[derive(Deserialize)]
-struct Part {
-    text: Option<String>,
+    Parts(Vec<Value>),
 }
 
 impl Content {
@@ -280,10 +276,9 @@ impl Content {
         match self {
             Content::Text(text) => title(&text),
             Content::Parts(parts) => parts
-                .into_iter()
-                .filter_map(Lenient::value)
-                .filter_map(|part| part.text)
-                .find_map(|text| title(&text)),
+                .iter()
+                .filter_map(|part| part.get("text")?.as_str())
+                .find_map(title),
         }
     }
 }
