@@ -16,6 +16,11 @@ fn threshold(at: usize) -> f64 {
     (f64::from(BAYER[at]) + 0.5) / 16.0
 }
 
+/// The same column of `BAYER` one row down, so a cell's two pixels never share a threshold.
+fn row_below(at: usize) -> usize {
+    (at + 4) & 15
+}
+
 /// A channel's 8 bits, the low ones of `value`, as one of 32 levels.
 fn level(value: u32, threshold: f64) -> u32 {
     let level = (f64::from(value & 0xff) * 31.0 / 255.0 + threshold).floor();
@@ -53,9 +58,8 @@ pub fn shader(buf: &mut Buffer, rect: Rect, mut shade: impl FnMut(u16, u16) -> u
             let x = column - rect.x;
             let upper = shade(x, y);
             let lower = shade(x, y + 1);
-            // The two pixels are dithered apart: the lower's threshold is a row down the matrix.
             let at = (usize::from(y & 3) << 2) | usize::from(x & 3);
-            let ink = packed(upper, lower, threshold(at), threshold((at + 4) & 15));
+            let ink = packed(upper, lower, threshold(at), threshold(row_below(at)));
             set_cell(buf, i32::from(column), i32::from(row), UPPER_HALF, &ink);
         }
     }

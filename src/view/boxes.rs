@@ -67,7 +67,6 @@ pub trait BoxViews {
 
 const GAP: u16 = 1;
 
-/// A growing box with no `max_rows` grows without limit.
 const UNLIMITED: i32 = i32::MAX;
 
 struct Planned<'a> {

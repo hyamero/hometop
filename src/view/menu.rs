@@ -6,6 +6,7 @@ use ratatui::layout::Rect;
 use crate::core::num::{pad_end, pad_start};
 use crate::menu::{MAIN_ITEMS, option_rows};
 use crate::state::{MenuPage, State};
+use crate::ui::draw::Ink;
 use crate::ui::layout::center;
 use crate::ui::text::{text, truncate, width_of, wrap};
 use crate::view::banner::{draw_logo, logo_size};
@@ -85,7 +86,7 @@ impl Menu<'_> {
         inner
     }
 
-    fn centered(&mut self, rect: Rect, y: i32, value: &str, ink: &crate::ui::draw::Ink) -> i32 {
+    fn centered(&mut self, rect: Rect, y: i32, value: &str, ink: &Ink) -> i32 {
         let spare = i32::from(rect.width) - i32::from(width_of(value));
         let x = i32::from(rect.x) + spare.div_euclid(2).max(0);
         text(self.buf, x, y, value, ink, Some(rect));

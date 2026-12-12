@@ -1,6 +1,7 @@
 //! The process list: PID, program, command, user, memory, a braille CPU history and
 //! CPU, for the sort and selection the state holds.
 
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::core::format::compact_bytes;
@@ -99,7 +100,7 @@ impl Cell {
     }
 }
 
-fn draw_line(buf: &mut ratatui::buffer::Buffer, x: i32, y: i32, cells: &[Cell], background: u32) {
+fn draw_line(buf: &mut Buffer, x: i32, y: i32, cells: &[Cell], background: u32) {
     let mut cursor = x;
     for (index, cell) in cells.iter().enumerate() {
         if cell.width <= 0 {
@@ -120,13 +121,7 @@ fn draw_line(buf: &mut ratatui::buffer::Buffer, x: i32, y: i32, cells: &[Cell], 
 
 /// One row of braille dots for a process's recent CPU, two samples a cell, scaled to its own peak
 /// so its rhythm shows.
-fn draw_history(
-    buf: &mut ratatui::buffer::Buffer,
-    x: i32,
-    y: i32,
-    values: &[f64],
-    background: u32,
-) {
+fn draw_history(buf: &mut Buffer, x: i32, y: i32, values: &[f64], background: u32) {
     let dots = HISTORY_WIDTH as usize * 2;
     let recent = &values[values.len().saturating_sub(dots)..];
     let ceiling = recent.iter().fold(QUIET_CEILING, |top, &v| js_max(top, v));
@@ -245,7 +240,7 @@ fn row(proc: &Proc, layout: &Columns, selected: bool) -> Vec<Cell> {
     ]
 }
 
-fn draw_counter(buf: &mut ratatui::buffer::Buffer, rect: Rect, label: &str, look: &Inks) {
+fn draw_counter(buf: &mut Buffer, rect: Rect, label: &str, look: &Inks) {
     let y = i32::from(rect.y) + i32::from(rect.height) - 1;
     let x = i32::from(rect.x) + i32::from(rect.width) - 3 - i32::from(width_of(label));
     text(buf, x, y, "┤", &look.border, None);
