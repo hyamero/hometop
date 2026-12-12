@@ -34,7 +34,7 @@
  │   :5173 :24678  vite         hometop-web  3d  stale · agent ended                                                                                                                                  │
  │   :8080         http.server  research     9d  stale · orphaned     all interfaces                                                                                                                  │
  │   :3000         next dev     blog         2h  ○ claude                                                                                                                                             │
- │   :54321        docker       docker       5d  docker                                                                                                                                               │
+ │   :54321        docker                    5d  docker                                                                                                                                               │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ╭─┤⁴limits├────────────────────────────────────╮ ╭─┤⁵history · 30 days├──────────────────────────────────────────────────────────────────────────────────────────────────────┤72.0M tokens · $90.87├─╮
  │ ● Claude · Max                               │ │   model                   today        7 days       30 days  5.0M  · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · ·  │
@@ -84,7 +84,7 @@ d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*7 1e3525*163 8f8f8f*11 e5c07b*10 1e3525*3 d4d4
 d4d4d4*1 1e3525*1 d4d4d4*3 f2f2f2*12 d4d4d4*2 f2f2f2*4 d4d4d4*9 8f8f8f*11 d4d4d4*2 8f8f8f*2 d4d4d4*2 e5c07b*19 d4d4d4*130 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*3 f2f2f2*5 d4d4d4*9 f2f2f2*11 d4d4d4*2 8f8f8f*8 d4d4d4*5 8f8f8f*2 d4d4d4*2 e5c07b*16 d4d4d4*5 4a4a4a*14 d4d4d4*114 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*3 f2f2f2*5 d4d4d4*9 f2f2f2*8 d4d4d4*5 8f8f8f*4 d4d4d4*9 8f8f8f*2 d4d4d4*2 d9825b*8 d4d4d4*141 1e3525*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 f2f2f2*6 d4d4d4*8 f2f2f2*6 d4d4d4*7 8f8f8f*6 d4d4d4*7 8f8f8f*2 d4d4d4*2 4a4a4a*6 d4d4d4*143 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 f2f2f2*6 d4d4d4*8 f2f2f2*6 d4d4d4*20 8f8f8f*2 d4d4d4*2 4a4a4a*6 d4d4d4*143 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*198 d4d4d4*1
 d4d4d4*1 403622*3 6cbf84*1 f2f2f2*6 403622*38 d4d4d4*1 222d45*3 6cbf84*1 f2f2f2*17 222d45*104 8f8f8f*21 222d45*3 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*2 f2f2f2*12 d4d4d4*31 403622*1 d4d4d4*1 222d45*1 d4d4d4*3 5c5c5c*5 d4d4d4*19 5c5c5c*5 d4d4d4*8 5c5c5c*6 d4d4d4*7 5c5c5c*7 d4d4d4*2 5c5c5c*4 d4d4d4*2 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*2 222d45*1 d4d4d4*1
