@@ -1,14 +1,17 @@
 //! A box's border and title row: its raised number and name, buttons, and a label
 //! on the right.
 
+use std::borrow::Cow;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::core::num::utf16_len;
 use crate::ui::draw::{Ink, paint, rounded_box};
 use crate::ui::text::{text, width_of};
+use crate::view::chart::Series;
 use crate::view::clicks::{Action, Clicks};
-use crate::view::palette::Inks;
+use crate::view::palette::{Inks, MUTED, color_ink, tint};
 
 /// A title button. A one-character hotkey colours its first match in the label; a longer one
 /// colours every character it lists.
@@ -19,13 +22,51 @@ pub struct Button<'a> {
     pub on_press: Option<Action>,
 }
 
+/// A run of the title's right-hand label in one colour.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Segment<'a> {
+    pub text: Cow<'a, str>,
+    pub color: u32,
+}
+
+impl<'a> Segment<'a> {
+    pub fn muted(text: impl Into<Cow<'a, str>>) -> Self {
+        Segment {
+            text: text.into(),
+            color: MUTED,
+        }
+    }
+
+    fn width(&self) -> i32 {
+        i32::from(width_of(&self.text))
+    }
+}
+
+/// One `● name` entry per series, for a title's right-hand label.
+pub fn legend(series: &[Series]) -> Vec<Segment<'static>> {
+    let mut segments = Vec::new();
+    for (index, entry) in series.iter().enumerate() {
+        if index > 0 {
+            segments.push(Segment::muted("  "));
+        }
+        segments.push(Segment {
+            text: Cow::Borrowed("● "),
+            color: entry.color,
+        });
+        let name = entry.legend.as_ref().unwrap_or(&entry.name);
+        segments.push(Segment::muted(name.clone()));
+    }
+    segments
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BoxTitle<'a> {
     pub number: Option<u32>,
     pub name: &'a str,
     pub buttons: Vec<Button<'a>>,
-    pub right: Option<&'a str>,
+    pub right: Vec<Segment<'a>>,
     pub border: Option<Ink>,
+    pub accent: Option<u32>,
 }
 
 /// The rect a box draws into, and the column after its title's last segment.
@@ -95,14 +136,22 @@ pub fn draw_box_frame(
     clicks: &mut Clicks,
 ) -> BoxInner {
     paint(buf, rect, &look.plain);
-    let border = title.border.unwrap_or(look.border);
+    let border = title
+        .accent
+        .map(|accent| color_ink(tint(accent)))
+        .or(title.border)
+        .unwrap_or(look.border);
     rounded_box(buf, rect, &border);
     let y = i32::from(rect.y);
     let limit = i32::from(rect.x) + i32::from(rect.width) - 2;
     let number = title.number.map(superscript).unwrap_or_default();
     let name = format!("{number}{}", title.name);
-    let right = title.right.filter(|right| !right.is_empty());
-    let right_width = right.map_or(0, |right| segment_width(right) + 1);
+    let right_text_width: i32 = title.right.iter().map(Segment::width).sum();
+    let right_width = if right_text_width == 0 {
+        0
+    } else {
+        right_text_width + 3
+    };
     let mut x = i32::from(rect.x) + 2;
     if x + segment_width(&name) <= limit {
         x = text(buf, x, y, "┤", &border, None);
@@ -116,14 +165,20 @@ pub fn draw_box_frame(
         }
         x = draw_button(buf, x, y, button, look, &border, clicks) + 1;
     }
-    if let Some(right) = right
-        && x + right_width <= limit + 1
-    {
-        let right_x = i32::from(rect.x) + i32::from(rect.width) - 2 - segment_width(right);
-        text(buf, right_x, y, "┤", &border, None);
-        text(buf, right_x + 1, y, right, &look.muted, None);
-        let after = right_x + 1 + i32::from(width_of(right));
-        text(buf, after, y, "├", &border, None);
+    if right_width > 0 && x + right_width <= limit + 1 {
+        let right_x = i32::from(rect.x) + i32::from(rect.width) - 4 - right_text_width;
+        let mut cursor = text(buf, right_x, y, "┤", &border, None);
+        for segment in &title.right {
+            cursor = text(
+                buf,
+                cursor,
+                y,
+                &segment.text,
+                &color_ink(segment.color),
+                None,
+            );
+        }
+        text(buf, cursor, y, "├", &border, None);
     }
     BoxInner {
         rect: box_inner(rect),
@@ -152,8 +207,10 @@ pub fn menu_button() -> Button<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::draw::color;
     use crate::ui::screen::Screen;
-    use crate::view::palette::inks;
+    use crate::view::palette::{CLAY, GREEN, HOTKEY, MUTED, WHITE, inks};
+    use ratatui::style::Modifier;
 
     #[test]
     fn superscript_writes_box_numbers_raised() {
@@ -168,8 +225,9 @@ mod tests {
             number: Some(1),
             name: "mac",
             buttons: vec![menu_button()],
-            right: Some("up 7d"),
+            right: vec![Segment::muted("up 7d")],
             border: None,
+            accent: None,
         };
         let area = buf.area;
         draw_box_frame(&mut buf, area, &title, inks(), &mut clicks);
@@ -197,5 +255,69 @@ mod tests {
             .map(|(index, ch)| is_hotkey(&button, ch, index))
             .collect();
         assert_eq!(marked, [true, false, false, false, false, false, true]);
+    }
+
+    fn fg(buf: &Buffer, x: u16) -> ratatui::style::Color {
+        buf[(x, 0)].fg
+    }
+
+    #[test]
+    fn an_accent_tints_corners_and_brackets() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 20, 3));
+        let title = BoxTitle {
+            number: Some(1),
+            name: "ai",
+            accent: Some(GREEN),
+            ..BoxTitle::default()
+        };
+        let area = buf.area;
+        draw_box_frame(&mut buf, area, &title, inks(), &mut Clicks::default());
+        let tinted = color(Some(tint(GREEN)));
+        assert_eq!(buf[(0, 0)].symbol(), "╭");
+        assert_eq!(fg(&buf, 0), tinted);
+        assert_eq!(buf[(2, 0)].symbol(), "┤");
+        assert_eq!(fg(&buf, 2), tinted);
+        assert_eq!(fg(&buf, 3), color(Some(HOTKEY)));
+        assert_eq!(fg(&buf, 4), color(Some(WHITE)));
+        assert!(buf[(4, 0)].modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn right_segments_keep_their_colours() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 40, 3));
+        let title = BoxTitle {
+            name: "ai",
+            right: vec![
+                Segment {
+                    text: "claude".into(),
+                    color: CLAY,
+                },
+                Segment::muted(" · opus"),
+            ],
+            ..BoxTitle::default()
+        };
+        let area = buf.area;
+        draw_box_frame(&mut buf, area, &title, inks(), &mut Clicks::default());
+        let top = &Screen::from_buffer(&buf).text[0];
+        assert!(top.ends_with("claude · opus├─╮"), "{top}");
+        let at = |needle: &str| top[..top.find(needle).expect(needle)].chars().count() as u16;
+        assert_eq!(fg(&buf, at("claude")), color(Some(CLAY)));
+        assert_eq!(fg(&buf, at("opus")), color(Some(MUTED)));
+    }
+
+    #[test]
+    fn legend_marks_each_series() {
+        let series = |name: &str, color| Series {
+            name: name.to_string(),
+            color,
+            values: Vec::new(),
+            legend: None,
+        };
+        let segments = legend(&[series("in", GREEN), series("out", CLAY)]);
+        let flat: String = segments.iter().map(|s| s.text.as_ref()).collect();
+        assert_eq!(flat, "● in  ● out");
+        assert_eq!(segments[0].color, GREEN);
+        assert_eq!(segments[1].color, MUTED);
+        assert_eq!(segments[3].color, CLAY);
     }
 }

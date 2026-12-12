@@ -9,7 +9,7 @@ use crate::state::State;
 use crate::ui::color::shader;
 use crate::ui::text::text;
 use crate::view::clicks::{Action, Clicks};
-use crate::view::frame::{BoxTitle, Button, box_inner, draw_box_frame};
+use crate::view::frame::{BoxTitle, Button, Segment, box_inner, draw_box_frame};
 use crate::view::palette::Inks;
 use crate::wallpaper::canvas::{Canvas, grade, rain, snow};
 use crate::wallpaper::catalog::{SceneInfo, find_scene};
@@ -302,8 +302,9 @@ fn draw_pond_frame(
         number: at.number,
         name: &name,
         buttons,
-        right: Some(&right),
+        right: vec![Segment::muted(&right)],
         border: None,
+        accent: None,
     };
     draw_box_frame(buf, at.rect, &title, look, clicks).rect
 }

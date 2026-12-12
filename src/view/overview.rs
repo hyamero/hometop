@@ -15,7 +15,7 @@ use crate::ui::text::text;
 use crate::view::ai::draw_token_chart;
 use crate::view::banner::{BANNER_ROWS, draw_banner};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
-use crate::view::frame::{BoxTitle, draw_box_frame, menu_button};
+use crate::view::frame::{BoxTitle, Segment, draw_box_frame, menu_button};
 use crate::view::machine::{
     MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
 };
@@ -82,8 +82,9 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
         number: Some(number),
         name: "mac",
         buttons: vec![menu_button()],
-        right: right.as_deref(),
+        right: right.as_deref().map(Segment::muted).into_iter().collect(),
         border: None,
+        accent: None,
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
     let name = owner_name(state);
@@ -265,7 +266,7 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
     let title = BoxTitle {
         number: Some(number),
         name: "github",
-        right: Some(&right),
+        right: vec![Segment::muted(&right)],
         ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
