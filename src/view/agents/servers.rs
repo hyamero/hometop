@@ -38,7 +38,6 @@ enum Column {
     Interfaces,
 }
 
-/// Left to right.
 const ORDER: [Column; 6] = [
     Column::Ports,
     Column::Name,
@@ -48,13 +47,13 @@ const ORDER: [Column; 6] = [
     Column::Interfaces,
 ];
 
-/// First dropped first; the launcher goes only when nothing else is left to drop but the name.
+/// The launcher goes last: it is what marks a server stale.
 const DROPPED: [Column; 5] = [
     Column::Interfaces,
     Column::Uptime,
     Column::Project,
-    Column::Launcher,
     Column::Name,
+    Column::Launcher,
 ];
 
 fn ports_of(server: &DevServer) -> String {
@@ -328,6 +327,18 @@ mod tests {
             assert!(screen.contains(kept), "{kept}\n{screen}");
         }
         for dropped in ["blog", "all interfaces", "2h"] {
+            assert!(!screen.contains(dropped), "{dropped}\n{screen}");
+        }
+    }
+
+    #[test]
+    fn the_launcher_outlasts_the_name() {
+        let buf = servers_box(&with_agents(SIX), 44, 8);
+        let screen = lines(&buf).join("\n");
+        for kept in [":5173 :24678", "stale · agent ended", "○ claude"] {
+            assert!(screen.contains(kept), "{kept}\n{screen}");
+        }
+        for dropped in ["next dev", "http.server"] {
             assert!(!screen.contains(dropped), "{dropped}\n{screen}");
         }
     }
