@@ -1,3 +1,4 @@
+use crate::collectors::agents::model::{AgentSession, AgentState, AgentsSnapshot};
 use crate::config::{Config, default_config};
 use crate::core::greeting::Owner;
 use crate::core::num::{js_sort_by, truthy};
@@ -228,6 +229,24 @@ pub struct State {
     /// The built-in scenes; the app appends the custom ones it finds.
     #[serde(skip, default = "builtin_scenes")]
     pub scenes: Vec<SceneInfo>,
+    #[serde(default)]
+    pub agents: Agents,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Agents {
+    pub snapshot: Option<AgentsSnapshot>,
+    /// A session id, so the selection stays on a session as rows move.
+    pub selected: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentStep {
+    Up,
+    Down,
+    First,
+    Last,
 }
 
 pub const HISTORY_LENGTH: usize = 120;
@@ -279,7 +298,91 @@ pub fn initial_state(now: f64, owner: Owner, config: Config) -> State {
         temps: None,
         temps_readable: false,
         scenes: builtin_scenes(),
+        agents: Agents::default(),
     }
+}
+
+pub fn record_agents(state: &mut State, snapshot: AgentsSnapshot) {
+    let old_row = state.agents.selected.as_ref().and_then(|id| {
+        agent_order(state)
+            .iter()
+            .position(|session| &session.id == id)
+    });
+    state.agents.snapshot = Some(snapshot);
+    let order = agent_order(state);
+    let still_there = state
+        .agents
+        .selected
+        .as_ref()
+        .is_some_and(|id| order.iter().any(|session| &session.id == id));
+    if still_there {
+        return;
+    }
+    let successor = old_row.and_then(|row| order.get(row).or(order.last()));
+    state.agents.selected = successor.map(|session| session.id.clone());
+}
+
+fn draw_group(state: AgentState) -> u8 {
+    match state {
+        AgentState::Approve | AgentState::YourTurn => 0,
+        AgentState::Stuck => 1,
+        AgentState::Working => 2,
+        AgentState::Background => 3,
+        AgentState::Idle => 4,
+    }
+}
+
+/// Sessions in the order the tab draws them, without the unticked tools'.
+pub fn agent_order(state: &State) -> Vec<&AgentSession> {
+    let Some(snapshot) = &state.agents.snapshot else {
+        return Vec::new();
+    };
+    let mut shown: Vec<&AgentSession> = snapshot
+        .sessions
+        .iter()
+        .filter(|session| !state.config.unticked_tools.contains(&session.tool))
+        .collect();
+    shown.sort_by(|a, b| {
+        let newest_first = matches!(a.state, AgentState::Working | AgentState::Idle);
+        let by_age = if newest_first {
+            b.state_since.total_cmp(&a.state_since)
+        } else {
+            a.state_since.total_cmp(&b.state_since)
+        };
+        draw_group(a.state).cmp(&draw_group(b.state)).then(by_age)
+    });
+    shown
+}
+
+pub fn needs_you(state: &State) -> usize {
+    agent_order(state)
+        .iter()
+        .filter(|session| matches!(session.state, AgentState::Approve | AgentState::YourTurn))
+        .count()
+}
+
+/// Whether the selection moved.
+pub fn select_agent(state: &mut State, step: AgentStep) -> bool {
+    let order = agent_order(state);
+    if order.is_empty() {
+        return false;
+    }
+    let current = state
+        .agents
+        .selected
+        .as_ref()
+        .and_then(|id| order.iter().position(|session| &session.id == id));
+    let last = order.len() - 1;
+    let target = match (step, current) {
+        (AgentStep::First, _) | (AgentStep::Down, None) => 0,
+        (AgentStep::Last, _) | (AgentStep::Up, None) => last,
+        (AgentStep::Up, Some(row)) => row.saturating_sub(1),
+        (AgentStep::Down, Some(row)) => (row + 1).min(last),
+    };
+    let id = order[target].id.clone();
+    let moved = state.agents.selected.as_ref() != Some(&id);
+    state.agents.selected = Some(id);
+    moved
 }
 
 /// The state the golden screens were recorded with (`tests/golden/fixture-state.json`).
@@ -793,5 +896,182 @@ mod tests {
         assert!(shows_temps(&state));
         state.config.temps = Some(false);
         assert!(!shows_temps(&state));
+    }
+
+    fn session(id: &str, tool: ToolId, state: AgentState, since: f64) -> AgentSession {
+        AgentSession {
+            id: id.to_string(),
+            tool,
+            project: "p".to_string(),
+            cwd: "/p".to_string(),
+            branch: None,
+            title: None,
+            model: None,
+            state,
+            state_since: since,
+            doing: None,
+            context: None,
+            tokens: Default::default(),
+            cost: None,
+            started_at: 0.0,
+            timeline: Vec::new(),
+            timeline_hidden: false,
+        }
+    }
+
+    fn snapshot(sessions: Vec<AgentSession>) -> AgentsSnapshot {
+        AgentsSnapshot {
+            sessions,
+            finished_today: Vec::new(),
+            taken_at: 0.0,
+        }
+    }
+
+    fn ids(state: &State) -> Vec<&str> {
+        agent_order(state).iter().map(|s| s.id.as_str()).collect()
+    }
+
+    #[test]
+    fn the_fixture_state_has_no_agents() {
+        assert!(fixture_state().agents.snapshot.is_none());
+    }
+
+    #[test]
+    fn sessions_are_drawn_by_group_then_age() {
+        let mut state = fixture_state();
+        record_agents(
+            &mut state,
+            snapshot(vec![
+                session("claude:idle-old", ToolId::Claude, AgentState::Idle, 1.0),
+                session("claude:idle-new", ToolId::Claude, AgentState::Idle, 2.0),
+                session("claude:bg", ToolId::Claude, AgentState::Background, 3.0),
+                session("claude:work-old", ToolId::Claude, AgentState::Working, 1.0),
+                session("claude:work-new", ToolId::Claude, AgentState::Working, 2.0),
+                session("claude:stuck-new", ToolId::Claude, AgentState::Stuck, 9.0),
+                session("claude:stuck-old", ToolId::Claude, AgentState::Stuck, 4.0),
+                session("claude:turn", ToolId::Claude, AgentState::YourTurn, 6.0),
+                session("claude:ask", ToolId::Claude, AgentState::Approve, 5.0),
+            ]),
+        );
+        assert_eq!(
+            ids(&state),
+            [
+                "claude:ask",
+                "claude:turn",
+                "claude:stuck-old",
+                "claude:stuck-new",
+                "claude:work-new",
+                "claude:work-old",
+                "claude:bg",
+                "claude:idle-new",
+                "claude:idle-old",
+            ]
+        );
+    }
+
+    #[test]
+    fn selection_follows_the_session_not_the_row() {
+        let mut state = fixture_state();
+        let working = |id: &str, since| session(id, ToolId::Claude, AgentState::Working, since);
+        record_agents(
+            &mut state,
+            snapshot(vec![
+                working("claude:a", 3.0),
+                working("claude:b", 2.0),
+                working("claude:c", 1.0),
+            ]),
+        );
+        state.agents.selected = Some("claude:b".to_string());
+        record_agents(
+            &mut state,
+            snapshot(vec![
+                working("claude:a", 5.0),
+                working("claude:d", 4.0),
+                working("claude:c", 3.0),
+                working("claude:b", 2.0),
+            ]),
+        );
+        assert_eq!(state.agents.selected.as_deref(), Some("claude:b"));
+        assert_eq!(ids(&state)[3], "claude:b");
+    }
+
+    #[test]
+    fn a_finished_selection_moves_to_the_next_row() {
+        let mut state = fixture_state();
+        let working = |id: &str, since| session(id, ToolId::Claude, AgentState::Working, since);
+        record_agents(
+            &mut state,
+            snapshot(vec![
+                working("claude:a", 3.0),
+                working("claude:b", 2.0),
+                working("claude:c", 1.0),
+            ]),
+        );
+        state.agents.selected = Some("claude:b".to_string());
+        record_agents(
+            &mut state,
+            snapshot(vec![working("claude:a", 3.0), working("claude:c", 1.0)]),
+        );
+        assert_eq!(state.agents.selected.as_deref(), Some("claude:c"));
+        state.agents.selected = Some("claude:c".to_string());
+        record_agents(&mut state, snapshot(vec![working("claude:a", 3.0)]));
+        assert_eq!(state.agents.selected.as_deref(), Some("claude:a"));
+        record_agents(&mut state, snapshot(Vec::new()));
+        assert_eq!(state.agents.selected, None);
+    }
+
+    #[test]
+    fn unticked_tools_are_not_shown_or_counted() {
+        let mut state = fixture_state();
+        record_agents(
+            &mut state,
+            snapshot(vec![
+                session("claude:a", ToolId::Claude, AgentState::Approve, 1.0),
+                session("codex:a", ToolId::Codex, AgentState::Approve, 2.0),
+            ]),
+        );
+        assert_eq!(needs_you(&state), 2);
+        state.config.unticked_tools = vec![ToolId::Codex];
+        assert_eq!(ids(&state), ["claude:a"]);
+        assert_eq!(needs_you(&state), 1);
+    }
+
+    #[test]
+    fn needs_you_counts_approve_and_your_turn_only() {
+        let mut state = fixture_state();
+        let states = [
+            AgentState::Approve,
+            AgentState::YourTurn,
+            AgentState::Stuck,
+            AgentState::Working,
+            AgentState::Idle,
+            AgentState::Background,
+        ];
+        let sessions = states
+            .iter()
+            .enumerate()
+            .map(|(i, s)| session(&format!("claude:{i}"), ToolId::Claude, *s, 0.0))
+            .collect();
+        record_agents(&mut state, snapshot(sessions));
+        assert_eq!(needs_you(&state), 2);
+    }
+
+    #[test]
+    fn selecting_steps_and_clamps_through_the_order() {
+        let mut state = fixture_state();
+        let working = |id: &str, since| session(id, ToolId::Claude, AgentState::Working, since);
+        record_agents(
+            &mut state,
+            snapshot(vec![working("claude:a", 3.0), working("claude:b", 2.0)]),
+        );
+        assert!(select_agent(&mut state, AgentStep::Down));
+        assert_eq!(state.agents.selected.as_deref(), Some("claude:a"));
+        assert!(select_agent(&mut state, AgentStep::Down));
+        assert!(!select_agent(&mut state, AgentStep::Down));
+        assert_eq!(state.agents.selected.as_deref(), Some("claude:b"));
+        assert!(select_agent(&mut state, AgentStep::First));
+        assert!(select_agent(&mut state, AgentStep::Last));
+        assert!(select_agent(&mut state, AgentStep::Up));
+        assert_eq!(state.agents.selected.as_deref(), Some("claude:a"));
     }
 }

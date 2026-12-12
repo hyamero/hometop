@@ -1,0 +1,140 @@
+use super::model::{
+    APPROVAL_GRACE_MS, AgentState, IDLE_AFTER_MS, LONG_TOOL_STUCK_AFTER_MS, STUCK_AFTER_MS,
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending {
+    pub at: f64,
+    pub can_prompt: bool,
+    pub auto_allowed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signals {
+    pub turn_done: bool,
+    pub since: f64,
+    pub pending: Option<Pending>,
+    pub fresh_child_since: Option<f64>,
+    pub last_growth: f64,
+    pub interactive: bool,
+}
+
+/// The state a session is in at `now` and the time it began.
+pub fn classify(signals: &Signals, now: f64) -> (AgentState, f64) {
+    if !signals.interactive {
+        return (AgentState::Background, signals.since);
+    }
+    if signals.turn_done {
+        return if now - signals.since >= IDLE_AFTER_MS {
+            (AgentState::Idle, signals.since + IDLE_AFTER_MS)
+        } else {
+            (AgentState::YourTurn, signals.since)
+        };
+    }
+    if let Some(pending) = &signals.pending {
+        if let Some(child_since) = signals.fresh_child_since {
+            return if now - child_since >= LONG_TOOL_STUCK_AFTER_MS {
+                (AgentState::Stuck, child_since + LONG_TOOL_STUCK_AFTER_MS)
+            } else {
+                (AgentState::Working, child_since)
+            };
+        }
+        let waits_for_approval = pending.can_prompt && !pending.auto_allowed;
+        return if waits_for_approval && now - pending.at >= APPROVAL_GRACE_MS {
+            (AgentState::Approve, pending.at)
+        } else {
+            (AgentState::Working, pending.at)
+        };
+    }
+    if now - signals.last_growth >= STUCK_AFTER_MS {
+        (AgentState::Stuck, signals.last_growth)
+    } else {
+        (AgentState::Working, signals.last_growth)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn busy() -> Signals {
+        Signals {
+            turn_done: false,
+            since: 0.0,
+            pending: None,
+            fresh_child_since: None,
+            last_growth: 0.0,
+            interactive: true,
+        }
+    }
+
+    fn pending(at: f64, can_prompt: bool, auto_allowed: bool) -> Option<Pending> {
+        Some(Pending {
+            at,
+            can_prompt,
+            auto_allowed,
+        })
+    }
+
+    #[test]
+    fn background_sessions_never_need_you() {
+        let s = Signals {
+            turn_done: true,
+            since: 5.0,
+            interactive: false,
+            ..busy()
+        };
+        assert_eq!(classify(&s, 9_999_999.0), (AgentState::Background, 5.0));
+    }
+
+    #[test]
+    fn your_turn_turns_idle_after_thirty_minutes() {
+        let s = Signals {
+            turn_done: true,
+            ..busy()
+        };
+        assert_eq!(classify(&s, 1_799_999.0), (AgentState::YourTurn, 0.0));
+        assert_eq!(classify(&s, 1_800_000.0), (AgentState::Idle, 1_800_000.0));
+    }
+
+    #[test]
+    fn a_running_tool_is_only_stuck_after_thirty_minutes() {
+        let s = Signals {
+            pending: pending(0.0, true, false),
+            fresh_child_since: Some(0.0),
+            ..busy()
+        };
+        assert_eq!(classify(&s, 1_799_999.0), (AgentState::Working, 0.0));
+        assert_eq!(classify(&s, 1_800_000.0), (AgentState::Stuck, 1_800_000.0));
+    }
+
+    #[test]
+    fn a_pending_bash_with_no_child_waits_for_approval_after_the_grace() {
+        let s = Signals {
+            pending: pending(10_000.0, true, false),
+            last_growth: 10_000.0,
+            ..busy()
+        };
+        assert_eq!(classify(&s, 12_999.0).0, AgentState::Working);
+        assert_eq!(classify(&s, 13_000.0), (AgentState::Approve, 10_000.0));
+    }
+
+    #[test]
+    fn auto_allowed_or_non_prompting_tools_never_wait_for_approval() {
+        for (can_prompt, auto_allowed) in [(true, true), (false, false), (false, true)] {
+            let s = Signals {
+                pending: pending(10_000.0, can_prompt, auto_allowed),
+                last_growth: 10_000.0,
+                ..busy()
+            };
+            assert_eq!(classify(&s, 60_000.0), (AgentState::Working, 10_000.0));
+        }
+    }
+
+    #[test]
+    fn a_silent_busy_session_is_stuck_after_five_minutes() {
+        let s = busy();
+        assert_eq!(classify(&s, 299_999.0), (AgentState::Working, 0.0));
+        assert_eq!(classify(&s, 300_000.0), (AgentState::Stuck, 0.0));
+    }
+}

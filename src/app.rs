@@ -25,7 +25,7 @@ use crate::keys::{Key, from_crossterm, is_quit, matches_shortcut, pasted};
 use crate::providers::detect_tools;
 use crate::state::{
     Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, handle_key, initial_state,
-    record_processes,
+    record_agents, record_processes,
 };
 use crate::ui::render::{Renderer, color_depth};
 use crate::view::wallpaper::{delay_ms, is_idle};
@@ -383,6 +383,7 @@ impl App {
                 };
             }
             Event::Github(Err(error)) => state.github.error = Some(error),
+            Event::Agents(snapshot) => record_agents(state, snapshot),
         }
         self.dashboard.changed();
         Ok(Turn::Continue)

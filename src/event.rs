@@ -1,6 +1,7 @@
 //! What the input, signal and collector threads send to the main thread, over one
 //! `std::sync::mpsc` channel.
 
+use crate::collectors::agents::model::AgentsSnapshot;
 use crate::core::types::{Limits, ToolId};
 use crate::state::{Calendar, Proc, SystemSample, Temps, UsageSnapshot};
 
@@ -23,4 +24,5 @@ pub enum Event {
     Usage(UsageSnapshot),
     UsageError(String),
     Github(Result<Calendar, String>),
+    Agents(AgentsSnapshot),
 }
