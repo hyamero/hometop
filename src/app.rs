@@ -32,7 +32,7 @@ use crate::view::wallpaper::{delay_ms, is_idle};
 use crate::view::{Drawn, Ui};
 use crate::wallpaper::custom::Library;
 
-use collectors::{Collectors, clock_delay, temps_wanted, wants_processes};
+use collectors::{Collectors, agents_visible, clock_delay, temps_wanted, wants_processes};
 use terminal::{SignalAction, Stop};
 
 /// `Date.now()`: whole epoch milliseconds, which scene time and the clock are measured in.
@@ -401,6 +401,7 @@ impl App {
         if let Some(collectors) = &self.collectors {
             if reaction.tab_changed {
                 collectors.set_wants_processes(wants_processes(state));
+                collectors.set_agents_visible(agents_visible(state));
                 collectors.tab_changed();
             }
             if let Some(before) = &reaction.config_before {
