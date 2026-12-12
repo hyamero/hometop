@@ -6,6 +6,7 @@ pub mod gemini;
 pub mod git;
 pub mod model;
 pub mod opencode;
+pub mod servers;
 pub mod tail;
 
 use std::collections::{HashMap, HashSet};
@@ -65,6 +66,7 @@ impl AgentsCollector {
             sessions,
             finished_today: self.finished_today.clone(),
             taken_at: now,
+            servers: Vec::new(),
         }
     }
 
