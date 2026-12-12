@@ -23,22 +23,27 @@ jobs:
         with:
           node-version: 24
 
-      - run: >
-          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
-          --target aarch64-apple-darwin,x86_64-apple-darwin
+      - run: |
+          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy \
+            --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default 1.95
+
+      # Only main saves, so pull requests start from main's cache and don't crowd it out.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Every target's crates, so the notices test's `cargo tree --offline` can read the x86_64 ones.
-      - run: cargo +1.95 fetch
+      - run: cargo fetch
 
-      - run: cargo +1.95 fmt --check
+      - run: cargo fmt --check
 
-      - run: cargo +1.95 clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets -- -D warnings
 
-      - run: cargo +1.95 test
+      - run: cargo test
 
-      - run: cargo +1.95 build --release --target aarch64-apple-darwin
-
-      - run: cargo +1.95 build --release --target x86_64-apple-darwin
+      # One cargo for both targets runs their single-threaded LTO steps side by side.
+      - run: cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin
 
       - run: >
           scripts/stage-npm.sh npm/dist
