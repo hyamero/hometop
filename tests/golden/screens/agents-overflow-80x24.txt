@@ -2,54 +2,53 @@
  hometop   Overview  System  Agents 3           evening, octo · Wed 9 Dec 18:42
                             ▔▔▔▔▔▔▔▔▔▔
  ╭─┤¹agents├─┤menu├──┤16 running├─╮ ╭─┤²docs├───┤gemini · opus · ~/code/docs├─╮
- │   ○ scratch     gemini      6m │ │ ○ idle · for 9m                         │
- │   ○ cli         codex       7m │ │   finished its turn at 18:32            │
- │   ○ ops         claude     10m │ │ task number 12          started 30m ago │
- │   ○ web         codex      10m │ │ context                               — │
- │   ○ mobile      claude     11m │ │                                         │
- │ background · 1                 │ │ tokens  in 0  out 0  cache read 0  —    │
- │   ○ site        claude      7m │ │ timeline                                │
- │ idle · 2                       │ │ no tool calls yet                       │
- │   ○ bench       claude      8m │ │                                         │
+ │   ○ cli         codex       7m │ │ ○ idle · for 9m                         │
+ │   ○ ops         claude     10m │ │   finished its turn at 18:32            │
+ │   ○ web         codex      10m │ │ task number 12          started 30m ago │
+ │   ○ mobile      claude     11m │ │ context                               — │
+ │ background · 1                 │ │                                         │
+ │   ○ site        claude      7m │ │ tokens  in 0  out 0  cache read 0  —    │
+ │ idle · 2                       │ │ timeline                                │
+ │   ○ bench       claude      8m │ │ no tool calls yet                       │
  │ ▸ ○ docs        gemini      9m │ │                                         │
  │ finished today · 1  old-site   │ │                                         │
  ╰────────────────────────────────╯ ╰─────────────────────────────────────────╯
- ╭─┤³limits├──────────────────────╮ ╭─┤⁴history · 30 days├────────────────────╮
+ ╭─┤³servers├─────────────────────────────────────────────────────────────────╮
+ │ no dev servers listening                                                   │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+ ╭─┤⁴limits├──────────────────────╮ ╭─┤⁵history · 30 days├────────────────────╮
  │ claude 5h         ■■■■■■■   5% │ │   model                   30 days       │
  │ claude week       ■■■■■■■  53% │ │ ● claude-opus-5-5    61.8M $83.95       │
  │ claude week Fable ■■■■■■■   0% │ │ ● claude-sonnet-5-5    4.8M $3.26       │
  │ codex 5h          ■■■■■■■  31% │ │ ● gpt-6.2-sol          5.4M $3.67       │
- │ codex week        ■■■■■■■  12% │ │                                         │
- │ copilot chat      ■■■■■■■  12% │ │                                         │
  ╰────────────────────────────────╯ ╰─────────────────────────────────────────╯
- ¹agents  ²session  ³limits  ⁴history          m menu  ? help  tab next  q quit
+ ¹agents  ²session  ³servers  ⁴limits  ⁵history        m menu  ? help  tab next
 f2f2f2*9 d4d4d4*1 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1 f2f2f2*6 e5c07b*1 f2f2f2*1 d4d4d4*10 8f8f8f*31 d4d4d4*1
 d4d4d4*28 6cbf84*10 d4d4d4*42
 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*3 6cbf84*1 8f8f8f*3 1e3525*4 8f8f8f*10 1e3525*3 d4d4d4*1 2f2743*3 6cbf84*1 f2f2f2*4 2f2743*5 a98bf0*6 8f8f8f*21 2f2743*3 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 acacac*7 d4d4d4*5 a98bf0*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 4a4a4a*1 f2f2f2*5 8f8f8f*9 d4d4d4*25 2f2743*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 9e9e9e*3 d4d4d4*9 7aa2f7*5 d4d4d4*7 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 5c5c5c*28 d4d4d4*12 2f2743*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 909090*3 d4d4d4*9 d9825b*6 d4d4d4*5 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 f2f2f2*14 d4d4d4*10 5c5c5c*15 d4d4d4*1 2f2743*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 828282*3 d4d4d4*9 7aa2f7*5 d4d4d4*6 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 f2f2f2*7 d4d4d4*31 5c5c5c*1 d4d4d4*1 2f2743*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 747474*6 d4d4d4*6 d9825b*6 d4d4d4*5 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*41 2f2743*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*14 d4d4d4*17 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 f2f2f2*6 5c5c5c*5 d4d4d4*1 5c5c5c*6 d4d4d4*1 5c5c5c*13 d4d4d4*1 5c5c5c*2 d4d4d4*5 2f2743*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 4a4a4a*1 d4d4d4*1 666666*4 d4d4d4*8 d9825b*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 f2f2f2*8 d4d4d4*32 2f2743*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*8 d4d4d4*23 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 5c5c5c*17 d4d4d4*23 2f2743*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 4a4a4a*1 d4d4d4*1 585858*5 d4d4d4*7 d9825b*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*41 2f2743*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 9e9e9e*3 d4d4d4*9 7aa2f7*5 d4d4d4*7 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 4a4a4a*1 f2f2f2*5 8f8f8f*9 d4d4d4*25 2f2743*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 909090*3 d4d4d4*9 d9825b*6 d4d4d4*5 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 5c5c5c*28 d4d4d4*12 2f2743*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 828282*3 d4d4d4*9 7aa2f7*5 d4d4d4*6 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 f2f2f2*14 d4d4d4*10 5c5c5c*15 d4d4d4*1 2f2743*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 747474*6 d4d4d4*6 d9825b*6 d4d4d4*5 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 f2f2f2*7 d4d4d4*31 5c5c5c*1 d4d4d4*1 2f2743*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*14 d4d4d4*17 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*41 2f2743*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 4a4a4a*1 d4d4d4*1 666666*4 d4d4d4*8 d9825b*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 f2f2f2*6 5c5c5c*5 d4d4d4*1 5c5c5c*6 d4d4d4*1 5c5c5c*13 d4d4d4*1 5c5c5c*2 d4d4d4*5 2f2743*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*8 d4d4d4*23 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 f2f2f2*8 d4d4d4*32 2f2743*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 4a4a4a*1 d4d4d4*1 585858*5 d4d4d4*7 d9825b*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*1 5c5c5c*17 d4d4d4*23 2f2743*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*1 d4d4d4*1 4a4a4a*1 d4d4d4*1 4a4a4a*4 d4d4d4*8 a98bf0*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*41 2f2743*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*28 d4d4d4*3 1e3525*1 d4d4d4*1 2f2743*1 d4d4d4*41 2f2743*1 d4d4d4*1
 d4d4d4*1 1e3525*34 d4d4d4*1 2f2743*43 d4d4d4*1
+d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*7 1e3525*67 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*24 d4d4d4*51 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*78 d4d4d4*1
 d4d4d4*1 403622*3 6cbf84*1 f2f2f2*6 403622*24 d4d4d4*1 222d45*3 6cbf84*1 f2f2f2*17 222d45*22 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*3 d4d4d4*9 262626*7 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*3 5c5c5c*5 d4d4d4*19 5c5c5c*7 d4d4d4*7 222d45*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*5 d4d4d4*7 79bf83*1 94bf81*1 aec07f*1 c9c07d*1 262626*3 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*1 d9825b*2 d4d4d4*19 8f8f8f*5 5c5c5c*7 d4d4d4*7 222d45*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*11 d4d4d4*1 262626*7 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*1 d9825b*2 d4d4d4*21 8f8f8f*4 5c5c5c*6 d4d4d4*7 222d45*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 7aa2f7*5 8f8f8f*3 d4d4d4*10 79bf83*1 94bf81*1 262626*5 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*1 7aa2f7*2 d4d4d4*21 8f8f8f*4 5c5c5c*6 d4d4d4*7 222d45*1 d4d4d4*1
-d4d4d4*1 403622*1 d4d4d4*1 7aa2f7*5 8f8f8f*5 d4d4d4*8 79bf83*1 262626*6 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*41 222d45*1 d4d4d4*1
-d4d4d4*1 403622*1 d4d4d4*1 e49ac0*7 8f8f8f*5 d4d4d4*6 79bf83*1 262626*6 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*41 222d45*1 d4d4d4*1
 d4d4d4*1 403622*34 d4d4d4*1 222d45*43 d4d4d4*1
-d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*10 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*3 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*1
+d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*8 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*3 d4d4d4*1 8f8f8f*4 d4d4d4*1
 000000*28 2e2e2e*10 000000*10 0a0a0a*16 000000*16
 000000*80
-000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
@@ -62,8 +61,9 @@ d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*6
 000000*1 0a0a0a*1 1f1f1f*32 0a0a0a*1 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
-000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
-000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
+000000*1 0a0a0a*78 000000*1
+000000*1 0a0a0a*78 000000*1
+000000*1 0a0a0a*78 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
@@ -78,12 +78,14 @@ b*9 -*2 b*1 -*9 b*1 -*6 b*10 -*42
 -*80
 -*38 b*14 -*28
 -*38 b*7 -*35
--*80
--*3 b*14 -*21 b*6 -*5 b*1 -*6 b*1 -*13 b*1 -*2 b*1 -*6
--*38 b*8 -*34
--*3 b*8 -*69
+-*3 b*14 -*63
+-*38 b*6 -*5 b*1 -*6 b*1 -*13 b*1 -*2 b*1 -*6
+-*3 b*8 -*27 b*8 -*34
 -*80
 -*3 b*1 -*3 b*4 -*69
+-*80
+-*80
+-*4 b*8 -*68
 -*80
 -*80
 -*4 b*7 -*28 b*18 -*23
@@ -92,6 +94,4 @@ b*9 -*2 b*1 -*9 b*1 -*6 b*10 -*42
 -*80
 -*80
 -*80
--*80
--*80
--*1 b*1 -*8 b*1 -*9 b*1 -*8 b*1 -*17 b*1 -*7 b*1 -*7 b*3 -*7 b*1 -*6
+-*1 b*1 -*8 b*1 -*9 b*1 -*9 b*1 -*8 b*1 -*15 b*1 -*7 b*1 -*7 b*3 -*6

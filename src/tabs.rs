@@ -44,8 +44,8 @@ pub const TABS: [TabSpec; 3] = [
     TabSpec {
         id: TabId::Ai,
         label: "Agents",
-        rows: &[&["agents", "session"], &["limits", "history"]],
-        drop: &["history", "limits"],
+        rows: &[&["agents", "session"], &["servers"], &["limits", "history"]],
+        drop: &["history", "servers", "limits"],
         wallpaper_before: None,
     },
 ];
@@ -74,7 +74,14 @@ mod tests {
         );
         assert_eq!(
             box_ids(2),
-            ["agents", "session", "limits", "history", "wallpaper"]
+            [
+                "agents",
+                "session",
+                "servers",
+                "limits",
+                "history",
+                "wallpaper"
+            ]
         );
         assert_eq!(box_ids(3), ["wallpaper"]);
         assert_eq!(
