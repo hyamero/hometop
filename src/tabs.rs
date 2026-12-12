@@ -43,9 +43,9 @@ pub const TABS: [TabSpec; 3] = [
     },
     TabSpec {
         id: TabId::Ai,
-        label: "AI",
-        rows: &[&["limits", "chart"], &["models"]],
-        drop: &["chart", "models"],
+        label: "Agents",
+        rows: &[&["agents", "session"], &["limits", "history"]],
+        drop: &["history", "limits"],
         wallpaper_before: None,
     },
 ];
@@ -72,12 +72,16 @@ mod tests {
             box_ids(1),
             ["cpu", "mem", "net", "disks", "proc", "wallpaper"]
         );
-        assert_eq!(box_ids(2), ["limits", "chart", "models", "wallpaper"]);
+        assert_eq!(
+            box_ids(2),
+            ["agents", "session", "limits", "history", "wallpaper"]
+        );
         assert_eq!(box_ids(3), ["wallpaper"]);
         assert_eq!(
             TABS.map(|tab| tab.id.as_str()),
             ["overview", "system", "ai"]
         );
+        assert_eq!(TABS.map(|tab| tab.label), ["Overview", "System", "Agents"]);
         assert_eq!(TABS[0].wallpaper_before, Some("github"));
     }
 }

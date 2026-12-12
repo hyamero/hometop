@@ -1,160 +1,33 @@
-//! The AI tab's boxes: limits, the daily token chart (which the Overview shares) and models.
+//! Token usage the Overview and the Agents tab share: the daily token chart and the per-model rows.
 
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::core::cost::SummaryFilter;
 use crate::core::format::{compact_tokens, money};
-use crate::core::num::{js_sort_by, pad_end, pad_start, utf16_len};
+use crate::core::num::js_sort_by;
 use crate::core::time::{day_offset, format_day, local_day};
 use crate::core::types::ToolId;
 use crate::state::{State, visible_tools};
-use crate::ui::layout::{Dir, split};
-use crate::ui::text::{text, truncate};
-use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
-use crate::view::chart::{ChartSpec, ChartStyle, Series, draw_chart};
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame, menu_button};
+use crate::ui::text::text;
+use crate::view::boxes::Surface;
+use crate::view::chart::{ChartSpec, ChartStyle, Series, draw_chart, plot_chart};
+use crate::view::frame::{BoxTitle, draw_box_frame};
 use crate::view::hover::TipLine;
-use crate::view::palette::{Inks, color_ink, tool_color};
+use crate::view::palette::{Inks, tool_color};
 use crate::view::summaries::{summary_across, summary_of};
-use crate::view::widgets::{has_usage, limits_for, meter_row, tool_heading};
+use crate::view::widgets::has_usage;
 
 const CHART_DAYS: i64 = 30;
-const LIMIT_COLUMN_WIDTH: i32 = 40;
-const LIMIT_GAP: i32 = 3;
-const FRAME_ROWS: i32 = 2;
-const TOOL_WIDTH: i32 = 9;
-const MAX_CELL_WIDTH: i32 = 18;
-const NO_TOOLS: &str =
-    "No AI coding tools found (Claude Code, Codex, OpenCode, Gemini CLI, Copilot).";
-const PERIODS: [(&str, i64); 3] = [("today", 1), ("7 days", 7), ("30 days", 30)];
+pub(crate) const PERIODS: [(&str, i64); 3] = [("today", 1), ("7 days", 7), ("30 days", 30)];
 
-/// `Math.max(0, n)` as a length.
-fn width(columns: i32) -> usize {
-    columns.max(0) as usize
+/// A model's tokens and cost in each of `PERIODS`, `None` where it used none.
+pub(crate) struct ModelRow {
+    pub(crate) tool: ToolId,
+    pub(crate) model: String,
+    pub(crate) cells: Vec<Option<(String, String)>>,
 }
 
-fn limit_lines(tool: ToolId, state: &State) -> i32 {
-    match limits_for(tool, state).limits {
-        Some(limits) => (limits.windows.len() + limits.notes.len()) as i32,
-        None => 1,
-    }
-}
-
-fn draw_tool_limits(buf: &mut Buffer, rect: Rect, tool: ToolId, state: &State, look: &Inks) {
-    let (x, y) = (i32::from(rect.x), i32::from(rect.y));
-    tool_heading(buf, x, y, tool, state, look, rect);
-    let body = Rect {
-        y: rect.y + 1,
-        height: rect.height.saturating_sub(1),
-        ..rect
-    };
-    let (body_x, body_y) = (i32::from(body.x), i32::from(body.y));
-    let Some(limits) = limits_for(tool, state).limits else {
-        let note = if !tool.has_limits() {
-            "no plan limits"
-        } else if state.limits.contains_key(&tool) {
-            "limits unavailable"
-        } else {
-            "checking limits…"
-        };
-        if body.height > 0 {
-            text(buf, body_x, body_y, note, &look.faint, Some(body));
-        }
-        return;
-    };
-    let label_width = limits
-        .windows
-        .iter()
-        .map(|window| utf16_len(&window.label) as i32 + 1)
-        .fold(6, i32::max);
-    for (index, window) in limits.windows.iter().enumerate() {
-        if index < usize::from(body.height) {
-            let row = Rect {
-                y: body.y + index as u16,
-                height: 1,
-                ..body
-            };
-            meter_row(buf, row, window, state.now, look, label_width);
-        }
-    }
-    for (index, note) in limits.notes.iter().enumerate() {
-        let y = body_y + (limits.windows.len() + index) as i32;
-        if y < body_y + i32::from(body.height) {
-            text(buf, body_x, y, note, &look.faint, Some(body));
-        }
-    }
-}
-
-fn limit_groups(tools: &[ToolId], columns: i32) -> Vec<&[ToolId]> {
-    let per_row = (columns + LIMIT_GAP)
-        .div_euclid(LIMIT_COLUMN_WIDTH + LIMIT_GAP)
-        .max(1);
-    tools.chunks(per_row as usize).collect()
-}
-
-fn group_rows(group: &[ToolId], state: &State) -> i32 {
-    let tallest = group
-        .iter()
-        .map(|&tool| limit_lines(tool, state))
-        .fold(1, i32::max);
-    1 + tallest
-}
-
-fn limits_rows(tools: &[ToolId], state: &State, columns: i32) -> i32 {
-    let groups = limit_groups(tools, columns - 4);
-    let heights: i32 = groups.iter().map(|group| group_rows(group, state)).sum();
-    FRAME_ROWS + heights + (groups.len() as i32 - 1).max(0)
-}
-
-fn draw_limits_box(
-    out: &mut Surface,
-    rect: Rect,
-    number: u32,
-    state: &State,
-    tools: &[ToolId],
-    look: &Inks,
-) {
-    let title = BoxTitle {
-        number: Some(number),
-        name: "limits",
-        buttons: vec![menu_button()],
-        ..BoxTitle::default()
-    };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
-    if tools.is_empty() {
-        let (x, y) = (i32::from(inner.x), i32::from(inner.y));
-        text(out.buf, x, y, NO_TOOLS, &look.faint, Some(inner));
-        return;
-    }
-    let bottom = i32::from(inner.y) + i32::from(inner.height);
-    let mut y = i32::from(inner.y);
-    for group in limit_groups(tools, i32::from(inner.width)) {
-        let height = group_rows(group, state).min(bottom - y);
-        if height <= 0 {
-            return;
-        }
-        let band = Rect {
-            y: y as u16,
-            height: height as u16,
-            ..inner
-        };
-        let shares = vec![-1; group.len()];
-        let slots = split(band, Dir::Columns, &shares, LIMIT_GAP as u16);
-        for (&tool, &slot) in group.iter().zip(&slots) {
-            draw_tool_limits(out.buf, slot, tool, state, look);
-        }
-        y += height + 1;
-    }
-}
-
-struct ModelRow {
-    tool: ToolId,
-    model: String,
-    cells: Vec<Option<(String, String)>>,
-}
-
-fn model_rows(state: &State, tools: &[ToolId]) -> Vec<ModelRow> {
+pub(crate) fn model_rows(state: &State, tools: &[ToolId]) -> Vec<ModelRow> {
     let today = local_day(state.now);
     let usage = state.usage.as_ref();
     let entries = usage.map_or(&[][..], |usage| &usage.entries);
@@ -204,101 +77,6 @@ fn model_rows(state: &State, tools: &[ToolId]) -> Vec<ModelRow> {
     rows
 }
 
-fn full_cell(cell: &Option<(String, String)>) -> String {
-    match cell {
-        Some((tokens, cost)) => format!("{tokens} {cost}"),
-        None => "—".to_string(),
-    }
-}
-
-fn draw_models(
-    out: &mut Surface,
-    rect: Rect,
-    number: u32,
-    state: &State,
-    rows: &[ModelRow],
-    look: &Inks,
-) {
-    let title = BoxTitle {
-        number: Some(number),
-        name: "models",
-        right: vec![Segment::muted("tokens and API-equivalent cost")],
-        ..BoxTitle::default()
-    };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
-    let columns = i32::from(inner.width);
-    let cell_width = MAX_CELL_WIDTH.min((columns - TOOL_WIDTH).div_euclid(4));
-    let model_width = columns - TOOL_WIDTH - cell_width * PERIODS.len() as i32;
-    let full_fits = rows.iter().all(|row| {
-        row.cells
-            .iter()
-            .all(|cell| (utf16_len(&full_cell(cell)) as i32) < cell_width)
-    });
-    let cell_text = |cell: &Option<(String, String)>| {
-        if full_fits {
-            full_cell(cell)
-        } else {
-            cell.as_ref()
-                .map_or_else(|| "—".to_string(), |(tokens, _)| tokens.clone())
-        }
-    };
-    let line = |tool: &str, model: &str, cells: &[String]| {
-        let model = pad_end(&truncate(model, model_width - 1), width(model_width), " ");
-        let cells: String = cells
-            .iter()
-            .map(|cell| pad_start(cell, width(cell_width), " "))
-            .collect();
-        pad_end(tool, width(TOOL_WIDTH), " ") + &model + &cells
-    };
-    let (x, y) = (i32::from(inner.x), i32::from(inner.y));
-    let heads: Vec<String> = PERIODS
-        .iter()
-        .map(|&(label, _)| label.to_string())
-        .collect();
-    text(
-        out.buf,
-        x,
-        y,
-        &line("tool", "model", &heads),
-        &look.faint,
-        Some(inner),
-    );
-    if rows.is_empty() {
-        let note = if state.indexing.is_some() {
-            "indexing…".to_string()
-        } else if let Some(error) = state
-            .usage_error
-            .as_deref()
-            .filter(|error| !error.is_empty())
-        {
-            format!("usage unavailable: {error}")
-        } else {
-            "no usage in the last 30 days".to_string()
-        };
-        text(out.buf, x, y + 1, &note, &look.faint, Some(inner));
-    }
-    let shown = usize::from(inner.height).saturating_sub(1);
-    for (index, row) in rows.iter().take(shown).enumerate() {
-        let first = index == 0 || rows[index - 1].tool != row.tool;
-        let name = row.tool.display_name();
-        let cells: Vec<String> = row.cells.iter().map(cell_text).collect();
-        let row_y = y + 1 + index as i32;
-        let tool = if first { name } else { "" };
-        text(
-            out.buf,
-            x,
-            row_y,
-            &line(tool, &row.model, &cells),
-            &look.plain,
-            Some(inner),
-        );
-        if first {
-            let ink = color_ink(tool_color(row.tool));
-            text(out.buf, x, row_y, name, &ink, Some(inner));
-        }
-    }
-}
-
 /// `format_day` without a trailing ` yyyy`.
 fn short_day(day: &str) -> String {
     let formatted = format_day(day);
@@ -314,40 +92,32 @@ fn short_day(day: &str) -> String {
     }
 }
 
-/// The tokens each visible tool used a day over the last 30 days, titled `name · per day`.
-pub fn draw_token_chart(
-    out: &mut Surface,
-    rect: Rect,
-    number: u32,
-    name: &str,
-    state: &State,
-    look: &Inks,
-    style: ChartStyle,
-) {
+pub(crate) fn usage_tools(state: &State) -> Vec<ToolId> {
+    visible_tools(state)
+        .into_iter()
+        .filter(|&tool| has_usage(tool))
+        .collect()
+}
+
+fn no_chart_note(state: &State) -> &'static str {
+    if state.indexing.is_some() {
+        "indexing…"
+    } else {
+        "no token usage yet"
+    }
+}
+
+/// Hands `draw` the tokens each visible tool used a day over the last 30 days; false, without
+/// calling it, when no visible tool records usage.
+fn with_token_spec(state: &State, style: ChartStyle, draw: impl FnOnce(&ChartSpec)) -> bool {
+    let usage_tools = usage_tools(state);
+    if usage_tools.is_empty() {
+        return false;
+    }
     let today = local_day(state.now);
     let days: Vec<String> = (0..CHART_DAYS)
         .map(|index| day_offset(&today, index - (CHART_DAYS - 1)))
         .collect();
-    let usage_tools: Vec<ToolId> = visible_tools(state)
-        .into_iter()
-        .filter(|&tool| has_usage(tool))
-        .collect();
-    if usage_tools.is_empty() {
-        let title = BoxTitle {
-            number: Some(number),
-            name,
-            ..BoxTitle::default()
-        };
-        let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
-        let note = if state.indexing.is_some() {
-            "indexing…"
-        } else {
-            "no token usage yet"
-        };
-        let (x, y) = (i32::from(inner.x), i32::from(inner.y));
-        text(out.buf, x, y, note, &look.faint, Some(inner));
-        return;
-    }
     let usage = state.usage.as_ref();
     let day_of = |index: usize| days.get(index).map_or(today.as_str(), String::as_str);
     let series = usage_tools
@@ -399,75 +169,63 @@ pub fn draw_token_chart(
         extra: Some(&extra),
         style,
     };
+    draw(&spec);
+    true
+}
+
+/// The tokens each visible tool used a day over the last 30 days, in a box titled `name · per day`.
+pub fn draw_token_chart(
+    out: &mut Surface,
+    rect: Rect,
+    number: u32,
+    name: &str,
+    state: &State,
+    look: &Inks,
+    style: ChartStyle,
+) {
     let chart_name = format!("{name} · per day");
     let title = BoxTitle {
         number: Some(number),
         name: &chart_name,
         ..BoxTitle::default()
     };
-    draw_chart(out.buf, out.clicks, out.hover, rect, &title, &spec, look);
-}
-
-/// The AI tab's boxes for one frame of `state`.
-pub struct Ai<'a> {
-    state: &'a State,
-    tools: Vec<ToolId>,
-    models: Vec<ModelRow>,
-    look: &'a Inks,
-}
-
-impl<'a> Ai<'a> {
-    pub fn new(state: &'a State, look: &'a Inks) -> Ai<'a> {
-        let tools = visible_tools(state);
-        let models = model_rows(state, &tools);
-        Ai {
-            state,
-            tools,
-            models,
-            look,
-        }
+    let drawn = with_token_spec(state, style, |spec| {
+        draw_chart(out.buf, out.clicks, out.hover, rect, &title, spec, look);
+    });
+    if drawn {
+        return;
     }
+    let title = BoxTitle {
+        number: Some(number),
+        name,
+        ..BoxTitle::default()
+    };
+    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let (x, y) = (i32::from(inner.x), i32::from(inner.y));
+    text(
+        out.buf,
+        x,
+        y,
+        no_chart_note(state),
+        &look.faint,
+        Some(inner),
+    );
 }
 
-impl BoxViews for Ai<'_> {
-    fn size(&self, id: &str, columns: i32) -> Option<BoxSize> {
-        let size = match id {
-            "limits" => BoxSize {
-                min_rows: 4,
-                min_columns: LIMIT_COLUMN_WIDTH,
-                rows: Rows::Fixed(4.max(limits_rows(&self.tools, self.state, columns))),
-                max_rows: None,
-                weight: Some(3),
-            },
-            "chart" => BoxSize {
-                min_rows: 6,
-                min_columns: 30,
-                rows: Rows::Grow,
-                max_rows: None,
-                weight: Some(2),
-            },
-            "models" => BoxSize {
-                min_rows: 4,
-                min_columns: 50,
-                rows: Rows::Fixed(3 + (self.models.len() as i32).max(1)),
-                max_rows: None,
-                weight: None,
-            },
-            _ => return None,
-        };
-        Some(size)
-    }
-
-    fn draw(&self, id: &str, rect: Rect, number: u32, out: &mut Surface) {
-        let (state, look) = (self.state, self.look);
-        match id {
-            "limits" => draw_limits_box(out, rect, number, state, &self.tools, look),
-            "chart" => {
-                draw_token_chart(out, rect, number, "chart", state, look, ChartStyle::CLASSIC)
-            }
-            "models" => draw_models(out, rect, number, state, &self.models, look),
-            _ => {}
-        }
+/// The same chart as `draw_token_chart`, plotted into `area` without a box of its own.
+pub(crate) fn plot_token_chart(
+    out: &mut Surface,
+    area: Rect,
+    state: &State,
+    look: &Inks,
+    style: ChartStyle,
+) {
+    let drawn = with_token_spec(state, style, |spec| {
+        plot_chart(out.buf, out.hover, area, spec, look);
+    });
+    if !drawn {
+        let (x, y) = (i32::from(area.x), i32::from(area.y));
+        text(out.buf, x, y, no_chart_note(state), &look.faint, Some(area));
     }
 }
 
@@ -517,14 +275,5 @@ mod tests {
         old.day = "2026-10-01".to_string();
         state.usage.as_mut().expect("usage").entries = vec![old];
         assert!(model_rows(&state, &[ToolId::Claude]).is_empty());
-    }
-
-    #[test]
-    fn limit_columns_wrap_by_width() {
-        let tools = [ToolId::Claude, ToolId::Codex, ToolId::Copilot];
-        assert_eq!(limit_groups(&tools, 76).len(), 3);
-        assert_eq!(limit_groups(&tools, 86).len(), 2);
-        assert_eq!(limit_groups(&tools, 129).len(), 1);
-        assert_eq!(limit_groups(&tools, -5).len(), 3);
     }
 }

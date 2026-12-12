@@ -134,11 +134,12 @@ pub fn thin_bar(buf: &mut Buffer, rect: Rect, share: f64, fill: &Ink, track: &In
 const PERCENT_WIDTH: i32 = 4;
 const RESET_WIDTH: i32 = 8;
 
-fn has_reset(window: &LimitWindow, now: f64) -> bool {
+/// The window has reset since its percentage was read, so that percentage is out of date.
+pub fn has_reset(window: &LimitWindow, now: f64) -> bool {
     window.resets_at.is_some_and(|at| at <= now)
 }
 
-fn percent_text(window: &LimitWindow, now: f64) -> String {
+pub fn percent_text(window: &LimitWindow, now: f64) -> String {
     let shown = if has_reset(window, now) {
         "—".to_string()
     } else {

@@ -14,7 +14,7 @@ use crate::tabs::{WALLPAPER_BOX, box_ids};
 use crate::ui::draw::paint;
 use crate::ui::layout::center;
 use crate::ui::text::text;
-use crate::view::ai::Ai;
+use crate::view::agents::Agents;
 use crate::view::boxes::{BoxSize, BoxViews, Filler, Layout, Rows, Surface, layout_boxes};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::header::draw_header;
@@ -226,7 +226,7 @@ fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 
     match state.tab {
         0 => Some(Box::new(Overview::new(state, look))),
         1 => Some(Box::new(System::new(state, look))),
-        2 => Some(Box::new(Ai::new(state, look))),
+        2 => Some(Box::new(Agents::new(state, look))),
         _ => None,
     }
 }
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ai_tab_lists_every_limit_window_and_per_model_usage() {
+    fn the_agents_tab_lists_every_limit_window_and_per_model_usage() {
         let screen = open_tab(2, 80, 24).text();
         for needle in [
             "week Fable",
@@ -352,14 +352,16 @@ mod tests {
 
     #[test]
     fn token_table_cells_stay_separate_at_the_minimum_width() {
+        let model = "claude-sonnet-5-5";
         let lines = open_tab(2, 60, 24).screen();
         let row = lines
             .iter()
-            .find(|line| line.contains("Claude   "))
+            .find(|line| line.contains(model))
             .map_or("", String::as_str);
-        let flat = row.replace('│', "");
-        let cells: Vec<&str> = flat.split_whitespace().skip(2).collect();
-        assert!(cells.len() >= 3, "{row}");
+        let after = row.find(model).map_or("", |at| &row[at + model.len()..]);
+        let flat = after.replace('│', "");
+        let cells: Vec<&str> = flat.split_whitespace().collect();
+        assert!(cells.len() >= 2, "{row}");
         for cell in cells {
             assert!(is_table_cell(cell), "{cell:?} in {row}");
         }

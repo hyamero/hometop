@@ -1,5 +1,5 @@
 120 40
- hometop   Overview  System  AI
+ hometop   Overview  System  Agents
           ▔▔▔▔▔▔▔▔▔▔
  ╭─┤¹mac├─┤menu├────────────────────────────────────────────────────────────────────────────────┤BAT▾ 84% · up 7d 4h├─╮
  │                                                           CPU  ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶      23%            │
@@ -39,7 +39,7 @@
  │ longest streak 2 days  ·  busiest 27 Dec 2025 (8)                                                                  │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ¹mac  ²ai  ³tokens  ⁴github  ⁵wallpaper                                               m menu  ? help  tab next  q quit
-f2f2f2*9 d4d4d4*1 f2f2f2*1 6cbf84*1 f2f2f2*8 8f8f8f*1 6cbf84*1 8f8f8f*7 6cbf84*1 8f8f8f*2 d4d4d4*88
+f2f2f2*9 d4d4d4*1 f2f2f2*1 6cbf84*1 f2f2f2*8 8f8f8f*1 6cbf84*1 8f8f8f*7 6cbf84*1 8f8f8f*6 d4d4d4*84
 d4d4d4*10 6cbf84*10 d4d4d4*100
 d4d4d4*1 303030*3 6cbf84*1 f2f2f2*3 303030*3 6cbf84*1 8f8f8f*3 303030*82 8f8f8f*19 303030*3 d4d4d4*1
 d4d4d4*1 303030*1 d4d4d4*59 8f8f8f*3 d4d4d4*2 6cbf84*1 74bf83*1 7cbf83*1 84bf82*1 8cbf82*1 94bf81*1 9cbf80*1 262626*24 d4d4d4*21 303030*1 d4d4d4*1

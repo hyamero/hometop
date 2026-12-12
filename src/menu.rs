@@ -154,7 +154,7 @@ pub fn option_rows(state: &State) -> Vec<OptionRow> {
                 ),
                 value: String::new(),
                 description: vec![
-                    format!("Show {name} on the Overview and AI tabs."),
+                    format!("Show {name} on the Overview and Agents tabs."),
                     "Unticked tools are hidden everywhere, and hometop stops checking their plan limits.".to_string(),
                 ],
                 press: OptionAction::ToggleTool(tool),

@@ -51,6 +51,8 @@ pub struct ChartStyle {
     /// Shares of the ceiling that get a gridline and a label.
     pub ticks: &'static [f64],
     pub glow: Glow,
+    /// Blank columns between the widest tick label and the plot.
+    pub label_gap: i32,
 }
 
 impl ChartStyle {
@@ -58,11 +60,13 @@ impl ChartStyle {
         stacked: false,
         ticks: &TICK_SHARES,
         glow: Glow::Panel,
+        label_gap: 1,
     };
     pub const RESTYLED: ChartStyle = ChartStyle {
         stacked: true,
         ticks: &[1.0, 0.5],
         glow: Glow::Background,
+        label_gap: 2,
     };
 }
 
@@ -188,7 +192,7 @@ fn draw_axes(
             continue;
         }
         labelled.push(row);
-        let x = plot.x - 1 - i32::from(width_of(&label));
+        let x = plot.x - spec.style.label_gap - i32::from(width_of(&label));
         text(buf, x, row, &label, &look.faint, None);
     }
     let axis_y = plot.y + plot.rows;
@@ -400,7 +404,7 @@ pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartS
         .map(|&share| i32::from(width_of(&(spec.format)(ceiling * share))))
         .max()
         .unwrap_or(0);
-    let label_width = widest + 1;
+    let label_width = widest + spec.style.label_gap;
     let plot = Plot {
         x: i32::from(area.x) + label_width,
         y: i32::from(area.y),
@@ -847,11 +851,11 @@ mod tests {
             .filter(|&row| text[row].chars().take(3).any(|c| c.is_ascii_digit()))
             .collect();
         assert_eq!(labelled, [0, 4], "{text:?}");
-        assert!(text[0].starts_with("100 "), "{text:?}");
-        assert!(text[4].starts_with(" 50 "), "{text:?}");
+        assert!(text[0].starts_with("100  ·"), "{text:?}");
+        assert!(text[4].starts_with(" 50  ·"), "{text:?}");
         for y in 0..8u16 {
-            for x in 4..20u16 {
-                let dotted = (y == 0 || y == 4) && x % 2 == 0;
+            for x in 3..20u16 {
+                let dotted = (y == 0 || y == 4) && x >= 5 && x % 2 == 1;
                 assert_eq!(buf[(x, y)].symbol() == "·", dotted, "({x}, {y}) {text:?}");
                 if dotted {
                     assert_eq!(fg_at(&buf, x, y), GRID_DOTS);
@@ -874,5 +878,52 @@ mod tests {
         hover.draw_tip(&mut buf, inks());
         let text = Screen::from_buffer(&buf).text.join("\n");
         assert!(text.contains("s0") && text.contains("s1"), "{text}");
+    }
+
+    /// History stacks 30 days over a plot many dot columns wide: each running total is stretched
+    /// linearly, so the boundary between series slopes and the top of a constant sum stays flat.
+    #[test]
+    fn a_short_stacked_series_stretches_across_the_plot_without_gaps() {
+        let layer = |color: u32, values: Vec<f64>| Series {
+            name: format!("{color:06x}"),
+            color,
+            values,
+            legend: None,
+        };
+        let spec = ChartSpec {
+            series: vec![
+                layer(GREEN, vec![1.0, 3.0, 1.0]),
+                layer(BLUE, vec![3.0, 1.0, 3.0]),
+            ],
+            format: &format_plain,
+            point_label: &point_label,
+            axis: Vec::new(),
+            ceiling: Some(4.0),
+            extra: None,
+            style: ChartStyle::RESTYLED,
+        };
+        let buf = plot_scene(&spec, 24, 5, None);
+        let first = (0..24u16)
+            .find(|&x| buf[(x, 3)].symbol() != " ")
+            .expect("a plotted column");
+        for x in first..24 {
+            let mut lower_seen = false;
+            for y in 0..4u16 {
+                assert_eq!(buf[(x, y)].symbol(), "⣿", "({x}, {y})");
+                let color = fg_at(&buf, x, y);
+                let lower = color == glow(GREEN, usize::from(y), 4);
+                assert!(
+                    lower || color == glow(BLUE, usize::from(y), 4),
+                    "({x}, {y})"
+                );
+                assert!(lower || !lower_seen, "({x}, {y}) upper below lower");
+                lower_seen |= lower;
+            }
+        }
+        let middle = first + (24 - first) / 2;
+        assert_eq!(fg_at(&buf, middle, 0), glow(BLUE, 0, 4));
+        assert_eq!(fg_at(&buf, middle, 1), glow(GREEN, 1, 4));
+        assert_eq!(fg_at(&buf, first, 2), glow(BLUE, 2, 4));
+        assert_eq!(fg_at(&buf, first, 3), glow(GREEN, 3, 4));
     }
 }

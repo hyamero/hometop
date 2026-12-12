@@ -1,5 +1,5 @@
 80 24
- hometop   Overview  System  AI                 evening, octo · Wed 9 Dec 18:42
+ hometop   Overview  System  Agents             evening, octo · Wed 9 Dec 18:42
           ▔▔▔▔▔▔▔▔▔▔
  ╭─┤¹mac├─┤menu├────────────────────────────────────────┤BAT▾ 84% · up 7d 4h├─╮
  │ CPU  ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶      23% │
@@ -23,7 +23,7 @@
  │ longest streak 2 days  ·  busiest 27 Dec 2025 (8)                          │
  ╰────────────────────────────────────────────────────────────────────────────╯
  ¹mac  ²ai  ³tokens  ⁴github                   m menu  ? help  tab next  q quit
-f2f2f2*9 d4d4d4*1 f2f2f2*1 6cbf84*1 f2f2f2*8 8f8f8f*1 6cbf84*1 8f8f8f*7 6cbf84*1 8f8f8f*2 d4d4d4*16 8f8f8f*31 d4d4d4*1
+f2f2f2*9 d4d4d4*1 f2f2f2*1 6cbf84*1 f2f2f2*8 8f8f8f*1 6cbf84*1 8f8f8f*7 6cbf84*1 8f8f8f*6 d4d4d4*12 8f8f8f*31 d4d4d4*1
 d4d4d4*10 6cbf84*10 d4d4d4*60
 d4d4d4*1 303030*3 6cbf84*1 f2f2f2*3 303030*3 6cbf84*1 8f8f8f*3 303030*42 8f8f8f*19 303030*3 d4d4d4*1
 d4d4d4*1 303030*1 d4d4d4*1 8f8f8f*3 d4d4d4*2 6cbf84*1 70bf84*1 74bf83*1 78bf83*1 7cbf83*1 81bf82*1 85bf82*1 89bf82*1 8dbf82*1 91bf81*1 95bf81*1 99bf81*1 9dbf80*1 a1bf80*1 262626*46 d4d4d4*10 303030*1 d4d4d4*1
