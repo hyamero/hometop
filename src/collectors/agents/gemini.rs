@@ -52,7 +52,7 @@ impl GeminiTracker {
             let chats = tmp
                 .join(sha256_hex(cwd.as_os_str().as_bytes()))
                 .join("chats");
-            let Some(path) = newest_chat(&chats) else {
+            let Some(path) = newest_chat(&chats, proc.start_ms) else {
                 continue;
             };
             if !seen.insert(path.clone()) {
@@ -101,7 +101,8 @@ fn is_chat(name: &str) -> bool {
     name.starts_with("session-") && (name.ends_with(".jsonl") || name.ends_with(".json"))
 }
 
-fn newest_chat(chats: &Path) -> Option<PathBuf> {
+/// A chat last written before `started_ms` belongs to an earlier run in the same folder.
+fn newest_chat(chats: &Path, started_ms: f64) -> Option<PathBuf> {
     fs::read_dir(chats)
         .ok()?
         .filter_map(|entry| {
@@ -110,7 +111,7 @@ fn newest_chat(chats: &Path) -> Option<PathBuf> {
                 return None;
             }
             let stats = stat_file(path.to_str()?)?;
-            Some((stats.mtime_ms, path))
+            (stats.mtime_ms >= started_ms).then_some((stats.mtime_ms, path))
         })
         .max_by(|(a, _), (b, _)| a.total_cmp(b))
         .map(|(_, path)| path)
@@ -487,7 +488,8 @@ mod tests {
 
     const HOMETOP_HASH: &str = "dcd6d4895d4f6808b249cac0abcffad0f6db34b849b495b4839ab40be73747ea";
     const API_HASH: &str = "e2f2514ba068c40359b3b0c2b7170908adb65a8f5db16a2f178278e78e21d43e";
-    const PROC_START: f64 = 1_796_992_700_000.0;
+    /// `2026-12-11T12:30:00Z`, before every fixture chat was written.
+    const PROC_START: f64 = 1_796_992_200_000.0;
     const LAUNCHER: u32 = 600;
     const GEMINI: u32 = 601;
 
@@ -761,6 +763,34 @@ mod tests {
         assert_eq!(legacy.state_since, at("2026-12-11T12:30:40Z"));
         assert_eq!(legacy.title.as_deref(), Some("Explain the gateway config"));
         assert_eq!(legacy.tokens.cache_read, 500.0);
+    }
+
+    #[test]
+    fn a_new_process_waits_for_a_chat_of_its_own() {
+        let env = home("gemini-new-process");
+        chat(
+            &env,
+            HOMETOP_HASH,
+            "reply.jsonl",
+            "reply.jsonl",
+            "2026-12-11T12:39:51Z",
+        );
+        let started = at("2026-12-11T12:45:00Z");
+        let mut procs = gemini("/p/hometop");
+        for proc in &mut procs.procs {
+            proc.start_ms = started;
+        }
+        assert_eq!(read(&env, &procs, started + 1_000.0), []);
+
+        chat(
+            &env,
+            HOMETOP_HASH,
+            "asking.jsonl",
+            "asking.jsonl",
+            "2026-12-11T12:45:02Z",
+        );
+        let session = only(read(&env, &procs, started + 3_000.0));
+        assert_eq!(session.id, "gemini:5e1f0000-0000-4000-8000-000000000002");
     }
 
     #[test]

@@ -49,7 +49,7 @@ impl OpencodeTracker {
         running
             .into_iter()
             .filter_map(|(proc, cwd)| {
-                let (id, thread) = self.latest_in(&cwd)?;
+                let (id, thread) = self.latest_in(&cwd, proc.start_ms)?;
                 seen.insert(id)
                     .then(|| thread.session(id, proc, &cwd, list, now))
             })
@@ -67,10 +67,11 @@ impl OpencodeTracker {
         self.since = read.next;
     }
 
-    fn latest_in(&self, cwd: &Path) -> Option<(&str, &Thread)> {
+    /// A session last updated before `started_ms` belongs to an earlier run in the same folder.
+    fn latest_in(&self, cwd: &Path, started_ms: f64) -> Option<(&str, &Thread)> {
         self.threads
             .iter()
-            .filter(|(_, thread)| thread.is_in(cwd))
+            .filter(|(_, thread)| thread.is_in(cwd) && thread.updated_at >= started_ms)
             .max_by(|(_, a), (_, b)| a.updated_at.total_cmp(&b.updated_at))
             .map(|(id, thread)| (id.as_str(), thread))
     }
@@ -574,6 +575,27 @@ mod tests {
         let sessions = read(&env, &procs, HOMETOP_UPDATED);
         let ids: Vec<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
         assert_eq!(ids, ["opencode:ses_hometop"]);
+    }
+
+    #[test]
+    fn a_new_process_waits_for_a_session_of_its_own() {
+        let env = home("oc-new-process");
+        let started = API_COMPLETED + 60_000.0;
+        let mut procs = opencode("/p/hometop");
+        procs.procs[0].start_ms = started;
+        let mut tracker = OpencodeTracker::default();
+        assert_eq!(poll(&mut tracker, &env, &procs, started + 1_000.0), []);
+
+        let asked = started + 2_000.0;
+        insert(
+            &env,
+            "msg_n1",
+            "ses_new",
+            asked,
+            &assistant("/p/hometop", asked, None, None),
+        );
+        let session = only(poll(&mut tracker, &env, &procs, asked + 1_000.0));
+        assert_eq!(session.id, "opencode:ses_new");
     }
 
     #[test]
