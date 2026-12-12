@@ -178,7 +178,6 @@ fn detail_rows(server: &DevServer, state: &State) -> [Vec<Run<'static>>; 4] {
     ]
 }
 
-/// Pinned to the bottom edge when the box is short, so it still shows what `x` stops.
 fn stop_rows(server: &DevServer, state: &State, columns: i32) -> Vec<(String, u32)> {
     let mut rows: Vec<(String, u32)> = wrap(&target_text(&server.stop), columns)
         .into_iter()
