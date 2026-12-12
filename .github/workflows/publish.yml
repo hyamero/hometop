@@ -5,26 +5,28 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: publish
   cancel-in-progress: false
 
 jobs:
-  publish:
+  # Builds and tests run third-party code (build scripts, npm), so this job holds no write or publish token.
+  build:
     runs-on: macos-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
 
       - run: >
           rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
@@ -32,6 +34,9 @@ jobs:
 
       # A manual run releases the version in Cargo.toml from main; a tag that already exists must point at this commit.
       - name: Pick the tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             if [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -39,7 +44,7 @@ jobs:
               exit 1
             fi
             tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
-            existing=$(git ls-remote origin "refs/tags/$tag" | cut -f 1)
+            existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null || true)
             if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
               echo "$tag already points at $existing, not $GITHUB_SHA"
               exit 1
@@ -47,9 +52,11 @@ jobs:
           else
             tag=$GITHUB_REF_NAME
           fi
-          echo "TAG=$tag" >>"$GITHUB_ENV"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
 
       - run: scripts/check-versions.sh "$TAG"
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
 
       # Every target's crates, so the notices test's `cargo tree --offline` can read the x86_64 ones.
       - run: cargo +1.95 fetch
@@ -70,6 +77,45 @@ jobs:
           target/x86_64-apple-darwin/release/hometop
 
       - run: scripts/check-versions.sh "$TAG" npm/dist
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+
+      # Artifacts drop the executable bit, so the npm packages travel as one tarball.
+      - name: Pack the npm packages and the binaries
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          mkdir -p out/release
+          tar -czf out/npm.tar.gz -C npm dist
+          for arch in arm64 x64; do
+            name="hometop-$TAG-darwin-$arch"
+            mkdir "out/$name"
+            cp "npm/dist/darwin-$arch/bin/hometop" README.md LICENSE NOTICE THIRD_PARTY_NOTICES "out/$name/"
+            tar -czf "out/release/$name.tar.gz" -C out "$name"
+            rm -r "out/$name"
+          done
+          (cd out/release && shasum -a 256 ./*.tar.gz >SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: out
+          if-no-files-found: error
+
+  npm:
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
 
       # Trusted publishing needs npm 11.5.1 or newer; the major is pinned so a new npm can't change a release.
       - run: npm install -g npm@11
@@ -77,33 +123,35 @@ jobs:
       # The launcher depends on the platform packages, so they go first. A version that is already
       # on the registry is skipped so a failed release can be re-run.
       - run: |
+          tar -xzf npm.tar.gz
           for package in darwin-arm64 darwin-x64 hometop; do
-            name=$(node -p "require('./npm/dist/$package/package.json').name")
-            version=$(node -p "require('./npm/dist/$package/package.json').version")
+            name=$(node -p "require('./dist/$package/package.json').name")
+            version=$(node -p "require('./dist/$package/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version is already published, skipping"
               continue
             fi
-            (cd "npm/dist/$package" && npm publish --access public)
+            (cd "dist/$package" && npm publish --access public)
           done
 
-      - name: Pack the binaries
-        run: |
-          mkdir -p release
-          for arch in arm64 x64; do
-            name="hometop-$TAG-darwin-$arch"
-            mkdir "release/$name"
-            cp "npm/dist/darwin-$arch/bin/hometop" README.md LICENSE NOTICE THIRD_PARTY_NOTICES "release/$name/"
-            tar -czf "release/$name.tar.gz" -C release "$name"
-            rm -r "release/$name"
-          done
-          (cd release && shasum -a 256 ./*.tar.gz >SHA256SUMS)
+  github-release:
+    needs: [build, npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
 
       # A tag created here with the workflow token doesn't start this workflow a second time.
-      - name: Create the GitHub release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "$TAG" --generate-notes
           fi
