@@ -201,7 +201,6 @@ impl Dashboard {
         }
     }
 
-    /// The wheel steps through the agents list on the Agents tab, and does nothing elsewhere.
     fn wheel(&mut self, step: AgentStep) -> Reaction {
         let on_agents = agents_visible(&self.state) && self.state.menu.is_none();
         if !on_agents {
@@ -497,6 +496,7 @@ pub fn run() -> io::Result<u8> {
     let temps = TempsReader::new();
     let mut state = initial_state(now_ms(), owner, load_config(&settings));
     state.temps_readable = temps.is_some();
+    state.agents.home = env.home.to_string_lossy().into_owned();
     state.detected = detect_tools(&env);
     let no_color = env_var(&env, "NO_COLOR").is_some_and(|value| !value.is_empty());
     let depth = color_depth(env_var(&env, "COLORTERM"), env_var(&env, "TERM"), no_color);

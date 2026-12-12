@@ -239,6 +239,9 @@ pub struct Agents {
     pub snapshot: Option<AgentsSnapshot>,
     /// A session id, so the selection stays on a session as rows move.
     pub selected: Option<String>,
+    /// The folder session paths show as `~`.
+    #[serde(default)]
+    pub home: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

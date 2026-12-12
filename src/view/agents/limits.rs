@@ -115,18 +115,29 @@ fn draw_heading(
 }
 
 struct Columns {
-    with_tool: bool,
+    /// The tools whose windows carry the tool word.
+    named: Vec<ToolId>,
     label: i32,
     meter: i32,
     reset: bool,
 }
 
-fn widest_label(lines: &[Line], with_tool: bool) -> i32 {
+fn headed(lines: &[Line]) -> Vec<ToolId> {
+    lines
+        .iter()
+        .filter_map(|line| match line {
+            Line::Heading(tool) => Some(*tool),
+            _ => None,
+        })
+        .collect()
+}
+
+fn widest_label(lines: &[Line], named: &[ToolId]) -> i32 {
     lines
         .iter()
         .filter_map(|line| match line {
             Line::Window(tool, window) => {
-                let (word, rest) = window_label(*tool, window, with_tool);
+                let (word, rest) = window_label(*tool, window, named.contains(tool));
                 Some(i32::from(width_of(word)) + i32::from(width_of(&rest)))
             }
             _ => None,
@@ -135,22 +146,27 @@ fn widest_label(lines: &[Line], with_tool: bool) -> i32 {
         .unwrap_or(0)
 }
 
-fn has_heading(lines: &[Line]) -> bool {
-    lines.iter().any(|line| matches!(line, Line::Heading(_)))
-}
-
-/// A narrow box drops the tool word, when a heading above names the tool, before the meter
-/// gets shorter than `READABLE_METER` or a window's label is cut.
+/// A narrow box drops the tool word from the windows of tools whose heading names them, before
+/// the meter gets shorter than `READABLE_METER` or a window's label is cut.
 fn columns_for(lines: &[Line], width: i32) -> Columns {
     let room = (width - 1 - PERCENT_WIDTH - MIN_METER).max(0);
-    let with_tool_fixed = widest_label(lines, true) + 1 + 1 + PERCENT_WIDTH + RESET_WIDTH;
-    let with_tool = !has_heading(lines) || width - with_tool_fixed >= READABLE_METER;
-    let label = (widest_label(lines, with_tool) + 1).min(room);
+    let headed = headed(lines);
+    let all = ToolId::ALL.to_vec();
+    let with_tool_fixed = widest_label(lines, &all) + 1 + 1 + PERCENT_WIDTH + RESET_WIDTH;
+    let named = if width - with_tool_fixed >= READABLE_METER {
+        all
+    } else {
+        ToolId::ALL
+            .into_iter()
+            .filter(|tool| !headed.contains(tool))
+            .collect()
+    };
+    let label = (widest_label(lines, &named) + 1).min(room);
     let fixed = label + 1 + PERCENT_WIDTH;
     let reset = width - fixed - RESET_WIDTH >= MIN_METER;
     let meter = width - fixed - if reset { RESET_WIDTH } else { 0 };
     Columns {
-        with_tool,
+        named,
         label,
         meter: meter.clamp(0, MAX_METER),
         reset,
@@ -171,7 +187,7 @@ fn draw_window(
         width: (columns.label - 1).max(0) as u16,
         ..row
     };
-    let (word, rest) = window_label(tool, window, columns.with_tool);
+    let (word, rest) = window_label(tool, window, columns.named.contains(&tool));
     let after = text(
         out.buf,
         x,
@@ -311,7 +327,10 @@ mod tests {
     }
 
     fn drawn_rows(state: &State, columns: u16, rows: u16) -> Buffer {
-        let tools = visible_tools(state);
+        drawn_tools(state, &visible_tools(state), columns, rows)
+    }
+
+    fn drawn_tools(state: &State, tools: &[ToolId], columns: u16, rows: u16) -> Buffer {
         let mut buf = Buffer::empty(Rect::new(0, 0, columns, rows));
         let (mut clicks, mut hover) = (Clicks::default(), Hover::default());
         let mut out = Surface {
@@ -322,7 +341,7 @@ mod tests {
             proc_offset: None,
         };
         let rect = out.buf.area;
-        draw_limits(&mut out, rect, 3, state, &tools, inks());
+        draw_limits(&mut out, rect, 3, state, tools, inks());
         buf
     }
 
@@ -424,6 +443,29 @@ mod tests {
         assert!(!windows.contains("banked"), "{windows}");
         for window in ["claude 5h", "claude week Fable", "codex 5h", "codex week"] {
             assert!(windows.contains(window), "{window}\n{windows}");
+        }
+    }
+
+    #[test]
+    fn every_window_names_its_tool_when_only_message_headings_are_left() {
+        let mut state = fixture_state();
+        state.limits.remove(&ToolId::Copilot);
+        let tools = [
+            ToolId::Claude,
+            ToolId::Codex,
+            ToolId::Copilot,
+            ToolId::Gemini,
+        ];
+        let buf = drawn_tools(&state, &tools, 34, 8);
+        let screen = text_of(&buf);
+        let rows = rows_with(&buf, "■");
+        assert!(rows.len() >= 4, "{screen}");
+        for row in rows {
+            let label = row.trim_start_matches(['│', ' ']);
+            assert!(
+                label.starts_with("claude ") || label.starts_with("codex "),
+                "{row}\n{screen}"
+            );
         }
     }
 }
