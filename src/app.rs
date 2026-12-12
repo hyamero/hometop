@@ -847,6 +847,7 @@ mod tests {
         let now = Instant::now();
         let arm = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
         assert!(arm.redraw && arm.stop.is_none());
+        dashboard.state.now += crate::state::CONFIRM_AFTER_MS;
         let confirm = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
         assert_eq!(
             confirm.stop,
