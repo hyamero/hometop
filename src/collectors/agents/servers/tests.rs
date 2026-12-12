@@ -66,7 +66,8 @@ fn session(pid: u32, title: Option<&str>) -> AgentSession {
 }
 
 fn run(fake: &FakeProcesses, sessions: &[AgentSession], launches: &mut Launches) -> Vec<DevServer> {
-    scan(fake, &fake.procs, sessions, &home(), &OWN, launches)
+    let seen = sessions.iter().map(|session| session.id.clone()).collect();
+    scan(fake, &fake.procs, sessions, &seen, &home(), &OWN, launches)
 }
 
 fn scan_once(fake: &FakeProcesses, sessions: &[AgentSession]) -> Vec<DevServer> {
@@ -256,7 +257,16 @@ fn launch_records_are_dropped_with_their_process() {
 }
 
 fn scan_from(fake: &FakeProcesses, home: &Path) -> Vec<DevServer> {
-    scan(fake, &fake.procs, &[], home, &OWN, &mut Launches::default())
+    let seen = HashSet::new();
+    scan(
+        fake,
+        &fake.procs,
+        &[],
+        &seen,
+        home,
+        &OWN,
+        &mut Launches::default(),
+    )
 }
 
 /// An orphaned node server listening on 3000 from `cwd`.
@@ -421,6 +431,7 @@ fn other_users_processes_are_skipped_without_reading_their_fds() {
         &guarded,
         &guarded.0.procs,
         &[],
+        &HashSet::new(),
         &home(),
         &OWN,
         &mut Launches::default(),
