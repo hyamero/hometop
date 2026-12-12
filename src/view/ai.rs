@@ -12,7 +12,7 @@ use crate::state::{State, visible_tools};
 use crate::ui::layout::{Dir, split};
 use crate::ui::text::{text, truncate};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
-use crate::view::chart::{ChartSpec, Series, draw_chart};
+use crate::view::chart::{ChartSpec, ChartStyle, Series, draw_chart};
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame, menu_button};
 use crate::view::hover::TipLine;
 use crate::view::palette::{Inks, color_ink, tool_color};
@@ -314,23 +314,22 @@ fn short_day(day: &str) -> String {
     }
 }
 
-/// The tokens each tool used a day over the last 30 days, titled `name · per day`.
+/// The tokens each visible tool used a day over the last 30 days, titled `name · per day`.
 pub fn draw_token_chart(
     out: &mut Surface,
     rect: Rect,
     number: u32,
     name: &str,
     state: &State,
-    tools: &[ToolId],
     look: &Inks,
+    style: ChartStyle,
 ) {
     let today = local_day(state.now);
     let days: Vec<String> = (0..CHART_DAYS)
         .map(|index| day_offset(&today, index - (CHART_DAYS - 1)))
         .collect();
-    let usage_tools: Vec<ToolId> = tools
-        .iter()
-        .copied()
+    let usage_tools: Vec<ToolId> = visible_tools(state)
+        .into_iter()
         .filter(|&tool| has_usage(tool))
         .collect();
     if usage_tools.is_empty() {
@@ -398,6 +397,7 @@ pub fn draw_token_chart(
         ],
         ceiling: None,
         extra: Some(&extra),
+        style,
     };
     let chart_name = format!("{name} · per day");
     let title = BoxTitle {
@@ -462,7 +462,9 @@ impl BoxViews for Ai<'_> {
         let (state, look) = (self.state, self.look);
         match id {
             "limits" => draw_limits_box(out, rect, number, state, &self.tools, look),
-            "chart" => draw_token_chart(out, rect, number, "chart", state, &self.tools, look),
+            "chart" => {
+                draw_token_chart(out, rect, number, "chart", state, look, ChartStyle::CLASSIC)
+            }
             "models" => draw_models(out, rect, number, state, &self.models, look),
             _ => {}
         }

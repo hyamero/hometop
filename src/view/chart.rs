@@ -13,7 +13,7 @@ use crate::view::braille::{braille_bits, braille_glyph};
 use crate::view::clicks::Clicks;
 use crate::view::frame::{BoxTitle, draw_box_frame};
 use crate::view::hover::{Hover, Tip, TipLine};
-use crate::view::palette::{GRID_DOTS, Inks, PANEL, WHITE, color_ink};
+use crate::view::palette::{BACKGROUND, GRID_DOTS, Inks, PANEL, WHITE, color_ink};
 
 const TICK_SHARES: [f64; 4] = [1.0, 0.75, 0.5, 0.25];
 /// Rows far outside any screen: `text` ignores them, as it does JS's NaN and infinite rows.
@@ -34,6 +34,43 @@ pub struct ChartSpec<'a> {
     pub axis: Vec<String>,
     pub ceiling: Option<f64>,
     pub extra: Option<&'a dyn Fn(usize) -> Vec<TipLine>>,
+    pub style: ChartStyle,
+}
+
+/// What the dots fade toward at the floor of the plot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glow {
+    Panel,
+    Background,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChartStyle {
+    /// Each series sits on top of the ones before it, under a ceiling taken from their sum.
+    pub stacked: bool,
+    /// Shares of the ceiling that get a gridline and a label.
+    pub ticks: &'static [f64],
+    pub glow: Glow,
+}
+
+impl ChartStyle {
+    pub const CLASSIC: ChartStyle = ChartStyle {
+        stacked: false,
+        ticks: &TICK_SHARES,
+        glow: Glow::Panel,
+    };
+    pub const RESTYLED: ChartStyle = ChartStyle {
+        stacked: true,
+        ticks: &[1.0, 0.5],
+        glow: Glow::Background,
+    };
+}
+
+/// `row` counts from the top: the bottom row sits at 35 % strength and the top row at full colour.
+pub fn glow(color: u32, row: usize, rows: usize) -> u32 {
+    let floor = rows.saturating_sub(1);
+    let height = floor.saturating_sub(row) as f64 / floor.max(1) as f64;
+    mix(mix(color, BACKGROUND, 0.65), color, height)
 }
 
 /// The plot area in cells; unlike a `Rect` its numbers may be negative before the size checks.
@@ -125,9 +162,9 @@ fn tick_row(plot: Plot, share: f64) -> i32 {
     (f64::from(plot.y + plot.rows) - share * f64::from(plot.rows)).floor() as i32
 }
 
-fn draw_grid(buf: &mut Buffer, plot: Plot) {
+fn draw_grid(buf: &mut Buffer, plot: Plot, ticks: &[f64]) {
     let style = color_ink(GRID_DOTS);
-    for share in TICK_SHARES {
+    for &share in ticks {
         let y = plot.y.max(tick_row(plot, share));
         for x in (plot.x..plot.x + plot.columns).step_by(2) {
             text(buf, x, y, "·", &style, None);
@@ -144,7 +181,7 @@ fn draw_axes(
     look: &Inks,
 ) {
     let mut labelled = Vec::new();
-    for share in TICK_SHARES {
+    for &share in spec.style.ticks {
         let row = tick_row(plot, share);
         let label = (spec.format)(ceiling * share);
         if row < plot.y || row >= plot.y + plot.rows || labelled.contains(&row) {
@@ -216,28 +253,109 @@ fn draw_crosshair(
     }
 }
 
-/// Dots fade toward the panel near the floor, so a column brightens as it climbs.
-fn shade(color: u32, row: i32, plot: Plot) -> u32 {
-    let height = f64::from(plot.rows - (row - plot.y)) / f64::from(plot.rows);
-    mix(mix(color, PANEL, 0.6), color, height)
+/// Dots fade toward the floor, so a column brightens as it climbs.
+fn shade(toward: Glow, color: u32, row: i32, plot: Plot) -> u32 {
+    let row_in_plot = row - plot.y;
+    match toward {
+        Glow::Panel => {
+            let height = f64::from(plot.rows - row_in_plot) / f64::from(plot.rows);
+            mix(mix(color, PANEL, 0.6), color, height)
+        }
+        Glow::Background => glow(color, row_in_plot as usize, plot.rows as usize),
+    }
 }
 
-/// Shorter series draw in front; a cell they share keeps every series' dots in the front series' colour.
-fn draw_series(buf: &mut Buffer, plot: Plot, spec: &ChartSpec, points: i32, ceiling: f64) {
-    let screen_columns = i64::from(buf.area.width);
+/// Running totals per series, each padded at the left to `points` so the newest samples line up.
+fn stacked_totals(series: &[Series], points: i32) -> Vec<Vec<f64>> {
+    let mut below = vec![0.0; points as usize];
+    series
+        .iter()
+        .map(|entry| {
+            let start = below.len() - entry.values.len();
+            for (total, value) in below[start..].iter_mut().zip(&entry.values) {
+                *total += value;
+            }
+            below.clone()
+        })
+        .collect()
+}
+
+/// A series' braille dots, and the colour they take.
+struct Layer {
+    grid: Vec<Vec<u32>>,
+    color: u32,
+}
+
+/// Shorter series come last, so they draw in front.
+fn overlapping_layers(plot: Plot, spec: &ChartSpec, points: i32, ceiling: f64) -> Vec<Layer> {
     let mut tallest_first: Vec<&Series> = spec.series.iter().collect();
     js_sort_by(&mut tallest_first, |a, b| {
         peak_of(&b.values) - peak_of(&a.values)
     });
-    let mut cells: BTreeMap<i64, (u32, u32)> = BTreeMap::new();
-    for series in tallest_first {
-        let share = f64::from(plot.columns) * series.values.len() as f64 / f64::from(points);
-        let columns = (js_round(share) as i64).max(1);
-        let grid = braille_bits(
-            &resample(&series.values, columns * 2),
+    tallest_first
+        .into_iter()
+        .map(|series| {
+            let share = f64::from(plot.columns) * series.values.len() as f64 / f64::from(points);
+            let columns = (js_round(share) as i64).max(1);
+            Layer {
+                grid: braille_bits(
+                    &resample(&series.values, columns * 2),
+                    ceiling,
+                    plot.rows as usize,
+                ),
+                color: series.color,
+            }
+        })
+        .collect()
+}
+
+/// Each series keeps only the dots above the series beneath it; the lowest series comes last,
+/// so a cell two series share takes its colour.
+fn stacked_layers(plot: Plot, spec: &ChartSpec, points: i32, ceiling: f64) -> Vec<Layer> {
+    let bits_of = |totals: &[f64]| {
+        braille_bits(
+            &resample(totals, i64::from(plot.columns) * 2),
             ceiling,
             plot.rows as usize,
-        );
+        )
+    };
+    let tops: Vec<Vec<Vec<u32>>> = stacked_totals(&spec.series, points)
+        .iter()
+        .map(|totals| bits_of(totals))
+        .collect();
+    let mut layers: Vec<Layer> = spec
+        .series
+        .iter()
+        .enumerate()
+        .map(|(index, series)| {
+            let mut grid = tops[index].clone();
+            if let Some(below) = index.checked_sub(1).map(|under| &tops[under]) {
+                for (line, under) in grid.iter_mut().zip(below) {
+                    for (bits, under) in line.iter_mut().zip(under) {
+                        *bits &= !under;
+                    }
+                }
+            }
+            Layer {
+                grid,
+                color: series.color,
+            }
+        })
+        .collect();
+    layers.reverse();
+    layers
+}
+
+/// A cell several layers share holds all their dots in the colour of the last of them.
+fn draw_series(buf: &mut Buffer, plot: Plot, spec: &ChartSpec, points: i32, ceiling: f64) {
+    let screen_columns = i64::from(buf.area.width);
+    let layers = if spec.style.stacked {
+        stacked_layers(plot, spec, points, ceiling)
+    } else {
+        overlapping_layers(plot, spec, points, ceiling)
+    };
+    let mut cells: BTreeMap<i64, (u32, u32)> = BTreeMap::new();
+    for Layer { grid, color } in layers {
         for (row, line) in grid.iter().enumerate() {
             let first_x = i64::from(plot.x + plot.columns) - line.len() as i64;
             for (cell, &bits) in line.iter().enumerate() {
@@ -246,7 +364,7 @@ fn draw_series(buf: &mut Buffer, plot: Plot, spec: &ChartSpec, points: i32, ceil
                 }
                 let key = (i64::from(plot.y) + row as i64) * screen_columns + first_x + cell as i64;
                 let before = cells.get(&key).map_or(0, |&(bits, _)| bits);
-                cells.insert(key, (bits | before, series.color));
+                cells.insert(key, (bits | before, color));
             }
         }
     }
@@ -254,19 +372,30 @@ fn draw_series(buf: &mut Buffer, plot: Plot, spec: &ChartSpec, points: i32, ceil
         let y = key.div_euclid(screen_columns) as i32;
         let x = key.rem_euclid(screen_columns) as i32;
         let glyph = braille_glyph(bits).to_string();
-        text(buf, x, y, &glyph, &color_ink(shade(color, y, plot)), None);
+        let ink = color_ink(shade(spec.style.glow, color, y, plot));
+        text(buf, x, y, &glyph, &ink, None);
     }
 }
 
 pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartSpec, look: &Inks) {
     let points = point_count(spec);
-    let peak = spec
-        .series
-        .iter()
-        .flat_map(|series| &series.values)
-        .fold(0.0, |top, &value| js_max(top, value));
+    let totals = if spec.style.stacked {
+        stacked_totals(&spec.series, points)
+    } else {
+        Vec::new()
+    };
+    let peak = match totals.last() {
+        Some(sum) => peak_of(sum),
+        None => spec
+            .series
+            .iter()
+            .flat_map(|series| &series.values)
+            .fold(0.0, |top, &value| js_max(top, value)),
+    };
     let ceiling = spec.ceiling.unwrap_or_else(|| nice_ceiling(peak));
-    let widest = TICK_SHARES
+    let widest = spec
+        .style
+        .ticks
         .iter()
         .map(|&share| i32::from(width_of(&(spec.format)(ceiling * share))))
         .max()
@@ -281,7 +410,7 @@ pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartS
     if plot.columns < 4 || plot.rows < 1 || points == 0 {
         return;
     }
-    draw_grid(buf, plot);
+    draw_grid(buf, plot, spec.style.ticks);
     draw_series(buf, plot, spec, points, ceiling);
     let pointer_rect = Rect::new(
         plot.x as u16,
@@ -291,22 +420,28 @@ pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartS
     );
     let pointer = hover.pointer_in(pointer_rect);
     let index = pointer.map_or(-1, |(x, _)| index_at(x, points, plot));
-    let shown: Vec<(&Series, f64)> = spec
+    let shown: Vec<(usize, &Series, f64)> = spec
         .series
         .iter()
-        .filter_map(|series| {
+        .enumerate()
+        .filter_map(|(order, series)| {
             let at = index - (points - series.values.len() as i32);
             let value = usize::try_from(at)
                 .ok()
                 .and_then(|at| series.values.get(at))?;
-            Some((series, *value))
+            Some((order, series, *value))
         })
         .collect();
     if pointer.is_some() {
         let markers: Vec<Marker> = shown
             .iter()
-            .map(|&(series, value)| Marker {
-                value,
+            .filter(|&&(_, _, value)| !spec.style.stacked || value > 0.0)
+            .map(|&(order, series, value)| Marker {
+                value: if spec.style.stacked {
+                    totals[order][index as usize]
+                } else {
+                    value
+                },
                 color: series.color,
             })
             .collect();
@@ -324,7 +459,7 @@ pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartS
         let index = index as usize;
         let mut lines: Vec<TipLine> = shown
             .iter()
-            .map(|&(series, value)| TipLine {
+            .map(|&(_, series, value)| TipLine {
                 label: series.name.clone(),
                 value: (spec.format)(value),
                 color: Some(series.color),
@@ -390,12 +525,13 @@ mod tests {
     use ratatui::layout::Rect;
 
     use super::*;
+    use crate::ui::draw::rgb_of;
     use crate::ui::screen::Screen;
     use crate::view::clicks::Clicks;
     use crate::view::expected::assert_scene;
     use crate::view::frame::BoxTitle;
     use crate::view::hover::{Hover, TipLine};
-    use crate::view::palette::inks;
+    use crate::view::palette::{BLUE, GREEN, inks};
 
     #[test]
     fn nice_ceiling_rounds_up_to_1_2_2_5_or_5_times_a_power_of_ten() {
@@ -493,6 +629,7 @@ mod tests {
             axis,
             ceiling: Some(100.0),
             extra: None,
+            style: ChartStyle::CLASSIC,
         }
     }
 
@@ -504,6 +641,7 @@ mod tests {
             axis: ["a", "b", "c"].map(String::from).to_vec(),
             ceiling: None,
             extra: Some(&total),
+            style: ChartStyle::CLASSIC,
         }
     }
 
@@ -609,6 +747,7 @@ mod tests {
             axis: Vec::new(),
             ceiling: Some(100.0),
             extra: None,
+            style: ChartStyle::CLASSIC,
         };
         let text = Screen::from_buffer(&plot_scene(&spec, 20, 3, None)).text;
         assert_eq!(text.iter().filter(|row| row.starts_with("100")).count(), 1);
@@ -638,5 +777,102 @@ mod tests {
         let (series, axis) = one_series();
         let buf = plot_scene(&spec_one(series, axis), 7, 3, None);
         assert!(Screen::from_buffer(&buf).text.iter().all(String::is_empty));
+    }
+
+    fn fg_at(buf: &Buffer, x: u16, y: u16) -> u32 {
+        rgb_of(buf[(x, y)].fg).expect("a colour")
+    }
+
+    #[test]
+    fn glow_runs_from_floor_to_full() {
+        assert_eq!(glow(GREEN, 3, 4), mix(GREEN, BACKGROUND, 0.65));
+        assert_eq!(glow(GREEN, 0, 4), GREEN);
+        assert_eq!(mix(GREEN, BACKGROUND, 0.65), 0x26432e);
+    }
+
+    fn stacked_spec<'a>() -> ChartSpec<'a> {
+        let series = [GREEN, BLUE]
+            .iter()
+            .enumerate()
+            .map(|(index, &color)| Series {
+                name: format!("s{index}"),
+                color,
+                values: vec![4.0; 8],
+                legend: None,
+            })
+            .collect();
+        ChartSpec {
+            series,
+            format: &format_plain,
+            point_label: &point_label,
+            axis: Vec::new(),
+            ceiling: None,
+            extra: None,
+            style: ChartStyle::RESTYLED,
+        }
+    }
+
+    #[test]
+    fn stacked_series_share_the_sum_ceiling() {
+        let buf = plot_scene(&stacked_spec(), 20, 5, None);
+        let text = Screen::from_buffer(&buf).text;
+        assert!(text[0].starts_with("10 "), "{text:?}");
+        assert_eq!(fg_at(&buf, 10, 0), glow(BLUE, 0, 4));
+        assert_eq!(fg_at(&buf, 10, 1), glow(BLUE, 1, 4));
+        assert_eq!(fg_at(&buf, 10, 2), glow(GREEN, 2, 4));
+        assert_eq!(fg_at(&buf, 10, 3), glow(GREEN, 3, 4));
+        assert_eq!(buf[(10, 0)].symbol(), "⣀");
+        assert_eq!(buf[(10, 2)].symbol(), "⣿");
+    }
+
+    #[test]
+    fn restyled_ticks_are_full_and_half() {
+        let spec = ChartSpec {
+            series: vec![Series {
+                name: "a".to_string(),
+                color: GREEN,
+                values: vec![10.0; 8],
+                legend: None,
+            }],
+            format: &format_plain,
+            point_label: &point_label,
+            axis: Vec::new(),
+            ceiling: Some(100.0),
+            extra: None,
+            style: ChartStyle::RESTYLED,
+        };
+        let buf = plot_scene(&spec, 20, 9, None);
+        let text = Screen::from_buffer(&buf).text;
+        let labelled: Vec<usize> = (0..8)
+            .filter(|&row| text[row].chars().take(3).any(|c| c.is_ascii_digit()))
+            .collect();
+        assert_eq!(labelled, [0, 4], "{text:?}");
+        assert!(text[0].starts_with("100 "), "{text:?}");
+        assert!(text[4].starts_with(" 50 "), "{text:?}");
+        for y in 0..8u16 {
+            for x in 4..20u16 {
+                let dotted = (y == 0 || y == 4) && x % 2 == 0;
+                assert_eq!(buf[(x, y)].symbol() == "·", dotted, "({x}, {y}) {text:?}");
+                if dotted {
+                    assert_eq!(fg_at(&buf, x, y), GRID_DOTS);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stacked_markers_sit_at_the_running_totals_and_the_tip_lists_each_series() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 20, 5));
+        let mut hover = Hover::default();
+        hover.begin(Some((10, 3)));
+        let area = buf.area;
+        plot_chart(&mut buf, &mut hover, area, &stacked_spec(), inks());
+        assert_eq!(buf[(10, 0)].symbol(), "●");
+        assert_eq!(fg_at(&buf, 10, 0), mix(BLUE, WHITE, 0.4));
+        assert_eq!(buf[(10, 2)].symbol(), "●");
+        assert_eq!(fg_at(&buf, 10, 2), mix(GREEN, WHITE, 0.4));
+        hover.draw_tip(&mut buf, inks());
+        let text = Screen::from_buffer(&buf).text.join("\n");
+        assert!(text.contains("s0") && text.contains("s1"), "{text}");
     }
 }

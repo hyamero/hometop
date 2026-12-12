@@ -15,14 +15,13 @@ use crate::ui::text::text;
 use crate::view::ai::draw_token_chart;
 use crate::view::banner::{BANNER_ROWS, draw_banner};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
+use crate::view::chart::ChartStyle;
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame, menu_button};
 use crate::view::machine::{
     MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
 };
 use crate::view::palette::{Inks, PANEL};
-use crate::view::widgets::{
-    card_rows, contribution_grid, grid_layout, has_usage, tool_line, tool_section,
-};
+use crate::view::widgets::{card_rows, contribution_grid, grid_layout, tool_line, tool_section};
 
 const BANNER_BESIDE_COLUMNS: i32 = 96;
 const MACHINE_COLUMNS_LEAST: i32 = 56;
@@ -349,15 +348,15 @@ impl BoxViews for Overview<'_> {
         match id {
             "mac" => draw_mac(out, rect, number, state, look),
             "ai" => draw_ai_box(out, rect, number, state, &self.tools, look),
-            "tokens" => {
-                let usage_tools: Vec<ToolId> = self
-                    .tools
-                    .iter()
-                    .copied()
-                    .filter(|&tool| has_usage(tool))
-                    .collect();
-                draw_token_chart(out, rect, number, "tokens", state, &usage_tools, look);
-            }
+            "tokens" => draw_token_chart(
+                out,
+                rect,
+                number,
+                "tokens",
+                state,
+                look,
+                ChartStyle::CLASSIC,
+            ),
             "github" => draw_github(out, rect, number, state, look),
             _ => {}
         }

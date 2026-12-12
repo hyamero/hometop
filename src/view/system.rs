@@ -14,7 +14,7 @@ use crate::ui::layout::{Dir, split};
 use crate::ui::text::{text, truncate};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
 use crate::view::braille::{BrailleOptions, draw_braille};
-use crate::view::chart::{ChartSpec, Series, draw_chart, draw_legend, plot_chart};
+use crate::view::chart::{ChartSpec, ChartStyle, Series, draw_chart, draw_legend, plot_chart};
 use crate::view::frame::{BoxTitle, Button, Segment, draw_box_frame, menu_button};
 use crate::view::machine::degrees;
 use crate::view::palette::{AMBER, BLUE, Inks, PANEL, PURPLE, TEAL, color_ink};
@@ -204,6 +204,7 @@ fn draw_cpu(
         axis: history_axis(points, state.config.interval_ms.ms() as f64),
         ceiling: Some(100.0),
         extra: None,
+        style: ChartStyle::CLASSIC,
     };
     plot_chart(out.buf, out.hover, chart, &spec, look);
 }
@@ -347,6 +348,7 @@ fn draw_network(
         axis: history_axis(points, state.config.interval_ms.ms() as f64),
         ceiling: None,
         extra: None,
+        style: ChartStyle::CLASSIC,
     };
     let title = BoxTitle {
         number: Some(number),
