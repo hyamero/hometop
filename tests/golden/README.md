@@ -93,3 +93,15 @@ Written by `scripts/widget-goldens.ts` (run like `golden.ts`, above). Each scene
 ## Log index: `logs-cache.json`
 
 Written by `scripts/logs-golden.ts` (run like `golden.ts`, above). It is the `index-v1.json` 0.1.0 saves after one scan of the scan tests' fixture home plus `tests/fixtures/logs`: the `home` tree copied over it, a `z-link` symlink to `p1` in `.claude/projects`, and an OpenCode database built from `opencode.sql`. The generator pretty-prints it, writes paths under the home as `$HOME`, and zeroes `mtimeMs` and `ino`, which differ on every run. `src/logs/scan.rs` builds the same home and compares.
+
+## Rust-owned records
+
+Everything above is a 0.1.0 record except what the Rust app writes itself:
+
+- `rust/scenarios.json`, the scenarios added after 0.1.0, which `support::scenarios()` appends to `scenarios.json`.
+- `rust/charts.json` and `rust/widgets.json`, which hold only the scenes whose drawing changed. A scene test reads its scene from the `rust/` file when that has it, else from the 0.1.0 file.
+- Any `screens/<name>.txt` and `snapshots/` file re-blessed later.
+
+`HOMETOP_BLESS=1 TZ=UTC cargo test` writes these from what the app draws instead of comparing. Blessing unchanged code leaves `git status` clean. Review the diff before committing a blessed file.
+
+`HOMETOP_SHOW=<screen name> cargo test --test golden show -- --nocapture` prints a recorded screen in true colour.

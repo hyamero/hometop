@@ -157,8 +157,6 @@ mod tests {
     use crate::ui::screen::Screen;
     use crate::view::expected::assert_scene;
 
-    const CHARTS: &str = include_str!("../../tests/golden/charts.json");
-
     fn columns(values: &[f64], ceiling: f64, rows: usize) -> Vec<String> {
         braille_columns(values, ceiling, rows)
     }
@@ -228,9 +226,8 @@ mod tests {
 
     #[test]
     fn a_taller_strip_matches_0_1_0_cell_for_cell() {
-        let scenes: serde_json::Value = serde_json::from_str(CHARTS).expect("charts.json");
         let buf = draw(6, 3, &[1.0, 2.0, 3.0, 9.0, 12.0, 5.0, 7.0], 12.0);
-        assert_scene(&buf, &scenes["braille"], "braille");
+        assert_scene(&buf, "charts", "braille");
     }
 
     #[test]

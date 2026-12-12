@@ -636,7 +636,7 @@ mod tests {
                 dot_meter(buf, rect(2, row as u16, 20), share, look);
             }
         });
-        assert_scene(&buf, &goldens()["dots"], "dots");
+        assert_scene(&buf, "widgets", "dots");
     }
 
     #[test]
@@ -661,7 +661,7 @@ mod tests {
                 );
             }
         });
-        assert_scene(&buf, &goldens()["thin"], "thin");
+        assert_scene(&buf, "widgets", "thin");
     }
 
     #[test]
@@ -683,7 +683,7 @@ mod tests {
                 meter_row(buf, rect(1, row as u16, 46), window, state.now, look, 6);
             }
         });
-        assert_scene(&buf, &goldens()["meters"], "meters");
+        assert_scene(&buf, "widgets", "meters");
     }
 
     #[test]
@@ -693,7 +693,7 @@ mod tests {
         let buf = scene(30, 1, None, |buf, _| {
             meter_row(buf, rect(0, 0, 30), &rows[1], state.now, inks(), 4)
         });
-        assert_scene(&buf, &goldens()["meters_narrow"], "meters_narrow");
+        assert_scene(&buf, "widgets", "meters_narrow");
     }
 
     fn tool_scene(
@@ -716,7 +716,7 @@ mod tests {
             let area = Rect::new(1, index as u16 * 3, 46, 3);
             tool_section(buf, area, tool, state, look);
         });
-        assert_scene(&buf, &goldens()["sections"], "sections");
+        assert_scene(&buf, "widgets", "sections");
     }
 
     #[test]
@@ -725,7 +725,7 @@ mod tests {
         let buf = tool_scene(80, 5, &fixture_state(), |buf, index, tool, state| {
             tool_line(buf, Rect::new(1, index as u16, 78, 1), tool, state, look);
         });
-        assert_scene(&buf, &goldens()["lines"], "lines");
+        assert_scene(&buf, "widgets", "lines");
     }
 
     #[test]
@@ -735,7 +735,7 @@ mod tests {
                 tool_line(buf, Rect::new(1, 0, 20, 1), tool, state, inks());
             }
         });
-        assert_scene(&buf, &goldens()["lines_clip"], "lines_clip");
+        assert_scene(&buf, "widgets", "lines_clip");
     }
 
     fn grid_scene(
@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn the_contribution_grid_right_aligns_whole_weeks() {
         let (buf, layout) = grid_scene(40, 9, Rect::new(2, 1, 30, 7), None);
-        assert_scene(&buf, &goldens()["grid"], "grid");
+        assert_scene(&buf, "widgets", "grid");
         assert_eq!(
             (
                 layout.leading,
@@ -770,14 +770,14 @@ mod tests {
     #[test]
     fn a_narrow_grid_shows_only_the_newest_weeks() {
         let (buf, layout) = grid_scene(20, 9, Rect::new(0, 0, 11, 3), None);
-        assert_scene(&buf, &goldens()["grid_narrow"], "grid_narrow");
+        assert_scene(&buf, "widgets", "grid_narrow");
         assert_eq!((layout.shown, layout.width), (5, 9));
     }
 
     #[test]
     fn hovering_a_day_shows_its_date_and_contributions() {
         let (buf, _) = grid_scene(40, 9, Rect::new(2, 1, 30, 7), Some((29, 3)));
-        assert_scene(&buf, &goldens()["grid_hover"], "grid_hover");
+        assert_scene(&buf, "widgets", "grid_hover");
     }
 
     #[test]
