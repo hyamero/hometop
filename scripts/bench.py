@@ -225,7 +225,8 @@ def write_fake_opencode(home, scratch, project, spawned):
     os.makedirs(directory)
     db = sqlite3.connect(os.path.join(directory, "opencode.db"))
     db.execute("CREATE TABLE message (id text, session_id text, time_created integer, time_updated integer, data text)")
-    base = int(time.time() * 1000) - OPENCODE_ROWS * 1000
+    # The session only matches the process if its newest row was updated after the process started.
+    base = int(time.time() * 1000) - (OPENCODE_ROWS - 1) * 1000
     rows = []
     for index in range(OPENCODE_ROWS):
         created = base + index * 1000
