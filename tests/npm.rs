@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn run(command: &mut Command) -> String {
@@ -44,16 +44,25 @@ fn packed_files(json: &str) -> Vec<String> {
         .collect()
 }
 
+/// Removed when dropped, so a failed assertion doesn't leave it behind.
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn launcher_runs_the_binary() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let temp = std::env::temp_dir().join(format!("hometop-npm-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&temp);
+    let temp = TempDir(std::env::temp_dir().join(format!("hometop-npm-{}", std::process::id())));
+    let _ = fs::remove_dir_all(&temp.0);
     let (dist, tarballs, project, cache) = (
-        temp.join("dist"),
-        temp.join("tarballs"),
-        temp.join("project"),
-        temp.join("cache"),
+        temp.0.join("dist"),
+        temp.0.join("tarballs"),
+        temp.0.join("project"),
+        temp.0.join("cache"),
     );
     for dir in [&tarballs, &project, &cache] {
         fs::create_dir_all(dir).unwrap();
@@ -114,5 +123,4 @@ fn launcher_runs_the_binary() {
         "--version",
     ]));
     assert_eq!(version, "0.2.0\n");
-    let _ = fs::remove_dir_all(&temp);
 }
