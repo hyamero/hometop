@@ -48,12 +48,15 @@ impl ClaudeTracker {
             let Some(file) = read_session_file(&path) else {
                 continue;
             };
-            if !is_running(&file, list) || !seen.insert(file.session_id.clone()) {
+            let Some(proc) = running_proc(&file, list) else {
+                continue;
+            };
+            if !seen.insert(file.session_id.clone()) {
                 continue;
             }
             let tracked = self.tracked.entry(file.session_id.clone()).or_default();
             tracked.refresh(&projects, &file, now);
-            sessions.push(tracked.session(&file, list, now));
+            sessions.push(tracked.session(&file, proc, list, now));
         }
         self.tracked.retain(|id, _| seen.contains(id));
         sessions
@@ -180,12 +183,10 @@ fn is_safe_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
-/// The pid is alive and still the process that wrote the file, not a later one given its number.
-fn is_running(file: &SessionFile, list: &[ProcInfo]) -> bool {
-    let Some(started) = parse_proc_start(&file.proc_start) else {
-        return false;
-    };
-    list.iter().any(|proc| {
+/// The live process behind the file: its pid still has the start time the file recorded, so it is not a later process given the same number.
+fn running_proc<'a>(file: &SessionFile, list: &'a [ProcInfo]) -> Option<&'a ProcInfo> {
+    let started = parse_proc_start(&file.proc_start)?;
+    list.iter().find(|proc| {
         proc.pid == file.pid && (proc.start_ms - started).abs() <= PROC_START_TOLERANCE_MS
     })
 }
@@ -248,7 +249,13 @@ impl Tracked {
         }
     }
 
-    fn session(&self, file: &SessionFile, list: &[ProcInfo], now: f64) -> AgentSession {
+    fn session(
+        &self,
+        file: &SessionFile,
+        proc: &ProcInfo,
+        list: &[ProcInfo],
+        now: f64,
+    ) -> AgentSession {
         let transcript = &self.transcript;
         let pending = transcript.calls.pending();
         let signals = Signals {
@@ -289,6 +296,8 @@ impl Tracked {
             started_at: file.started_at,
             timeline: transcript.calls.timeline(),
             timeline_hidden: false,
+            pid: proc.pid,
+            start_ms: proc.start_ms,
         }
     }
 }
@@ -790,6 +799,8 @@ mod tests {
         let session = only(read(&home, &[claude_proc(101)], IDLE_SINCE + 60_000.0));
         assert_eq!(session.id, "claude:idle");
         assert_eq!(session.tool, ToolId::Claude);
+        assert_eq!(session.pid, 101);
+        assert_eq!(session.start_ms, PROC_START + 400.0);
         assert_eq!(
             (session.state, session.state_since),
             (AgentState::YourTurn, IDLE_SINCE)
