@@ -8,6 +8,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 const SCENARIOS: &str = include_str!("../golden/scenarios.json");
+const RUST_SCENARIOS: &str = include_str!("../golden/rust/scenarios.json");
 const KEY_NAMES: [&str; 9] = [
     "tab",
     "shift+tab",
@@ -67,8 +68,11 @@ pub struct Scenario {
     pub frames: Option<u32>,
 }
 
+/// The 0.1.0 scenarios, then the ones the Rust app added.
 pub fn scenarios() -> Vec<Scenario> {
-    serde_json::from_str(SCENARIOS).expect("scenarios.json")
+    let mut all: Vec<Scenario> = serde_json::from_str(SCENARIOS).expect("scenarios.json");
+    all.extend(serde_json::from_str::<Vec<Scenario>>(RUST_SCENARIOS).expect("rust/scenarios.json"));
+    all
 }
 
 fn limit_red_95(state: &mut State) {

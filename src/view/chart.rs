@@ -389,7 +389,6 @@ pub fn draw_chart(
 mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
-    use serde_json::Value;
 
     use super::*;
     use crate::ui::screen::Screen;
@@ -398,12 +397,6 @@ mod tests {
     use crate::view::frame::BoxTitle;
     use crate::view::hover::{Hover, TipLine};
     use crate::view::palette::inks;
-
-    const CHARTS: &str = include_str!("../../tests/golden/charts.json");
-
-    fn scenes() -> Value {
-        serde_json::from_str(CHARTS).expect("charts.json")
-    }
 
     #[test]
     fn nice_ceiling_rounds_up_to_1_2_2_5_or_5_times_a_power_of_ten() {
@@ -519,7 +512,7 @@ mod tests {
     fn a_half_full_series_fills_the_lower_half_with_dots_that_brighten_toward_the_top() {
         let (series, axis) = one_series();
         let buf = plot_scene(&spec_one(series, axis), 30, 9, None);
-        assert_scene(&buf, &scenes()["one"], "one");
+        assert_scene(&buf, "charts", "one");
         let brightness = |y: u16| {
             let color = crate::ui::draw::rgb_of(buf[(10, y)].fg).expect("a colour");
             (color >> 16) + ((color >> 8) & 255) + (color & 255)
@@ -531,19 +524,19 @@ mod tests {
     fn hovering_a_chart_draws_a_crosshair_a_marker_and_the_points_tip() {
         let (series, axis) = one_series();
         let buf = plot_scene(&spec_one(series, axis), 30, 9, Some((10, 5)));
-        assert_scene(&buf, &scenes()["one_hover"], "one_hover");
+        assert_scene(&buf, "charts", "one_hover");
     }
 
     #[test]
     fn two_series_draw_the_shorter_in_front_with_an_axis_and_nice_ceiling() {
         let buf = plot_scene(&spec_two(), 44, 12, None);
-        assert_scene(&buf, &scenes()["two"], "two");
+        assert_scene(&buf, "charts", "two");
     }
 
     #[test]
     fn hovering_two_series_lists_both_values_and_the_extra_lines() {
         let buf = plot_scene(&spec_two(), 44, 12, Some((30, 6)));
-        assert_scene(&buf, &scenes()["two_hover"], "two_hover");
+        assert_scene(&buf, "charts", "two_hover");
     }
 
     fn chart_scene(columns: u16, name: &str, pointer: Option<(u16, u16)>) -> Buffer {
@@ -573,13 +566,13 @@ mod tests {
     #[test]
     fn a_chart_sits_in_a_titled_box() {
         let buf = chart_scene(40, "tokens · per day", None);
-        assert_scene(&buf, &scenes()["chart"], "chart");
+        assert_scene(&buf, "charts", "chart");
     }
 
     #[test]
     fn the_legend_sits_at_the_right_of_the_title_row_when_it_fits() {
         let buf = chart_scene(70, "tok", None);
-        assert_scene(&buf, &scenes()["chart_wide"], "chart_wide");
+        assert_scene(&buf, "charts", "chart_wide");
     }
 
     #[test]

@@ -71,6 +71,14 @@ fn runs<T: Clone>(
     Ok(cells)
 }
 
+/// The inverse of `runs`: one row as `value*count` runs.
+fn run_text<T: PartialEq>(row: &[T], text: impl Fn(&T) -> String) -> String {
+    row.chunk_by(|a, b| a == b)
+        .map(|run| format!("{}*{}", text(&run[0]), run.len()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn parse_color(value: &str) -> Option<Option<u32>> {
     if value == DEFAULT_COLOR {
         return Some(None);
@@ -175,6 +183,26 @@ impl Screen {
             bg,
             attrs,
         })
+    }
+
+    /// The file `parse_golden` reads back: the README's encoding, a newline after every line.
+    pub fn to_golden(&self) -> String {
+        let mut out = format!("{} {}\n", self.columns, self.rows);
+        for row in &self.text {
+            out.push_str(row);
+            out.push('\n');
+        }
+        for colors in [&self.fg, &self.bg] {
+            for row in colors {
+                out.push_str(&run_text(row, |color| color_text(*color)));
+                out.push('\n');
+            }
+        }
+        for row in &self.attrs {
+            out.push_str(&run_text(row, |flags| flags_text(*flags)));
+            out.push('\n');
+        }
+        out
     }
 
     /// The first differences between two screens, each a line a person can read; empty when they
@@ -309,5 +337,21 @@ b*2
             count += 1;
         }
         assert!(count > 0);
+    }
+
+    #[test]
+    fn every_golden_round_trips_through_to_golden() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/screens");
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let source = std::fs::read_to_string(&path).unwrap();
+            let screen = Screen::parse_golden(&source).unwrap();
+            assert_eq!(
+                Screen::parse_golden(&screen.to_golden()).unwrap(),
+                screen,
+                "{path:?}"
+            );
+            assert_eq!(screen.to_golden(), source, "{path:?} byte-identical");
+        }
     }
 }

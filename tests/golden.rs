@@ -14,6 +14,8 @@ use hometop::wallpaper::mood::{Mood, MoodSetting, target_mood};
 use hometop::wallpaper::scenes::{Scene, Scenes};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::text::Span;
 use std::cell::Cell;
 use std::path::PathBuf;
 use support::{Scenario, apply_patch, key, load_fixture_state, scenarios};
@@ -115,11 +117,19 @@ fn run(scenario: &Scenario) -> Run {
     run
 }
 
-fn golden(name: &str) -> Screen {
-    let path = format!(
+fn golden_path(name: &str) -> String {
+    format!(
         "{}/tests/golden/screens/{name}.txt",
         env!("CARGO_MANIFEST_DIR")
-    );
+    )
+}
+
+fn blessing() -> bool {
+    std::env::var_os("HOMETOP_BLESS").is_some_and(|value| value == "1")
+}
+
+fn golden(name: &str) -> Screen {
+    let path = golden_path(name);
     let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
     Screen::parse_golden(&source).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
@@ -169,6 +179,12 @@ fn screens() {
             continue;
         }
         let ours = Screen::from_buffer(&run(&scenario).buf);
+        if blessing() {
+            let path = golden_path(&scenario.name);
+            std::fs::write(&path, ours.to_golden())
+                .unwrap_or_else(|error| panic!("{path}: {error}"));
+            continue;
+        }
         let theirs = golden(&scenario.name);
         let differences = ours.diff(&theirs);
         if !differences.is_empty() {
@@ -183,6 +199,56 @@ fn open(columns: u16, rows: u16) -> Run {
 }
 
 /// The column `needle` starts at on row `y`; every cell before it holds one character.
+/// `HOMETOP_SHOW=<golden> cargo test --test golden show -- --nocapture` prints a recorded screen in colour.
+#[test]
+fn show() {
+    let Ok(name) = std::env::var("HOMETOP_SHOW") else {
+        return;
+    };
+    print!("{}", ansi(&golden(&name)));
+}
+
+fn ansi(screen: &Screen) -> String {
+    let mut out = String::new();
+    for y in 0..usize::from(screen.rows) {
+        let mut cells = screen.text[y].chars();
+        let mut x = 0;
+        while x < usize::from(screen.columns) {
+            let symbol = cells.next().unwrap_or(' ');
+            let width = Span::raw(symbol.to_string()).width().max(1);
+            out.push_str(&style_escape(screen, x, y));
+            out.push(symbol);
+            x += width;
+        }
+        out.push_str("\x1b[0m\n");
+    }
+    out
+}
+
+fn style_escape(screen: &Screen, x: usize, y: usize) -> String {
+    let mut codes = vec!["0".to_string()];
+    let flags = screen.attrs[y][x];
+    for (flag, code) in [
+        (Modifier::BOLD, "1"),
+        (Modifier::DIM, "2"),
+        (Modifier::ITALIC, "3"),
+        (Modifier::UNDERLINED, "4"),
+        (Modifier::REVERSED, "7"),
+        (Modifier::CROSSED_OUT, "9"),
+    ] {
+        if flags.contains(flag) {
+            codes.push(code.to_string());
+        }
+    }
+    for (layer, color) in [(38, screen.fg[y][x]), (48, screen.bg[y][x])] {
+        if let Some(rgb) = color {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            codes.push(format!("{layer};2;{r};{g};{b}"));
+        }
+    }
+    format!("\x1b[{}m", codes.join(";"))
+}
+
 fn column_of(buf: &Buffer, y: u16, needle: &str) -> u16 {
     let line = &Screen::from_buffer(buf).text[usize::from(y)];
     let at = line

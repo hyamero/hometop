@@ -390,6 +390,10 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/tests/golden/snapshots/hiding-mem-net-80x24.txt"
         );
+        if crate::view::expected::blessing() {
+            std::fs::write(path, &screen).expect("the snapshot");
+            return;
+        }
         let expected = std::fs::read_to_string(path).expect("the 0.1.0 snapshot");
         assert_eq!(screen, expected);
     }
