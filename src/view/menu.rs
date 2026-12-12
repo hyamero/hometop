@@ -25,7 +25,7 @@ pub fn menu_top(screen_rows: i32, box_rows: i32) -> i32 {
 
 const HELP_ROWS: [(&str, &str); 13] = [
     ("tab  shift+tab", "Switch tab"),
-    ("o  s  a", "Open Overview, System or AI"),
+    ("o  s  a", "Open Overview, System or Agents"),
     ("1 … 6", "Hide or show a box"),
     ("⋯", "A box with no room right now"),
     ("m  esc", "Open or close this menu"),

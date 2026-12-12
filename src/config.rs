@@ -104,6 +104,36 @@ pub fn default_config() -> Config {
 const RETIRED_SCENES: [&str; 5] = ["garden", "lanterns", "frozen", "stream", "zen"];
 const RETIRED_SCENE_HOME: &str = "lily";
 
+/// The Agents tab's box for an id the AI tab used: its models and chart boxes became history.
+pub fn migrate_ai_box(id: &str) -> &str {
+    match id {
+        "models" | "chart" => "history",
+        other => other,
+    }
+}
+
+/// `hidden.ai` as the Agents tab reads it, each box once.
+fn hidden_agents_boxes(saved: Option<&Value>) -> Vec<String> {
+    let saved: Vec<&str> = saved
+        .and_then(Value::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(Value::as_str)
+                .map(migrate_ai_box)
+                .collect()
+        })
+        .unwrap_or_default();
+    let ids = box_ids(2);
+    let mut hidden: Vec<String> = Vec::new();
+    for id in saved.into_iter().filter(|id| ids.contains(id)) {
+        if !hidden.iter().any(|kept| kept == id) {
+            hidden.push(id.to_string());
+        }
+    }
+    hidden
+}
+
 /// The strings of a JSON array that are in `allowed`, in order and with repeats.
 fn strings_in<'a>(value: Option<&'a Value>, allowed: &[&str]) -> Vec<&'a str> {
     value
@@ -157,7 +187,7 @@ pub fn parse_config(text: &str, defaults: Config) -> Config {
         hidden: Hidden {
             overview: hidden_for(0),
             system: hidden_for(1),
-            ai: hidden_for(2),
+            ai: hidden_agents_boxes(hidden_raw.get(TabId::Ai.as_str())),
         },
         unticked_tools: strings_in(raw.get("untickedTools"), &tool_names)
             .into_iter()
@@ -384,6 +414,18 @@ mod tests {
     }
 
     #[test]
+    fn old_ai_boxes_map_to_history() {
+        let config = parse_config(
+            r#"{"hidden":{"ai":["chart","models","limits"]}}"#,
+            defaults(),
+        );
+        assert_eq!(config.hidden.ai, ["history", "limits"]);
+        assert_eq!(migrate_ai_box("models"), "history");
+        assert_eq!(migrate_ai_box("chart"), "history");
+        assert_eq!(migrate_ai_box("limits"), "limits");
+    }
+
+    #[test]
     fn interval_float_is_accepted() {
         assert_eq!(
             parse_config(r#"{"intervalMs":1000.0}"#, defaults()).interval_ms,
@@ -430,7 +472,7 @@ mod tests {
         let mut picky = defaults();
         picky.temps = Some(true);
         picky.unticked_tools = vec![ToolId::Claude];
-        picky.hidden.ai = vec!["chart".to_string()];
+        picky.hidden.ai = vec!["history".to_string()];
         assert_eq!(parse_config("[]", picky.clone()), defaults());
         for text in ["null", "1", "\"x\"", "true", "", "\u{FEFF}{}"] {
             assert_eq!(parse_config(text, picky.clone()), picky, "{text:?}");

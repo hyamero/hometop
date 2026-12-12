@@ -1,5 +1,5 @@
 80 24
- hometop   Overview  System  AI                 evening, octo · Wed 9 Dec 18:42
+ hometop   Overview  System  Agents             evening, octo · Wed 9 Dec 18:42
           ▔▔▔▔▔▔▔▔▔▔
 
 
@@ -23,7 +23,7 @@
 
 
  ¹mac  ²ai  ³tokens  ⁴github                   m menu  ? help  tab next  q quit
-f2f2f2*9 d4d4d4*1 f2f2f2*1 6cbf84*1 f2f2f2*8 8f8f8f*1 6cbf84*1 8f8f8f*7 6cbf84*1 8f8f8f*2 d4d4d4*16 8f8f8f*31 d4d4d4*1
+f2f2f2*9 d4d4d4*1 f2f2f2*1 6cbf84*1 f2f2f2*8 8f8f8f*1 6cbf84*1 8f8f8f*7 6cbf84*1 8f8f8f*6 d4d4d4*12 8f8f8f*31 d4d4d4*1
 d4d4d4*10 6cbf84*10 d4d4d4*60
 d4d4d4*80
 d4d4d4*80

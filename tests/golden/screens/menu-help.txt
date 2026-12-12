@@ -1,9 +1,9 @@
 80 24
- hometop   Overview  System  AI                 evening, octo · Wed 9 Dec 18:42
+ hometop   Overview  System  Agents             evening, octo · Wed 9 Dec 18:42
           ▔▔▔▔▔▔▔▔▔▔
  ╭─┤¹mac╭─┤help├───────────────────────────────────────────────────────╮d 4h├─╮
  │ CPU  │ tab  shift+tab  Switch tab                                   │  23% │
- │ MEM  │        o  s  a  Open Overview, System or AI                  │2/32G │
+ │ MEM  │        o  s  a  Open Overview, System or Agents              │2/32G │
  │ NET  │          1 … 6  Hide or show a box                           │      │
  ╰──────│              ⋯  A box with no room right now                 │──────╯
  ╭─┤²ai├│         m  esc  Open or close this menu                      │──────╮
@@ -23,7 +23,7 @@
  │ longest streak 2 days  ·  busiest 27 Dec 2025 (8)                          │
  ╰────────────────────────────────────────────────────────────────────────────╯
  ¹mac  ²ai  ³tokens  ⁴github                   m menu  ? help  tab next  q quit
-636363*9 525252*1 636363*1 294a31*1 636363*8 393939*1 294a31*1 393939*7 294a31*1 393939*2 525252*16 393939*31 525252*1
+636363*9 525252*1 636363*1 294a31*1 636363*8 393939*1 294a31*1 393939*7 294a31*1 393939*6 525252*12 393939*31 525252*1
 525252*10 294a31*10 525252*60
 525252*1 101010*3 294a31*1 636363*3 6cbf84*3 f2f2f2*4 6cbf84*57 393939*4 101010*3 525252*1
 525252*1 101010*1 525252*1 393939*3 525252*2 6cbf84*1 d4d4d4*1 6cbf84*14 d4d4d4*47 6cbf84*1 525252*6 101010*1 525252*1

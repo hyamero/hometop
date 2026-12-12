@@ -1,0 +1,331 @@
+//! The limits box: one row per plan window, under each tool's plan name.
+
+use std::borrow::Cow;
+
+use ratatui::layout::Rect;
+
+use crate::core::time::format_reset;
+use crate::core::types::{LimitWindow, ToolId};
+use crate::state::State;
+use crate::ui::text::{printable, text, truncate, width_of, wrap};
+use crate::view::boxes::Surface;
+use crate::view::frame::{BoxTitle, draw_box_frame};
+use crate::view::palette::{AMBER, FAINT, Inks, PANEL, TEXT, alert_or, color_ink, ink, tool_color};
+use crate::view::widgets::{card_title, has_reset, limits_for, meter, percent_text};
+
+const NO_TOOLS: &str =
+    "No AI coding tools found (Claude Code, Codex, OpenCode, Gemini CLI, Copilot).";
+const FRAME_ROWS: i32 = 2;
+/// A border and a space of padding on each side.
+const FRAME_COLUMNS: i32 = 4;
+pub(super) const MIN_ROWS: i32 = 4;
+const PERCENT_WIDTH: i32 = 4;
+/// Two spaces, then a reset as long as `2h13m`.
+const RESET_WIDTH: i32 = 7;
+const MIN_METER: i32 = 4;
+const MARK: &str = "● ";
+
+enum Line<'a> {
+    Heading(ToolId),
+    Window(ToolId, &'a LimitWindow),
+    Note(Cow<'a, str>),
+    Gap,
+}
+
+fn tool_lines(tool: ToolId, state: &State) -> Vec<Line<'_>> {
+    let mut lines = vec![Line::Heading(tool)];
+    let Some(limits) = limits_for(tool, state).limits else {
+        let message = if !tool.has_limits() {
+            "no plan limits"
+        } else if state.limits.contains_key(&tool) {
+            "limits unavailable"
+        } else {
+            "checking limits…"
+        };
+        lines.push(Line::Note(Cow::Borrowed(message)));
+        return lines;
+    };
+    lines.extend(
+        limits
+            .windows
+            .iter()
+            .map(|window| Line::Window(tool, window)),
+    );
+    lines.extend(limits.notes.iter().map(|note| Line::Note(printable(note))));
+    lines
+}
+
+fn box_lines<'a>(state: &'a State, tools: &[ToolId], columns: i32) -> Vec<Line<'a>> {
+    if tools.is_empty() {
+        return wrap(NO_TOOLS, columns)
+            .into_iter()
+            .map(|line| Line::Note(Cow::Owned(line)))
+            .collect();
+    }
+    let mut lines = Vec::new();
+    for (index, &tool) in tools.iter().enumerate() {
+        if index > 0 {
+            lines.push(Line::Gap);
+        }
+        lines.extend(tool_lines(tool, state));
+    }
+    lines
+}
+
+pub(super) fn limits_rows(state: &State, tools: &[ToolId], columns: i32) -> i32 {
+    let lines = box_lines(state, tools, columns - FRAME_COLUMNS).len() as i32;
+    MIN_ROWS.max(FRAME_ROWS + lines)
+}
+
+/// The tool word, in the tool's colour, and the window's own label after it.
+fn window_label(tool: ToolId, window: &LimitWindow, with_tool: bool) -> (&'static str, String) {
+    let label = printable(&window.label);
+    if with_tool {
+        (tool.as_str(), format!(" {label}"))
+    } else {
+        ("", label.into_owned())
+    }
+}
+
+fn draw_heading(
+    out: &mut Surface,
+    x: i32,
+    y: i32,
+    tool: ToolId,
+    state: &State,
+    inner: Rect,
+    look: &Inks,
+) {
+    let clip = Some(inner);
+    let x = text(out.buf, x, y, MARK, &color_ink(tool_color(tool)), clip);
+    let title = card_title(tool, &limits_for(tool, state));
+    text(out.buf, x, y, &printable(&title), &look.bold, clip);
+}
+
+struct Columns {
+    with_tool: bool,
+    label: i32,
+    meter: i32,
+    reset: bool,
+}
+
+fn widest_label(lines: &[Line], with_tool: bool) -> i32 {
+    lines
+        .iter()
+        .filter_map(|line| match line {
+            Line::Window(tool, window) => {
+                let (word, rest) = window_label(*tool, window, with_tool);
+                Some(i32::from(width_of(word)) + i32::from(width_of(&rest)))
+            }
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// A narrow box drops the tool word before it cuts a window's label: the heading above names the
+/// tool.
+fn columns_for(lines: &[Line], width: i32) -> Columns {
+    let room = (width - 1 - PERCENT_WIDTH - MIN_METER).max(0);
+    let with_tool = widest_label(lines, true) < room;
+    let label = (widest_label(lines, with_tool) + 1).min(room);
+    let fixed = label + 1 + PERCENT_WIDTH;
+    let reset = width - fixed - RESET_WIDTH >= MIN_METER;
+    let meter = width - fixed - if reset { RESET_WIDTH } else { 0 };
+    Columns {
+        with_tool,
+        label,
+        meter: meter.max(0),
+        reset,
+    }
+}
+
+fn draw_window(
+    out: &mut Surface,
+    row: Rect,
+    tool: ToolId,
+    window: &LimitWindow,
+    columns: &Columns,
+    now: f64,
+    look: &Inks,
+) {
+    let (x, y) = (i32::from(row.x), i32::from(row.y));
+    let label_clip = Rect {
+        width: (columns.label - 1).max(0) as u16,
+        ..row
+    };
+    let (word, rest) = window_label(tool, window, columns.with_tool);
+    let after = text(
+        out.buf,
+        x,
+        y,
+        word,
+        &color_ink(tool_color(tool)),
+        Some(label_clip),
+    );
+    let room = i32::from(label_clip.x) + i32::from(label_clip.width) - after;
+    text(
+        out.buf,
+        after,
+        y,
+        &truncate(&rest, room),
+        &look.muted,
+        Some(label_clip),
+    );
+    let reset = has_reset(window, now);
+    let share = if reset {
+        0.0
+    } else {
+        window.used_percent / 100.0
+    };
+    let meter_x = x + columns.label;
+    let meter_rect = Rect {
+        x: meter_x as u16,
+        width: columns.meter as u16,
+        ..row
+    };
+    meter(out.buf, meter_rect, share, PANEL);
+    let percent = if reset {
+        FAINT
+    } else {
+        alert_or(window.used_percent, TEXT)
+    };
+    let percent_x = meter_x + columns.meter + 1;
+    text(
+        out.buf,
+        percent_x,
+        y,
+        &percent_text(window, now),
+        &ink(percent, PANEL, false, false),
+        Some(row),
+    );
+    let resets = format_reset(now, window.resets_at);
+    if columns.reset && !resets.is_empty() {
+        let end = x + i32::from(row.width);
+        let reset_x = end - i32::from(width_of(&resets));
+        text(out.buf, reset_x, y, &resets, &look.faint, Some(row));
+    }
+}
+
+pub(super) fn draw_limits(
+    out: &mut Surface,
+    rect: Rect,
+    number: u32,
+    state: &State,
+    tools: &[ToolId],
+    look: &Inks,
+) {
+    let title = BoxTitle {
+        number: Some(number),
+        name: "limits",
+        accent: Some(AMBER),
+        ..BoxTitle::default()
+    };
+    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let lines = box_lines(state, tools, i32::from(inner.width));
+    let columns = columns_for(&lines, i32::from(inner.width));
+    let x = i32::from(inner.x);
+    for (index, line) in lines.iter().enumerate().take(usize::from(inner.height)) {
+        let y = i32::from(inner.y) + index as i32;
+        let row = Rect {
+            y: y as u16,
+            height: 1,
+            ..inner
+        };
+        match line {
+            Line::Heading(tool) => draw_heading(out, x, y, *tool, state, inner, look),
+            Line::Window(tool, window) => {
+                draw_window(out, row, *tool, window, &columns, state.now, look)
+            }
+            Line::Note(note) => {
+                text(out.buf, x, y, note, &look.faint, Some(row));
+            }
+            Line::Gap => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::buffer::Buffer;
+
+    use super::*;
+    use crate::state::{LimitsState, fixture_state, visible_tools};
+    use crate::ui::draw::rgb_of;
+    use crate::ui::screen::Screen;
+    use crate::view::clicks::Clicks;
+    use crate::view::hover::Hover;
+    use crate::view::palette::{CLAY, inks};
+
+    fn drawn(state: &State, columns: u16) -> Buffer {
+        let tools = visible_tools(state);
+        let rows = limits_rows(state, &tools, i32::from(columns)) as u16;
+        let mut buf = Buffer::empty(Rect::new(0, 0, columns, rows));
+        let (mut clicks, mut hover) = (Clicks::default(), Hover::default());
+        let mut out = Surface {
+            buf: &mut buf,
+            clicks: &mut clicks,
+            hover: &mut hover,
+            greeted: false,
+            proc_offset: None,
+        };
+        let rect = out.buf.area;
+        draw_limits(&mut out, rect, 3, state, &tools, inks());
+        buf
+    }
+
+    fn text_of(buf: &Buffer) -> String {
+        Screen::from_buffer(buf).text.join("\n")
+    }
+
+    #[test]
+    fn limits_keep_plan_names_notes_and_messages() {
+        let mut state = fixture_state();
+        let claude = state.limits.get_mut(&ToolId::Claude).expect("claude");
+        claude.value.as_mut().expect("limits").plan = Some("max\u{1b}".to_string());
+        let buf = drawn(&state, 44);
+        let screen = text_of(&buf);
+        for needle in [
+            "³limits",
+            "Claude · Max",
+            "Codex · Plus",
+            "Copilot · Individual",
+            "claude 5h",
+            "claude week Fable",
+            "codex week",
+            "copilot chat",
+            "2 banked resets",
+            "53%",
+            "2h13m",
+        ] {
+            assert!(screen.contains(needle), "{needle}\n{screen}");
+        }
+        assert!(!screen.contains('␛'), "{screen}");
+        let lines = Screen::from_buffer(&buf).text;
+        let (y, line) = lines
+            .iter()
+            .enumerate()
+            .find(|(_, line)| line.contains("claude 5h"))
+            .expect("the claude 5h row");
+        let x = crate::view::testing::column_of(line, line.find("claude").unwrap_or(0));
+        assert_eq!(rgb_of(buf[(x, y as u16)].fg), Some(CLAY));
+
+        let mut checking = fixture_state();
+        checking.limits.remove(&ToolId::Claude);
+        assert!(text_of(&drawn(&checking, 44)).contains("checking limits…"));
+
+        let mut failed = fixture_state();
+        let error = LimitsState {
+            value: None,
+            error: Some("timed out".to_string()),
+            at: failed.now,
+        };
+        failed.limits.insert(ToolId::Claude, error);
+        assert!(text_of(&drawn(&failed, 44)).contains("limits unavailable"));
+
+        let mut none = fixture_state();
+        none.detected.clear();
+        let screen = text_of(&drawn(&none, 44));
+        assert!(screen.contains("No AI coding tools found"), "{screen}");
+    }
+}

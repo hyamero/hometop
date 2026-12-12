@@ -1,5 +1,7 @@
 //! Text as tui measures, cuts, wraps and draws it: `text/text.js` and `text` in `app/frame.js`.
 
+use std::borrow::Cow;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -34,6 +36,50 @@ pub fn width_of(text: &str) -> u16 {
         index = end;
     }
     width
+}
+
+/// Unicode's format characters (category Cf): invisible, but bidi overrides and isolates among
+/// them reorder what is drawn after them.
+const FORMAT_CHARACTERS: [(u32, u32); 21] = [
+    (0x00ad, 0x00ad),
+    (0x0600, 0x0605),
+    (0x061c, 0x061c),
+    (0x06dd, 0x06dd),
+    (0x070f, 0x070f),
+    (0x0890, 0x0891),
+    (0x08e2, 0x08e2),
+    (0x180e, 0x180e),
+    (0x200b, 0x200f),
+    (0x202a, 0x202e),
+    (0x2060, 0x2064),
+    (0x2066, 0x206f),
+    (0xfeff, 0xfeff),
+    (0xfff9, 0xfffb),
+    (0x110bd, 0x110bd),
+    (0x110cd, 0x110cd),
+    (0x13430, 0x1343f),
+    (0x1bca0, 0x1bca3),
+    (0x1d173, 0x1d17a),
+    (0xe0001, 0xe0001),
+    (0xe0020, 0xe007f),
+];
+
+fn is_hidden(ch: char) -> bool {
+    let code_point = u32::from(ch);
+    ch.is_control()
+        || FORMAT_CHARACTERS
+            .iter()
+            .any(|&(first, last)| (first..=last).contains(&code_point))
+}
+
+/// `text` without control (Cc) and format (Cf) characters. Text another program wrote (model,
+/// plan and tool names, titles, notes) goes through this before it is drawn.
+pub fn printable(text: &str) -> Cow<'_, str> {
+    if text.chars().any(is_hidden) {
+        Cow::Owned(text.chars().filter(|&ch| !is_hidden(ch)).collect())
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 /// `text` cut to at most `columns`, ending in `…` when anything was cut.
@@ -141,6 +187,14 @@ pub fn text(buf: &mut Buffer, x: i32, y: i32, value: &str, ink: &Ink, clip: Opti
 mod tests {
     use super::*;
     use crate::ui::draw::tests::{ink, row, row_text, screen};
+
+    #[test]
+    fn printable_drops_control_and_format_characters() {
+        assert_eq!(printable("opus\u{1b}[2J 4.5"), "opus[2J 4.5");
+        assert_eq!(printable("max\u{202e}xam"), "maxxam");
+        assert_eq!(printable("a\u{200b}b\u{feff}c\u{e0041}\u{85}\td"), "abcd");
+        assert_eq!(printable("café · 東京"), "café · 東京");
+    }
 
     #[test]
     fn width_of_braille_and_middle_dot_is_one() {
