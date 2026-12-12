@@ -65,7 +65,8 @@ pub trait BoxViews {
     fn draw(&self, id: &str, rect: Rect, number: u32, out: &mut Surface);
 }
 
-const GAP: u16 = 1;
+/// The columns between two boxes in a row.
+pub const GAP: u16 = 1;
 
 const UNLIMITED: i32 = i32::MAX;
 

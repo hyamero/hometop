@@ -24,8 +24,8 @@ use crate::event::Event;
 use crate::keys::{Key, from_crossterm, is_quit, matches_shortcut, pasted};
 use crate::providers::detect_tools;
 use crate::state::{
-    Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, handle_key, initial_state,
-    record_agents, record_processes,
+    AgentStep, Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, handle_key,
+    initial_state, record_agents, record_processes, select_agent,
 };
 use crate::ui::render::{Renderer, color_depth};
 use crate::view::wallpaper::{delay_ms, is_idle};
@@ -191,12 +191,23 @@ impl Dashboard {
         self.touched(now);
         match mouse.kind {
             MouseEventKind::Down(_) => self.handled(|state, ui| ui.click(x, y, state)),
+            MouseEventKind::ScrollUp => self.wheel(AgentStep::Up),
+            MouseEventKind::ScrollDown => self.wheel(AgentStep::Down),
             MouseEventKind::Moved => Reaction {
                 redraw: self.ui.pointer_matters(from) || self.ui.pointer_matters(Some((x, y))),
                 ..Reaction::default()
             },
             _ => Reaction::default(),
         }
+    }
+
+    /// The wheel steps through the agents list on the Agents tab, and does nothing elsewhere.
+    fn wheel(&mut self, step: AgentStep) -> Reaction {
+        let on_agents = agents_visible(&self.state) && self.state.menu.is_none();
+        if !on_agents {
+            return Reaction::default();
+        }
+        self.handled(|state, _| select_agent(state, step))
     }
 
     /// Runs `change` and reports what it changed that the loop acts on.
@@ -736,6 +747,28 @@ mod tests {
             assert!(!reaction.redraw, "{kind:?}");
             assert_eq!(dashboard.pointer, Some((7, 3)), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn the_wheel_moves_the_agents_selection() {
+        let mut state = fixture_state();
+        state.tab = 2;
+        let snapshot = include_str!("../tests/fixtures/agents/snapshots/six.json");
+        state.agents.snapshot = Some(serde_json::from_str(snapshot).expect("a snapshot"));
+        let mut dashboard = open(state);
+        let now = Instant::now();
+        let down = dashboard.input(&mouse(MouseEventKind::ScrollDown, 7, 5), now);
+        assert!(down.redraw);
+        assert_eq!(
+            dashboard.state.agents.selected.as_deref(),
+            Some("claude:b2")
+        );
+        let up = dashboard.input(&mouse(MouseEventKind::ScrollUp, 7, 5), now);
+        assert!(up.redraw);
+        assert_eq!(
+            dashboard.state.agents.selected.as_deref(),
+            Some("claude:a1")
+        );
     }
 
     #[test]

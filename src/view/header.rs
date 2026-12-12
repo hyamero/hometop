@@ -3,11 +3,13 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 
 use crate::core::greeting::greeting;
 use crate::core::num::{pad_start, slice16};
 use crate::core::time::{local, month_name, weekday_name};
 use crate::tabs::TABS;
+use crate::ui::draw::Ink;
 use crate::ui::text::{text, width_of};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::palette::Inks;
@@ -31,12 +33,14 @@ pub fn clock_text(now: f64) -> String {
     )
 }
 
+/// `clock` is the time and the name to greet, `None` when a box shows them; `badge` is a tab's
+/// index, a count drawn after its label, and the count's colour.
 pub fn draw_header(
     buf: &mut Buffer,
     rect: Rect,
     tab: usize,
-    now: Option<f64>,
-    name: Option<&str>,
+    clock: Option<(f64, Option<&str>)>,
+    badge: Option<(usize, String, u32)>,
     look: &Inks,
     clicks: &mut Clicks,
 ) {
@@ -45,7 +49,6 @@ pub fn draw_header(
     let mut x = left + i32::from(width_of(BRAND)) + 1;
     for (index, spec) in TABS.iter().enumerate() {
         let active = index == tab;
-        let width = i32::from(width_of(spec.label)) + 2;
         let (label, hotkey) = if active {
             (&look.tab_active, &look.tab_active_hotkey)
         } else {
@@ -61,7 +64,17 @@ pub fn draw_header(
             None,
         );
         let rest = format!("{} ", slice16(spec.label, 1, None));
-        text(buf, x + 2, y, &rest, label, None);
+        let mut end = text(buf, x + 2, y, &rest, label, None);
+        if let Some((_, count, color)) = badge.as_ref().filter(|(at, ..)| *at == index) {
+            let ink = Ink {
+                fg: Some(*color),
+                modifier: Modifier::BOLD,
+                ..*label
+            };
+            end = text(buf, end, y, count, &ink, None);
+            end = text(buf, end, y, " ", label, None);
+        }
+        let width = end - x;
         if active && rect.height > 1 {
             let underline = "▔".repeat(width as usize);
             text(buf, x, y + 1, &underline, &look.tab_underline, None);
@@ -73,9 +86,9 @@ pub fn draw_header(
             i32::from(rect.height),
             Action::SelectTab(index),
         );
-        x += width;
+        x = end;
     }
-    let Some(now) = now else {
+    let Some((now, name)) = clock else {
         return;
     };
     let clock = clock_text(now);

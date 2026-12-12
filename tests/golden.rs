@@ -46,6 +46,14 @@ const PORTED: &[&str] = &[
     "wallpaper-nebula-200x50",
     "wallpaper-lily-click-120x40",
     "wallpaper-night-rain-120x40",
+    "agents-80x24",
+    "agents-120x40",
+    "agents-200x50",
+    "agents-empty-120x40",
+    "agents-each-tool-120x40",
+    "agents-opencode-selected-120x40",
+    "agents-overflow-80x24",
+    "overview-badge-120x40",
 ];
 
 /// What a scenario leaves on screen, run as the generator runs it.

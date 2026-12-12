@@ -23,13 +23,17 @@ const PERCENT_WIDTH: i32 = 4;
 /// A gap of two, then the longest reset `format_reset` gives (`23h59m`, `12 Dec`).
 const RESET_WIDTH: i32 = 8;
 const MIN_METER: i32 = 4;
+const READABLE_METER: i32 = 8;
 const MAX_METER: i32 = 12;
 const MARK: &str = "● ";
 
 enum Line<'a> {
     Heading(ToolId),
     Window(ToolId, &'a LimitWindow),
+    /// A plan's note, such as `2 banked resets`.
     Note(Cow<'a, str>),
+    /// Why a tool shows no windows, or that no tool was found.
+    Message(Cow<'a, str>),
     Gap,
 }
 
@@ -43,7 +47,7 @@ fn tool_lines(tool: ToolId, state: &State) -> Vec<Line<'_>> {
         } else {
             "checking limits…"
         };
-        lines.push(Line::Note(Cow::Borrowed(message)));
+        lines.push(Line::Message(Cow::Borrowed(message)));
         return lines;
     };
     lines.extend(
@@ -60,7 +64,7 @@ fn box_lines<'a>(state: &'a State, tools: &[ToolId], columns: i32) -> Vec<Line<'
     if tools.is_empty() {
         return wrap(NO_TOOLS, columns)
             .into_iter()
-            .map(|line| Line::Note(Cow::Owned(line)))
+            .map(|line| Line::Message(Cow::Owned(line)))
             .collect();
     }
     let mut lines = Vec::new();
@@ -131,11 +135,16 @@ fn widest_label(lines: &[Line], with_tool: bool) -> i32 {
         .unwrap_or(0)
 }
 
-/// A narrow box drops the tool word before it cuts a window's label: the heading above names the
-/// tool.
+fn has_heading(lines: &[Line]) -> bool {
+    lines.iter().any(|line| matches!(line, Line::Heading(_)))
+}
+
+/// A narrow box drops the tool word, when a heading above names the tool, before the meter
+/// gets shorter than `READABLE_METER` or a window's label is cut.
 fn columns_for(lines: &[Line], width: i32) -> Columns {
     let room = (width - 1 - PERCENT_WIDTH - MIN_METER).max(0);
-    let with_tool = widest_label(lines, true) < room;
+    let with_tool_fixed = widest_label(lines, true) + 1 + 1 + PERCENT_WIDTH + RESET_WIDTH;
+    let with_tool = !has_heading(lines) || width - with_tool_fixed >= READABLE_METER;
     let label = (widest_label(lines, with_tool) + 1).min(room);
     let fixed = label + 1 + PERCENT_WIDTH;
     let reset = width - fixed - RESET_WIDTH >= MIN_METER;
@@ -215,6 +224,33 @@ fn draw_window(
     }
 }
 
+/// The lines for `rows` rows: a short box drops the gaps, then the plans' notes, then the
+/// headings of tools whose windows carry the tool's name.
+fn fit(mut lines: Vec<Line<'_>>, rows: usize) -> Vec<Line<'_>> {
+    let passes: [fn(&Line) -> bool; 3] = [
+        |line| matches!(line, Line::Gap),
+        |line| matches!(line, Line::Note(_)),
+        |line| matches!(line, Line::Heading(_)),
+    ];
+    for drops in passes {
+        if lines.len() <= rows {
+            break;
+        }
+        let windowed: Vec<ToolId> = lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Window(tool, _) => Some(*tool),
+                _ => None,
+            })
+            .collect();
+        lines.retain(|line| match line {
+            Line::Heading(tool) => !drops(line) || !windowed.contains(tool),
+            _ => !drops(line),
+        });
+    }
+    lines
+}
+
 pub(super) fn draw_limits(
     out: &mut Surface,
     rect: Rect,
@@ -230,7 +266,10 @@ pub(super) fn draw_limits(
         ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
-    let lines = box_lines(state, tools, i32::from(inner.width));
+    let lines = fit(
+        box_lines(state, tools, i32::from(inner.width)),
+        usize::from(inner.height),
+    );
     let columns = columns_for(&lines, i32::from(inner.width));
     let x = i32::from(inner.x);
     for (index, line) in lines.iter().enumerate().take(usize::from(inner.height)) {
@@ -245,7 +284,7 @@ pub(super) fn draw_limits(
             Line::Window(tool, window) => {
                 draw_window(out, row, *tool, window, &columns, state.now, look)
             }
-            Line::Note(note) => {
+            Line::Note(note) | Line::Message(note) => {
                 text(out.buf, x, y, note, &look.faint, Some(row));
             }
             Line::Gap => {}
@@ -268,6 +307,11 @@ mod tests {
     fn drawn(state: &State, columns: u16) -> Buffer {
         let tools = visible_tools(state);
         let rows = limits_rows(state, &tools, i32::from(columns)) as u16;
+        drawn_rows(state, columns, rows)
+    }
+
+    fn drawn_rows(state: &State, columns: u16, rows: u16) -> Buffer {
+        let tools = visible_tools(state);
         let mut buf = Buffer::empty(Rect::new(0, 0, columns, rows));
         let (mut clicks, mut hover) = (Clicks::default(), Hover::default());
         let mut out = Surface {
@@ -365,5 +409,21 @@ mod tests {
         let heading = rows_with(&buf, "● Copilot");
         let inside = heading[0].trim_end_matches(['│', ' ']);
         assert!(inside.ends_with('…'), "{heading:?}");
+    }
+
+    #[test]
+    fn a_short_box_drops_gaps_then_notes_then_headings() {
+        let state = fixture_state();
+        let text = |rows| text_of(&drawn_rows(&state, 44, rows));
+        let without_gaps = text(12);
+        assert!(without_gaps.contains("● Codex · Plus"), "{without_gaps}");
+        assert!(without_gaps.contains("2 banked resets"), "{without_gaps}");
+        assert!(without_gaps.contains("copilot chat"), "{without_gaps}");
+        let windows = text(8);
+        assert!(!windows.contains("● Claude"), "{windows}");
+        assert!(!windows.contains("banked"), "{windows}");
+        for window in ["claude 5h", "claude week Fable", "codex 5h", "codex week"] {
+            assert!(windows.contains(window), "{window}\n{windows}");
+        }
     }
 }

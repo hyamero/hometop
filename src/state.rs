@@ -5,7 +5,7 @@ use crate::core::num::{js_sort_by, truthy};
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
-use crate::tabs::{TABS, TabSpec, box_ids};
+use crate::tabs::{TABS, TabId, TabSpec, box_ids};
 use crate::view::summaries::SummaryCache;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, shown_fish};
 use crate::wallpaper::fish::FishSetting;
@@ -361,28 +361,62 @@ pub fn needs_you(state: &State) -> usize {
         .count()
 }
 
+/// The row the Agents tab marks: the selected session's, or the first while none is selected.
+fn selected_row(state: &State, order: &[&AgentSession]) -> usize {
+    let selected = state.agents.selected.as_ref();
+    order
+        .iter()
+        .position(|session| Some(&session.id) == selected)
+        .unwrap_or(0)
+}
+
+/// The session the Agents tab shows.
+pub fn selected_agent(state: &State) -> Option<&AgentSession> {
+    let order = agent_order(state);
+    order.get(selected_row(state, &order)).copied()
+}
+
 /// Whether the selection moved.
 pub fn select_agent(state: &mut State, step: AgentStep) -> bool {
     let order = agent_order(state);
-    if order.is_empty() {
+    let Some(last) = order.len().checked_sub(1) else {
         return false;
-    }
-    let current = state
-        .agents
-        .selected
-        .as_ref()
-        .and_then(|id| order.iter().position(|session| &session.id == id));
-    let last = order.len() - 1;
-    let target = match (step, current) {
-        (AgentStep::First, _) | (AgentStep::Down, None) => 0,
-        (AgentStep::Last, _) | (AgentStep::Up, None) => last,
-        (AgentStep::Up, Some(row)) => row.saturating_sub(1),
-        (AgentStep::Down, Some(row)) => (row + 1).min(last),
     };
-    let id = order[target].id.clone();
+    let current = selected_row(state, &order);
+    let target = match step {
+        AgentStep::First => 0,
+        AgentStep::Last => last,
+        AgentStep::Up => current.saturating_sub(1),
+        AgentStep::Down => (current + 1).min(last),
+    };
+    select_agent_row(state, target)
+}
+
+/// Selects the session on `row` of `agent_order`; whether the selection moved.
+pub fn select_agent_row(state: &mut State, row: usize) -> bool {
+    let Some(id) = agent_order(state)
+        .get(row)
+        .map(|session| session.id.clone())
+    else {
+        return false;
+    };
     let moved = state.agents.selected.as_ref() != Some(&id);
     state.agents.selected = Some(id);
     moved
+}
+
+fn agent_step(key: &Key) -> Option<AgentStep> {
+    [
+        ("up", AgentStep::Up),
+        ("k", AgentStep::Up),
+        ("down", AgentStep::Down),
+        ("j", AgentStep::Down),
+        ("home", AgentStep::First),
+        ("end", AgentStep::Last),
+    ]
+    .into_iter()
+    .find(|(shortcut, _)| matches_shortcut(key, shortcut))
+    .map(|(_, step)| step)
 }
 
 /// The state the golden screens were recorded with (`tests/golden/fixture-state.json`).
@@ -574,6 +608,9 @@ pub fn handle_key(state: &mut State, key: &Key) -> bool {
     }
     if typed && let Some(letter) = tab_letter(&key.text) {
         return set_tab(state, letter as i64);
+    }
+    if tab_spec(state).id == TabId::Ai {
+        return agent_step(key).is_some_and(|step| select_agent(state, step));
     }
     if state.tab != 1 {
         return false;
@@ -1057,6 +1094,29 @@ mod tests {
     }
 
     #[test]
+    fn with_nothing_selected_the_first_row_is_shown_and_steps_start_from_it() {
+        let mut state = fixture_state();
+        let working = |id: &str, since| session(id, ToolId::Claude, AgentState::Working, since);
+        record_agents(
+            &mut state,
+            snapshot(vec![working("claude:a", 3.0), working("claude:b", 2.0)]),
+        );
+        assert_eq!(state.agents.selected, None);
+        assert_eq!(
+            selected_agent(&state).map(|s| s.id.as_str()),
+            Some("claude:a")
+        );
+        assert!(select_agent(&mut state, AgentStep::Up));
+        assert_eq!(state.agents.selected.as_deref(), Some("claude:a"));
+        assert!(select_agent_row(&mut state, 1));
+        assert_eq!(
+            selected_agent(&state).map(|s| s.id.as_str()),
+            Some("claude:b")
+        );
+        assert!(!select_agent_row(&mut state, 5));
+    }
+
+    #[test]
     fn selecting_steps_and_clamps_through_the_order() {
         let mut state = fixture_state();
         let working = |id: &str, since| session(id, ToolId::Claude, AgentState::Working, since);
@@ -1065,8 +1125,7 @@ mod tests {
             snapshot(vec![working("claude:a", 3.0), working("claude:b", 2.0)]),
         );
         assert!(select_agent(&mut state, AgentStep::Down));
-        assert_eq!(state.agents.selected.as_deref(), Some("claude:a"));
-        assert!(select_agent(&mut state, AgentStep::Down));
+        assert_eq!(state.agents.selected.as_deref(), Some("claude:b"));
         assert!(!select_agent(&mut state, AgentStep::Down));
         assert_eq!(state.agents.selected.as_deref(), Some("claude:b"));
         assert!(select_agent(&mut state, AgentStep::First));
