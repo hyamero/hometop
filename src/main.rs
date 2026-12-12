@@ -10,6 +10,12 @@ fn main() -> ExitCode {
         eprintln!("hometop: needs a terminal to draw on; run it without redirecting its output");
         return ExitCode::FAILURE;
     }
+    if !io::stdin().is_terminal() {
+        eprintln!(
+            "hometop: needs a terminal to read keys from; run it without redirecting its input"
+        );
+        return ExitCode::FAILURE;
+    }
     match hometop::app::run() {
         Ok(status) => ExitCode::from(status),
         Err(error) => {

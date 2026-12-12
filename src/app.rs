@@ -305,9 +305,7 @@ impl App {
         match event {
             Event::Input(input) => return self.react(&input),
             Event::InputLost(why) => {
-                return Err(io::Error::other(format!(
-                    "can't read the terminal any more: {why}"
-                )));
+                return Err(io::Error::other(format!("can't read the terminal: {why}")));
             }
             Event::Signal(signal) => match terminal::action_for(signal) {
                 SignalAction::Exit(status) => return Ok(Turn::Quit(status)),
@@ -684,7 +682,7 @@ mod tests {
         let error = turn.expect_err("no keyboard left to quit with");
         assert_eq!(
             error.to_string(),
-            "can't read the terminal any more: Bad file descriptor"
+            "can't read the terminal: Bad file descriptor"
         );
     }
 

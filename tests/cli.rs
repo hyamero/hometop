@@ -28,3 +28,40 @@ fn says_plainly_when_there_is_no_terminal() {
         "hometop: needs a terminal to draw on; run it without redirecting its output\n"
     );
 }
+
+#[test]
+fn says_plainly_when_its_input_is_not_a_terminal() {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::process::Stdio;
+
+    let (mut leader, mut follower) = (0, 0);
+    // SAFETY: openpty fills in two descriptors it opened; the null pointers ask for no name, termios or size.
+    let opened = unsafe {
+        libc::openpty(
+            &mut leader,
+            &mut follower,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(opened, 0, "openpty");
+    // SAFETY: both descriptors were just opened by openpty and nothing else owns them.
+    let (_leader, follower) =
+        unsafe { (OwnedFd::from_raw_fd(leader), OwnedFd::from_raw_fd(follower)) };
+    let home = std::env::temp_dir().join("hometop-cli-stdin");
+    let output = Command::new(env!("CARGO_BIN_EXE_hometop"))
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(follower))
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run hometop");
+    assert!(!output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "hometop: needs a terminal to read keys from; run it without redirecting its input\n"
+    );
+}
