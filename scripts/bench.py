@@ -6,7 +6,8 @@ Every scenario starts a fresh process with its own config and cache dirs, so the
 touched; warm scenarios copy the real cache in first.
 It runs against this Mac's real AI logs and signed-in CLIs, so compare runs from the same machine only.
 The agents-tab scenario instead gets a fake HOME with five Claude sessions and an OpenCode session, plus two http.server
-listeners in a scratch git repo, all spawned here and killed at the end.
+listeners left orphaned in a git repo under that HOME, so they list as stale and sort first; all are spawned here and
+killed at the end, and the run fails unless every listener's port is on screen.
 The overview-agents scenario has the same setup on the Overview tab, to measure what scanning for dev servers costs off the Agents tab.
 BENCH_RUNS (default 3) repeats each scenario and reports medians; BENCH_ONLY=a,b picks scenarios;
 BENCH_SCALE=0.1 shortens every wait for a quick check of the script itself.
@@ -53,7 +54,8 @@ LISTENERS = 2
 EXPECTED_SESSIONS = FAKE_CLAUDE_SESSIONS + 1
 ANSI_SEQUENCE = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 RUNNING_COUNT = re.compile(rb"(\d+) running")
-LISTENING_COUNT = re.compile(rb"(\d+) listening")
+SERVING_PORT = re.compile(r"Serving HTTP on \S+ port (\d+)")
+LISTENER_START_SECONDS = 5.0
 
 
 def process_table():
@@ -245,23 +247,41 @@ def write_fake_opencode(home, scratch, project, spawned):
     db.close()
 
 
-def write_fake_listeners(scratch, spawned):
-    """Dev servers count only inside a git repo, so the listeners run from a directory holding an empty `.git`."""
-    repo = os.path.join(scratch, "server-repo")
+def read_line(stream, deadline):
+    line = b""
+    while not line.endswith(b"\n"):
+        if not select.select([stream], [], [], max(0.0, deadline - time.monotonic()))[0]:
+            raise RuntimeError(f"no line from a listener in time, got {line!r}")
+        byte = os.read(stream.fileno(), 1)
+        if not byte:
+            raise RuntimeError(f"a listener closed its output, got {line!r}")
+        line += byte
+    return line.decode()
+
+
+def write_fake_listeners(home, orphans):
+    """Each listener is started through a shell that exits at once, leaving it orphaned in a repo under the fake HOME.
+    Returns the ports they chose; `orphans` gets their pids, which are not our children and are killed by pid."""
+    repo = os.path.join(home, "server-repo")
     os.makedirs(os.path.join(repo, ".git"))
+    ports = []
     for _ in range(LISTENERS):
-        process = subprocess.Popen(
-            [sys.executable, "-I", "-m", "http.server", "0", "--bind", "127.0.0.1"],
+        launcher = subprocess.Popen(
+            ["/bin/sh", "-c", '"$@" & echo $!', "sh", sys.executable, "-I", "-u", "-m", "http.server", "0", "--bind", "127.0.0.1"],
             cwd=repo,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
-        spawned.append(process)
-    time.sleep(SPAWN_CHECK_SECONDS)
-    for process in spawned[-LISTENERS:]:
-        if process.poll() is not None:
-            raise RuntimeError(f"http.server exited with {process.returncode} right after starting")
+        deadline = time.monotonic() + LISTENER_START_SECONDS
+        orphans.append(int(read_line(launcher.stdout, deadline)))
+        launcher.wait()
+        serving = SERVING_PORT.search(read_line(launcher.stdout, deadline))
+        if not serving:
+            raise RuntimeError("http.server did not say which port it serves")
+        ports.append(int(serving.group(1)))
+        launcher.stdout.close()
+    return ports
 
 
 def require_sessions(screen):
@@ -272,12 +292,12 @@ def require_sessions(screen):
         raise RuntimeError(f"hometop shows {seen} running sessions, expected {EXPECTED_SESSIONS}")
 
 
-def require_servers(screen):
-    """The servers box's title counts the listeners it sees; the real ones on this machine may add to the fake ones."""
-    counts = LISTENING_COUNT.findall(ANSI_SEQUENCE.sub(b"", bytes(screen)))
-    seen = int(counts[-1]) if counts else 0
-    if seen < LISTENERS:
-        raise RuntimeError(f"hometop shows {seen} listening servers, expected at least {LISTENERS}")
+def require_servers(screen, ports):
+    """The bench's own listeners must each be on screen, not just some count of servers."""
+    shown = ANSI_SEQUENCE.sub(b"", bytes(screen))
+    missing = [port for port in ports if f":{port}".encode() not in shown]
+    if missing:
+        raise RuntimeError(f"hometop never showed the bench's listeners on {missing}")
 
 
 def child_env(scratch, home):
@@ -290,6 +310,8 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
     warmup, seconds = warmup * scale, seconds * scale
     scratch = os.path.realpath(tempfile.mkdtemp(prefix="hometop-bench-"))
     spawned = []
+    orphans = []
+    ports = []
     pid = master = None
     members = set()
     screen = bytearray()
@@ -303,7 +325,7 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
             os.makedirs(project)
             transcripts = write_fake_claude(home, project, spawned)
             write_fake_opencode(home, scratch, project, spawned)
-            write_fake_listeners(scratch, spawned)
+            ports = write_fake_listeners(home, orphans)
             writer = threading.Thread(target=append_transcripts, args=(transcripts, project, stop_writing), daemon=True)
             writer.start()
             env = child_env(scratch, home)
@@ -377,7 +399,7 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
 
         if fake_agents and keys == b"a":
             require_sessions(screen)
-            require_servers(screen)
+            require_servers(screen, ports)
     finally:
         if pid:
             stop(pid, master, members)
@@ -387,6 +409,11 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
         for process in spawned:
             process.kill()
             process.wait()
+        for orphan in orphans:
+            try:
+                os.kill(orphan, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         shutil.rmtree(scratch, ignore_errors=True)
 
     measured = samples[-1]["t"] - samples[0]["t"] if len(samples) > 1 else 0

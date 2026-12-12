@@ -684,3 +684,58 @@ fn a_backgrounded_server_of_a_live_agent_stays_linked() {
     assert!(!servers[0].stale);
     fs::remove_dir_all(repo).unwrap();
 }
+
+const PYTHON_ORG: &str =
+    "/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python";
+const CLT_PYTHON: &str = "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
+
+#[test]
+fn framework_python_is_a_dev_server() {
+    let mut fake = FakeProcesses::default();
+    for (pid, exe) in [(200, PYTHON_ORG), (201, CLT_PYTHON)] {
+        add(
+            &mut fake,
+            pid,
+            1,
+            pid,
+            exe,
+            &["/usr/bin/python3", "-m", "http.server", "8080"],
+        );
+        listen(&mut fake, pid, &[8000 + pid as u16]);
+    }
+    let servers = scan_once(&fake, &[]);
+    let names: Vec<(u32, &str)> = servers
+        .iter()
+        .map(|server| (server.pid, server.name.as_str()))
+        .collect();
+    assert_eq!(names, [(200, "http.server"), (201, "http.server")]);
+}
+
+#[test]
+fn framework_python_in_a_group_is_not_an_app_veto() {
+    let mut fake = FakeProcesses::default();
+    add(&mut fake, 200, 1, 200, "/bin/zsh", &["zsh"]);
+    add(
+        &mut fake,
+        201,
+        200,
+        201,
+        CLT_PYTHON,
+        &["python3", "manage.py", "runserver"],
+    );
+    add(
+        &mut fake,
+        202,
+        201,
+        201,
+        PYTHON_ORG,
+        &["python3", "-m", "http.server"],
+    );
+    assert_eq!(
+        stop(&fake, 202, &[]),
+        StopTarget::Job {
+            pgid: 201,
+            names: vec!["manage.py runserver".into(), "http.server".into()]
+        }
+    );
+}
