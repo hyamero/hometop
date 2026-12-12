@@ -14,15 +14,16 @@ import fcntl
 import json
 import os
 import pty
+import re
 import select
 import shutil
 import signal
+import sqlite3
 import statistics
 import struct
 import subprocess
 import sys
 import tempfile
-import sqlite3
 import termios
 import threading
 import time
@@ -44,6 +45,10 @@ SCENARIOS = [
 
 FAKE_CLAUDE_SESSIONS = 5
 OPENCODE_ROWS = 50_000
+SPAWN_CHECK_SECONDS = 0.2
+EXPECTED_SESSIONS = FAKE_CLAUDE_SESSIONS + 1
+ANSI_SEQUENCE = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
+RUNNING_COUNT = re.compile(rb"(\d+) running")
 
 
 def process_table():
@@ -106,7 +111,10 @@ def drain(master):
 
 def stop(pid, master, members):
     """Keeps reading the terminal while the app exits: a full pty buffer would block its last writes forever."""
-    os.kill(pid, signal.SIGTERM)
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
     deadline = time.monotonic() + EXIT_GRACE_SECONDS
     while time.monotonic() < deadline:
         drain(master)
@@ -144,6 +152,9 @@ def utc_ctime(pid):
 def spawn_sleep(program, cwd, spawned):
     process = subprocess.Popen([program, "600"], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     spawned.append(process)
+    time.sleep(SPAWN_CHECK_SECONDS)
+    if process.poll() is not None:
+        raise RuntimeError(f"{program} exited with {process.returncode} right after starting")
     return process
 
 
@@ -208,6 +219,7 @@ def write_fake_opencode(home, scratch, project, spawned):
     os.makedirs(bin_dir)
     program = os.path.join(bin_dir, "opencode")
     shutil.copy("/bin/sleep", program)
+    subprocess.run(["codesign", "-s", "-", "-f", program], check=True, capture_output=True)
     spawn_sleep(program, project, spawned)
     directory = os.path.join(home, ".local", "share", "opencode")
     os.makedirs(directory)
@@ -227,6 +239,14 @@ def write_fake_opencode(home, scratch, project, spawned):
     db.close()
 
 
+def require_sessions(screen):
+    """The Agents tab's header counts the sessions it sees; the load is only real if it counts all of them."""
+    counts = RUNNING_COUNT.findall(ANSI_SEQUENCE.sub(b"", bytes(screen)))
+    seen = int(counts[-1]) if counts else 0
+    if seen != EXPECTED_SESSIONS:
+        raise RuntimeError(f"hometop shows {seen} running sessions, expected {EXPECTED_SESSIONS}")
+
+
 def child_env(scratch, home):
     env = {key: value for key, value in os.environ.items() if not key.startswith("XDG_") and key not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME")}
     env.update(HOME=home, XDG_CONFIG_HOME=os.path.join(scratch, "config"), XDG_CACHE_HOME=os.path.join(scratch, "cache"))
@@ -235,8 +255,11 @@ def child_env(scratch, home):
 
 def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agents, scale):
     warmup, seconds = warmup * scale, seconds * scale
-    scratch = tempfile.mkdtemp(prefix="hometop-bench-")
+    scratch = os.path.realpath(tempfile.mkdtemp(prefix="hometop-bench-"))
     spawned = []
+    pid = master = None
+    members = set()
+    screen = bytearray()
     stop_writing = threading.Event()
     writer = None
     try:
@@ -289,6 +312,8 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
                 except OSError:
                     break
                 total_bytes += len(chunk)
+                if fake_agents:
+                    screen += chunk
                 if measuring:
                     window_bytes += len(chunk)
                 if first_byte is None:
@@ -316,8 +341,11 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
                     main_cpu_start = main_cpu_end
                 samples.append({"t": now - started, "main_rss": table[pid][1], "tree_rss": sum(table[m][1] for m in members)})
 
-        stop(pid, master, members)
+        if fake_agents:
+            require_sessions(screen)
     finally:
+        if pid:
+            stop(pid, master, members)
         stop_writing.set()
         if writer:
             writer.join()
