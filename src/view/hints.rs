@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::collectors::agents::model::StopTarget;
-use crate::state::{State, hidden_boxes, selected_server};
+use crate::state::{State, hidden_boxes, selected_server, stop_shown};
 use crate::tabs::{WALLPAPER_BOX, box_ids};
 use crate::ui::text::{text, width_of};
 use crate::view::clicks::{Action, Clicks};
@@ -51,6 +51,7 @@ fn hint_width(hint: &KeyHint) -> i32 {
 fn offers_stop(state: &State) -> bool {
     state.tab == AGENTS_TAB
         && state.menu.is_none()
+        && stop_shown(state)
         && selected_server(state).is_some_and(|server| server.stop != StopTarget::Never)
 }
 
@@ -197,5 +198,20 @@ mod tests {
             port: 54321,
         });
         assert!(!line(&state).contains("x stop"));
+    }
+
+    #[test]
+    fn the_hint_bar_offers_no_x_with_the_session_box_hidden() {
+        use crate::state::{Selected, toggle_box};
+        use crate::view::agents::fixtures::{SIX, with_agents};
+        let mut state = with_agents(SIX);
+        state.tab = 2;
+        state.agents.selected = Some(Selected::Server {
+            pid: 30877,
+            port: 5173,
+        });
+        toggle_box(&mut state, "session");
+        let line = Screen::from_buffer(&hint_bar(&state, 120, &[])).text[0].clone();
+        assert!(!line.contains("x stop"), "{line}");
     }
 }

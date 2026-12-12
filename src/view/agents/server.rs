@@ -19,6 +19,7 @@ use crate::view::palette::{AMBER, GREEN, Inks, MUTED, TEXT, WHITE, tool_color};
 
 const THIS_MACHINE_ONLY: &str = "this machine only";
 const STOPPED_IN_DOCKER: &str = "docker servers are stopped in docker";
+const COMMAND_ROWS: usize = 2;
 
 fn bind_text(bind: &Bind) -> String {
     match bind {
@@ -123,42 +124,75 @@ pub(super) fn draw_server(out: &mut Surface, rect: Rect, number: u32, state: &St
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
     let (x, columns) = (i32::from(inner.x), i32::from(inner.width));
-    let mut y = i32::from(inner.y);
-    let mut line = |out: &mut Surface, runs: &[Run]| {
-        draw_runs(out, x, y, columns, runs, inner);
-        y += 1;
+    let top = i32::from(inner.y);
+    let rows = usize::from(inner.height);
+    let draw_at = |out: &mut Surface, row: usize, runs: &[Run]| {
+        draw_runs(out, x, top + row as i32, columns, runs, inner);
     };
-    let args: Vec<Cow<str>> = server.args.iter().map(|arg| printable(arg)).collect();
-    for part in wrap(&args.join(" "), columns) {
-        line(out, &[run(part, WHITE)]);
+
+    let bottom = stop_rows(server, state, columns);
+    let bottom_rows = bottom.len().min(rows);
+    for (row, (part, color)) in bottom[bottom.len() - bottom_rows..].iter().enumerate() {
+        draw_at(out, rows - bottom_rows + row, &[run(part.as_str(), *color)]);
     }
-    line(out, &[]);
-    line(
-        out,
-        &labelled("folder ", folder_of(&server.cwd, &state.agents.home), TEXT),
-    );
+    let command = command_rows(&server.args, columns);
+    let command_rows = command.len().min(rows - bottom_rows);
+    for (row, part) in command.into_iter().take(command_rows).enumerate() {
+        draw_at(out, row, &[run(part, WHITE)]);
+    }
+    let details = detail_rows(server, state);
+    let room = rows - bottom_rows - command_rows;
+    let lead = usize::from(room >= details.len() + 2);
+    for (row, runs) in details.iter().take(room - lead).enumerate() {
+        draw_at(out, command_rows + lead + row, runs);
+    }
+}
+
+/// The command line, wrapped to at most `COMMAND_ROWS`, the last cut with `…` when it runs on.
+fn command_rows(args: &[String], columns: i32) -> Vec<String> {
+    let args: Vec<Cow<str>> = args.iter().map(|arg| printable(arg)).collect();
+    let mut rows = wrap(&args.join(" "), columns);
+    if rows.len() > COMMAND_ROWS {
+        let rest = rows.split_off(COMMAND_ROWS - 1).join(" ");
+        rows.push(truncate(&rest, columns));
+    }
+    rows
+}
+
+fn detail_rows(server: &DevServer, state: &State) -> [Vec<Run<'static>>; 4] {
     let started = span_text(state.now - server.start_ms, false);
-    line(out, &labelled("started ", format!("{started} ago"), TEXT));
-    line(out, &launched_by_line(server, state));
     let ports: Vec<String> = server.ports.iter().map(|port| format!(":{port}")).collect();
     let ports = format!("{} · {}", ports.join(" "), bind_text(&server.bind));
-    line(out, &labelled("ports ", ports, TEXT));
-    line(out, &[]);
-    for part in wrap(&target_text(&server.stop), columns) {
-        line(out, &[run(part, MUTED)]);
-    }
+    [
+        labelled("folder ", folder_of(&server.cwd, &state.agents.home), TEXT),
+        labelled("started ", format!("{started} ago"), TEXT),
+        launched_by_line(server, state),
+        labelled("ports ", ports, TEXT),
+    ]
+}
+
+/// What `x` stops and where stopping stands, kept at the bottom so a short box still shows them.
+fn stop_rows(server: &DevServer, state: &State, columns: i32) -> Vec<(String, u32)> {
+    let mut rows: Vec<(String, u32)> = wrap(&target_text(&server.stop), columns)
+        .into_iter()
+        .map(|part| (part, MUTED))
+        .collect();
     if let Some((note, amber)) = stop_line(state) {
         let color = if amber { AMBER } else { TEXT };
-        for part in wrap(&printable(&note), columns) {
-            line(out, &[run(part, color)]);
-        }
+        rows.extend(
+            wrap(&printable(&note), columns)
+                .into_iter()
+                .map(|part| (part, color)),
+        );
     }
+    rows
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::Selected;
+    use crate::core::signal::{Signal, Target};
+    use crate::state::{Selected, StopFlow};
     use crate::ui::draw::rgb_of;
     use crate::view::agents::fixtures::{SIX, drawn, find, lines, with_agents};
     use crate::view::palette::inks;
@@ -243,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_command_wraps_inside_the_box() {
+    fn a_long_command_is_capped_at_two_rows() {
         let folder_row = |state: &State| {
             let buf = server_box(state, 40, 14);
             find(&buf, "folder")
@@ -254,6 +288,36 @@ mod tests {
         let short = folder_row(&state);
         let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
         snapshot.servers[1].args = vec!["node".into(); 30];
-        assert!(folder_row(&state) >= short + 3);
+        assert_eq!(folder_row(&state), short + 1);
+        let buf = server_box(&state, 40, 14);
+        let second = lines(&buf)[2].clone();
+        assert!(
+            second.trim_end_matches([' ', '│']).ends_with('…'),
+            "{second}"
+        );
+    }
+
+    #[test]
+    fn the_stop_line_stays_visible_in_a_short_box() {
+        let mut state = selecting(30877, 5173);
+        let server = selected_server(&state).expect("a server").clone();
+        state.agents.stop = Some(StopFlow::Armed {
+            pid: server.pid,
+            start_ms: server.start_ms,
+            signal: Signal::Term,
+            at: state.now,
+            target: match server.stop {
+                StopTarget::Job { pgid, .. } => Target::Group(pgid),
+                _ => panic!("the fixture's vite server stops as a job"),
+            },
+        });
+        let screen = lines(&server_box(&state, 70, 8)).join("\n");
+        for needle in [
+            "node vite",
+            "stops its job: npm run dev, node vite",
+            "stop its job? x to confirm · esc to cancel",
+        ] {
+            assert!(screen.contains(needle), "{needle}\n{screen}");
+        }
     }
 }
