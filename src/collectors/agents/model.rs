@@ -1,3 +1,4 @@
+use crate::core::procinfo::Bind;
 use crate::core::types::{TokenCounts, ToolId};
 use serde::{Deserialize, Serialize};
 
@@ -89,4 +90,42 @@ pub struct AgentsSnapshot {
     pub sessions: Vec<AgentSession>,
     pub finished_today: Vec<FinishedSession>,
     pub taken_at: f64,
+    #[serde(default)]
+    pub servers: Vec<DevServer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevServer {
+    pub pid: u32,
+    pub start_ms: f64,
+    pub pgid: u32,
+    pub name: String,
+    pub args: Vec<String>,
+    pub ports: Vec<u16>,
+    pub bind: Bind,
+    pub cwd: String,
+    pub project: String,
+    pub branch: Option<String>,
+    pub launched_by: LaunchedBy,
+    pub stale: bool,
+    pub stop: StopTarget,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LaunchedBy {
+    Agent { session: String, tool: ToolId },
+    AgentEnded { name: String },
+    Terminal,
+    Orphaned,
+    Docker,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StopTarget {
+    Job { pgid: u32, names: Vec<String> },
+    Process { reason: String },
+    Never,
 }

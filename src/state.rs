@@ -965,6 +965,7 @@ mod tests {
             sessions,
             finished_today: Vec::new(),
             taken_at: 0.0,
+            servers: Vec::new(),
         }
     }
 
