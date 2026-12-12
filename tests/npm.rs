@@ -122,5 +122,5 @@ fn launcher_runs_the_binary() {
         "--",
         "--version",
     ]));
-    assert_eq!(version, "0.2.0\n");
+    assert_eq!(version, format!("{}\n", env!("CARGO_PKG_VERSION")));
 }

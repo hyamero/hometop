@@ -6,7 +6,10 @@ fn prints_version() {
         .arg("--version")
         .output()
         .expect("run hometop");
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "0.2.0\n");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("{}\n", env!("CARGO_PKG_VERSION"))
+    );
 }
 
 #[test]
