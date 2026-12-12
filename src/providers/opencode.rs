@@ -11,9 +11,13 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The only statement run against OpenCode's database: its `message` table, nothing else.
+/// The usage reader's statement. Every statement run against OpenCode's database is a `pub const` here, and each
+/// reads its `message` table, nothing else.
 pub const MESSAGES_SINCE: &str =
     "SELECT id, time_updated, data FROM message WHERE time_updated > ? ORDER BY time_updated";
+
+/// The agents tracker's statement.
+pub const SESSION_MESSAGES_SINCE: &str = "SELECT id, session_id, time_updated, data FROM message WHERE time_updated > ? ORDER BY time_updated";
 
 /// A `file:` URI for `path` with `mode=ro`; `?`, `#` and `%` are escaped so SQLite reads them as part of the name.
 /// An absolute path gets an empty authority (`file://`), or a path starting `//` would be read as a host name.
@@ -94,7 +98,8 @@ fn fits_a_js_number(value: ValueRef) -> bool {
     }
 }
 
-fn to_record(data: &str, id: &Column) -> Option<UsageRecord> {
+/// The usage a completed assistant message's `data` records, under `dedup_key`.
+pub(crate) fn to_record(data: &str, dedup_key: String) -> Option<UsageRecord> {
     let data = parse_json_object(data)?;
     let time = as_object(data.get("time"))?;
     let tokens = as_object(data.get("tokens"))?;
@@ -116,7 +121,7 @@ fn to_record(data: &str, id: &Column) -> Option<UsageRecord> {
             .unwrap_or("unknown")
             .to_string(),
         time: as_number(time.get("created")),
-        dedup_key: Some(format!("opencode:{}", js_string(id))),
+        dedup_key: Some(dedup_key),
     })
 }
 
@@ -143,7 +148,8 @@ fn records_since(db: &Connection, since: f64) -> Option<SqliteRead> {
             ValueRef::Text(bytes) => String::from_utf8_lossy(bytes),
             _ => Cow::Owned(js_string(&column(row, 2).ok()?)),
         };
-        read.records.extend(to_record(&data, &id));
+        read.records
+            .extend(to_record(&data, format!("opencode:{}", js_string(&id))));
         read.next = js_max(read.next, js_number(&column(row, 1).ok()?));
     }
     Some(read)
@@ -157,8 +163,77 @@ pub fn read_opencode(db: &ReadOnlyDb, since: f64) -> SqliteRead {
     })
 }
 
-fn database_path(env: &Env) -> PathBuf {
+/// A message row and the session it belongs to.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SessionMessage {
+    pub id: String,
+    pub session_id: String,
+    pub updated: f64,
+    pub data: String,
+}
+
+/// The message rows a read found, and the `time_updated` cursor for the next read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SessionMessages {
+    pub rows: Vec<SessionMessage>,
+    pub next: f64,
+}
+
+/// Messages updated after `since`, oldest update first; a database it can't query reads as nothing new.
+pub(crate) fn read_session_messages(db: &ReadOnlyDb, since: f64) -> SessionMessages {
+    session_messages_since(&db.0, since).unwrap_or(SessionMessages {
+        rows: Vec::new(),
+        next: since,
+    })
+}
+
+fn session_messages_since(db: &Connection, since: f64) -> Option<SessionMessages> {
+    let mut statement = db.prepare(SESSION_MESSAGES_SINCE).ok()?;
+    let mut rows = statement.query([since]).ok()?;
+    let mut read = SessionMessages {
+        rows: Vec::new(),
+        next: since,
+    };
+    while let Some(row) = rows.next().ok()? {
+        let text = |index| column(row, index).map(|value| js_string(&value));
+        let updated = js_number(&column(row, 2).ok()?);
+        if updated.is_finite() {
+            read.next = read.next.max(updated);
+        }
+        read.rows.push(SessionMessage {
+            id: text(0).ok()?,
+            session_id: text(1).ok()?,
+            updated,
+            data: text(3).ok()?,
+        });
+    }
+    Some(read)
+}
+
+pub(crate) fn database_path(env: &Env) -> PathBuf {
     env.data_home.join("opencode").join("opencode.db")
+}
+
+#[cfg(test)]
+use std::sync::{Arc, Mutex};
+
+#[cfg(test)]
+impl ReadOnlyDb {
+    /// The tables the connection's statements read from now on, as SQLite's authorizer reports them.
+    pub(crate) fn watch_reads(&mut self) -> Arc<Mutex<Vec<String>>> {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        let tables = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&tables);
+        self.0
+            .authorizer(Some(move |context: AuthContext<'_>| {
+                if let AuthAction::Read { table_name, .. } = context.action {
+                    seen.lock().expect("tables").push(table_name.to_string());
+                }
+                Authorization::Allow
+            }))
+            .expect("authorizer");
+        tables
+    }
 }
 
 pub const PROVIDER: Provider = Provider {
@@ -176,10 +251,8 @@ pub const PROVIDER: Provider = Provider {
 mod tests {
     use super::*;
     use crate::core::types::{TokenCounts, UsageRecord};
-    use rusqlite::hooks::{AuthAction, Authorization};
     use rusqlite::params;
     use serde_json::{Value, json};
-    use std::sync::{Arc, Mutex};
 
     fn completed() -> Value {
         json!({
@@ -291,19 +364,64 @@ mod tests {
         assert!(!MESSAGES_SINCE.to_lowercase().contains("account"));
         assert!(!MESSAGES_SINCE.to_lowercase().contains("auth"));
         let mut db = open("oc-tables");
-        let tables = Arc::new(Mutex::new(Vec::new()));
-        let seen = Arc::clone(&tables);
-        db.0.authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
-            if let AuthAction::Read { table_name, .. } = context.action {
-                seen.lock().expect("tables").push(table_name.to_string());
-            }
-            Authorization::Allow
-        }))
-        .expect("authorizer");
+        let tables = db.watch_reads();
         assert_eq!(read_opencode(&db, 0.0).records.len(), 1);
         let tables = tables.lock().expect("tables");
         assert!(!tables.is_empty());
         assert!(tables.iter().all(|table| table == "message"), "{tables:?}");
+    }
+
+    /// The string literal of every `pub const NAME: &str` in this file.
+    fn public_statements() -> Vec<String> {
+        let source = include_str!("opencode.rs");
+        source
+            .split("pub const ")
+            .skip(1)
+            .filter_map(|item| {
+                let (head, rest) = item.split_once('=')?;
+                if !head.trim_end().ends_with(": &str") {
+                    return None;
+                }
+                let literal = rest.trim_start().strip_prefix('"')?;
+                Some(literal[..literal.find('"')?].to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn opencode_queries_read_only_the_message_table() {
+        let statements = public_statements();
+        assert_eq!(statements, [MESSAGES_SINCE, SESSION_MESSAGES_SINCE]);
+        for statement in &statements {
+            let words: Vec<String> = statement
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .filter(|word| !word.is_empty())
+                .map(str::to_lowercase)
+                .collect();
+            let tables: Vec<&str> = words
+                .windows(2)
+                .filter(|pair| pair[0] == "from" || pair[0] == "join")
+                .map(|pair| pair[1].as_str())
+                .collect();
+            assert_eq!(tables, ["message"], "{statement}");
+        }
+    }
+
+    #[test]
+    fn session_messages_carry_their_session_from_the_cursor() {
+        let read = read_session_messages(&open("oc-sessions"), 1772782700000.0);
+        assert_eq!(
+            read.rows
+                .iter()
+                .map(|row| (row.id.as_str(), row.session_id.as_str(), row.updated))
+                .collect::<Vec<_>>(),
+            [
+                ("msg_a", "s1", 1772782709478.0),
+                ("msg_b", "s1", 1772782710000.0)
+            ]
+        );
+        assert_eq!(read.rows[0].data, completed().to_string());
+        assert_eq!(read.next, 1772782710000.0);
     }
 
     /// Values node:sqlite hands over as JS values: NULL ids print as "null", TEXT cursors go through `Number`.

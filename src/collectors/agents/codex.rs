@@ -1,12 +1,13 @@
 use super::classify::{Pending, Signals, classify};
-use super::common::{Calls, Lenient, add, done, fresh_child_since, project_name};
+use super::common::{
+    Calls, Lenient, add, done, finite_time, fresh_child_since, project_name, title,
+};
 use super::model::{
     APPROVAL_GRACE_MS, AgentSession, IN_PROCESS_APPROVAL_GRACE_MS, Outcome, ToolCall,
 };
 use super::tail::LogTail;
 use crate::core::paths::Env;
 use crate::core::procinfo::{ProcInfo, ProcessTable};
-use crate::core::time::js_date_parse;
 use crate::core::types::{TokenCounts, ToolId};
 use crate::prices::price_for;
 use crate::providers::FileState;
@@ -16,7 +17,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const TITLE_CHARS: usize = 40;
 /// Calls that run a command in a child process; any other call runs inside Codex.
 const SHELL_TOOLS: [&str; 5] = [
     "shell",
@@ -378,15 +378,6 @@ fn command_line(arguments: &str) -> Option<String> {
 fn is_injected(text: &str) -> bool {
     let text = text.trim_start();
     text.starts_with('<') || text.starts_with("# ")
-}
-
-fn title(text: &str) -> Option<String> {
-    let line = text.trim().lines().next()?.trim();
-    (!line.is_empty()).then(|| line.chars().take(TITLE_CHARS).collect())
-}
-
-fn finite_time(timestamp: Option<&str>) -> Option<f64> {
-    timestamp.map(js_date_parse).filter(|time| time.is_finite())
 }
 
 struct Rollout {

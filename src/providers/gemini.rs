@@ -76,7 +76,7 @@ fn is_chat_log(path: &str) -> bool {
     is_chat_file(path, ".jsonl")
 }
 
-fn tmp_dir(env: &Env) -> PathBuf {
+pub(crate) fn tmp_dir(env: &Env) -> PathBuf {
     env.home.join(".gemini").join("tmp")
 }
 
