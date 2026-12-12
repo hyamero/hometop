@@ -5,8 +5,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::collectors::agents::model::StopTarget;
-use crate::state::{State, hidden_boxes, selected_server, stop_shown};
-use crate::tabs::{WALLPAPER_BOX, box_ids};
+use crate::state::{State, hidden_boxes, selected_server, stop_shown, tab_spec};
+use crate::tabs::{TabId, WALLPAPER_BOX, box_ids};
 use crate::ui::text::{text, width_of};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::frame::superscript;
@@ -22,7 +22,6 @@ const STOP_HINT: KeyHint = KeyHint {
     key: "x",
     label: "stop",
 };
-const AGENTS_TAB: usize = 2;
 const KEY_HINTS: [KeyHint; 4] = [
     KeyHint {
         key: "m",
@@ -49,7 +48,7 @@ fn hint_width(hint: &KeyHint) -> i32 {
 }
 
 fn offers_stop(state: &State) -> bool {
-    state.tab == AGENTS_TAB
+    tab_spec(state).id == TabId::Ai
         && state.menu.is_none()
         && stop_shown(state)
         && selected_server(state).is_some_and(|server| server.stop != StopTarget::Never)

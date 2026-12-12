@@ -902,3 +902,28 @@ fn a_group_holding_a_node_run_agent_is_not_a_job() {
     );
     assert_eq!(stop(&fake, 102, &[]), process("its group holds an agent"));
 }
+
+#[test]
+fn a_reused_pid_does_not_inherit_a_launch_record() {
+    let mut fake = FakeProcesses::default();
+    add(&mut fake, 100, 1, 100, "/opt/tool/odd", &["odd"]);
+    add(
+        &mut fake,
+        102,
+        100,
+        102,
+        "/usr/local/bin/node",
+        &["node", "/x/server.js"],
+    );
+    listen(&mut fake, 102, &[3000]);
+    let mut launches = Launches::default();
+    run(&fake, &[session(100, Some("Fix login"))], &mut launches);
+
+    fake.procs.retain(|proc| proc.pid != 100);
+    let reused = fake.procs.iter_mut().find(|proc| proc.pid == 102).unwrap();
+    reused.ppid = 1;
+    reused.start_ms += 60_000.0;
+    let servers = run(&fake, &[], &mut launches);
+    assert_eq!(servers[0].launched_by, LaunchedBy::Orphaned);
+    assert!(!servers[0].stale);
+}
