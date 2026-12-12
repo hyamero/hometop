@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 const FRESH_CHILD_SLACK_MS: f64 = 500.0;
 const TITLE_CHARS: usize = 40;
 
-/// When the earliest child started for a call made at `called_at` began. Children from before
-/// the call, such as MCP servers, don't count.
+/// Children started before the call, such as MCP servers, don't count.
 pub fn fresh_child_since(list: &[ProcInfo], pid: u32, called_at: f64) -> Option<f64> {
     children(list, pid)
         .map(|child| child.start_ms)

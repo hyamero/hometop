@@ -373,7 +373,6 @@ fn selected_row(state: &State, order: &[&AgentSession]) -> usize {
         .unwrap_or(0)
 }
 
-/// The session the Agents tab shows.
 pub fn selected_agent(state: &State) -> Option<&AgentSession> {
     let order = agent_order(state);
     order.get(selected_row(state, &order)).copied()

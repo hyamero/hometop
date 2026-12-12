@@ -319,8 +319,8 @@ const BLOCK_TYPES: [&str; 11] = [
 ];
 
 /// The `type` of a transcript line worth parsing, read without parsing it: the first
-/// `"type":"…"` that isn't a content block. Request records lead with theirs and are settled at
-/// once; a nested record type can still come first, so parsing confirms the top-level one.
+/// `"type":"…"` that isn't a content block. A nested record type can still come first, so
+/// parsing confirms the top-level one.
 fn parsed_type(line: &str) -> Option<&str> {
     const KEY: &str = r#""type":""#;
     let kind = line

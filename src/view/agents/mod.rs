@@ -37,7 +37,6 @@ fn right_weight(columns: i32) -> Option<i32> {
     Some((columns - i32::from(GAP) - left).max(1))
 }
 
-/// The Agents tab's boxes for one frame of `state`.
 pub struct Agents<'a> {
     state: &'a State,
     tools: Vec<ToolId>,

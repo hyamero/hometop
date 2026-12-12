@@ -11,12 +11,11 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The usage reader's statement. Every statement run against OpenCode's database is a `pub const` here, and each
-/// reads its `message` table, nothing else.
+/// Every statement run against OpenCode's database is a `pub const` here, and each reads its `message` table,
+/// nothing else.
 pub const MESSAGES_SINCE: &str =
     "SELECT id, time_updated, data FROM message WHERE time_updated > ? ORDER BY time_updated";
 
-/// The agents tracker's statement.
 pub const SESSION_MESSAGES_SINCE: &str = "SELECT id, session_id, time_updated, data FROM message WHERE time_updated > ? ORDER BY time_updated";
 
 /// A `file:` URI for `path` with `mode=ro`; `?`, `#` and `%` are escaped so SQLite reads them as part of the name.
@@ -163,7 +162,6 @@ pub fn read_opencode(db: &ReadOnlyDb, since: f64) -> SqliteRead {
     })
 }
 
-/// A message row and the session it belongs to.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SessionMessage {
     pub id: String,
