@@ -300,9 +300,8 @@ pub(super) fn draw_list(out: &mut Surface, rect: Rect, number: u32, state: &Stat
     let selected_id = selected_agent(state).map(|session| session.id.as_str());
     let selected = order
         .iter()
-        .position(|session| Some(session.id.as_str()) == selected_id)
-        .unwrap_or(0);
-    let first = scroll(&lines, selected, rows as usize);
+        .position(|session| Some(session.id.as_str()) == selected_id);
+    let first = scroll(&lines, selected.unwrap_or(0), rows as usize);
     let columns = columns_for(&order, i32::from(inner.width), state.now);
     let x = i32::from(inner.x);
     let shown = lines.iter().skip(first).take(rows as usize);
@@ -324,7 +323,7 @@ pub(super) fn draw_list(out: &mut Surface, rect: Rect, number: u32, state: &Stat
                 let row_view = Row {
                     session,
                     rank: *rank,
-                    selected: *row == selected,
+                    selected: Some(*row) == selected,
                 };
                 draw_row(out, inner, y, &row_view, &columns, state.now);
                 clicks_select(out, inner, y, *row);

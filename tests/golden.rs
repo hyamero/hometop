@@ -53,6 +53,8 @@ const PORTED: &[&str] = &[
     "agents-each-tool-120x40",
     "agents-opencode-selected-120x40",
     "agents-overflow-80x24",
+    "agents-server-selected-120x40",
+    "agents-server-armed-120x40",
     "overview-badge-120x40",
 ];
 

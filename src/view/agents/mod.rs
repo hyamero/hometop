@@ -3,13 +3,14 @@
 mod history;
 mod limits;
 mod list;
+mod server;
 mod servers;
 mod session;
 
 use ratatui::layout::Rect;
 
 use crate::core::types::ToolId;
-use crate::state::{State, server_order, visible_tools};
+use crate::state::{State, selected_server, server_order, visible_tools};
 use crate::view::ai::{ModelRow, model_rows};
 use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
 use crate::view::palette::Inks;
@@ -107,6 +108,9 @@ impl BoxViews for Agents<'_> {
         let (state, look) = (self.state, self.look);
         match id {
             "agents" => list::draw_list(out, rect, number, state, look),
+            "session" if selected_server(state).is_some() => {
+                server::draw_server(out, rect, number, state, look)
+            }
             "session" => session::draw_session(out, rect, number, state, &self.tools, look),
             "servers" => servers::draw_servers(out, rect, number, state, look),
             "limits" => limits::draw_limits(out, rect, number, state, &self.tools, look),

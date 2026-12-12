@@ -24,7 +24,7 @@ const OPENCODE_HIDES_CALLS: &str = "OpenCode doesn't share its tool calls with h
 const NO_CALLS: &str = "no tool calls yet";
 /// What `draw_box_frame` draws on the title row besides the name and the right-hand label: the
 /// corners, the rule beside each, both pairs of brackets and the space between them.
-const TITLE_CHROME_COLUMNS: i32 = 9;
+pub(super) const TITLE_CHROME_COLUMNS: i32 = 9;
 const TITLE_PART_COLUMNS: i32 = 24;
 const TOOL_NAME_COLUMNS: i32 = 24;
 /// A call that took longer than this shows how long.
@@ -38,7 +38,7 @@ const OLDEST_FADE: f64 = 0.8;
 
 /// A run of text in one colour. Runs that may be cut give way, lowest `cut` first, so the runs
 /// after them still fit.
-struct Run<'a> {
+pub(super) struct Run<'a> {
     text: Cow<'a, str>,
     color: u32,
     bold: bool,
@@ -51,7 +51,7 @@ const NAME_CUT: u8 = 1;
 /// A run cut narrower than this is left out: a lone `…` says nothing.
 const MIN_CUT_COLUMNS: i32 = 2;
 
-fn run<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
+pub(super) fn run<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
     Run {
         text: text.into(),
         color,
@@ -60,14 +60,14 @@ fn run<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
     }
 }
 
-fn bold<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
+pub(super) fn bold<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
     Run {
         bold: true,
         ..run(text, color)
     }
 }
 
-fn flexible<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
+pub(super) fn flexible<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
     Run {
         cut: Some(ARGUMENT_CUT),
         ..run(text, color)
@@ -109,7 +109,14 @@ fn fitted<'a>(runs: &'a [Run], columns: i32) -> Vec<Cow<'a, str>> {
 }
 
 /// Draws `runs` from `x` within `columns`; returns the column after the last.
-fn draw_runs(out: &mut Surface, x: i32, y: i32, columns: i32, runs: &[Run], clip: Rect) -> i32 {
+pub(super) fn draw_runs(
+    out: &mut Surface,
+    x: i32,
+    y: i32,
+    columns: i32,
+    runs: &[Run],
+    clip: Rect,
+) -> i32 {
     let mut cursor = x;
     for (run, shown) in runs.iter().zip(fitted(runs, columns)) {
         let ink = ink(run.color, PANEL, run.bold, false);
@@ -353,16 +360,21 @@ fn draw_whole_groups(out: &mut Surface, inner: Rect, y: i32, groups: &[(u8, Vec<
     }
 }
 
-/// Where a session runs, shorter: `home` as `~` and only the last two folders.
-fn short_cwd(cwd: &str, home: &str) -> String {
+/// `cwd` as `~` and the path below it when it is under `home`, else as the empty root and `cwd`.
+pub(super) fn split_home<'a>(cwd: &'a str, home: &str) -> (&'static str, &'a str) {
     let home = home.trim_end_matches('/');
     let in_home = cwd
         .strip_prefix(home)
         .filter(|rest| !home.is_empty() && (rest.is_empty() || rest.starts_with('/')));
-    let (root, rest) = match in_home {
+    match in_home {
         Some(rest) => ("~", rest),
         None => ("", cwd),
-    };
+    }
+}
+
+/// Where a session runs, shorter: `home` as `~` and only the last two folders.
+fn short_cwd(cwd: &str, home: &str) -> String {
+    let (root, rest) = split_home(cwd, home);
     let parts: Vec<&str> = rest.split('/').filter(|part| !part.is_empty()).collect();
     match parts.len() {
         0 if root.is_empty() => "/".to_string(),
