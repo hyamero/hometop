@@ -5,7 +5,9 @@ Usage: python3 -I scripts/bench.py OUT.json -- COMMAND [ARGS...]
 Every scenario starts a fresh process with its own config and cache dirs, so the user's settings and cache are never
 touched; warm scenarios copy the real cache in first.
 It runs against this Mac's real AI logs and signed-in CLIs, so compare runs from the same machine only.
-The agents-tab scenario instead gets a fake HOME with five Claude sessions and an OpenCode session, spawned here and killed at the end.
+The agents-tab scenario instead gets a fake HOME with five Claude sessions and an OpenCode session, plus two http.server
+listeners in a scratch git repo, all spawned here and killed at the end.
+The overview-agents scenario has the same setup on the Overview tab, to measure what scanning for dev servers costs off the Agents tab.
 BENCH_RUNS (default 3) repeats each scenario and reports medians; BENCH_ONLY=a,b picks scenarios;
 BENCH_SCALE=0.1 shortens every wait for a quick check of the script itself.
 """
@@ -39,6 +41,7 @@ SCENARIOS = [
     ("overview-no-wallpaper", "none", b"", 10, 60, False, False),
     ("system-tab", "none", b"s", 10, 60, False, False),
     ("agents-tab", "none", b"a", 10, 60, False, True),
+    ("overview-agents", "none", b"", 10, 60, False, True),
     ("idle-after-5min", "nebula", b"", 310, 60, False, False),
     ("cold-cache-start", "nebula", b"", 0, 30, True, False),
 ]
@@ -46,9 +49,11 @@ SCENARIOS = [
 FAKE_CLAUDE_SESSIONS = 5
 OPENCODE_ROWS = 50_000
 SPAWN_CHECK_SECONDS = 0.2
+LISTENERS = 2
 EXPECTED_SESSIONS = FAKE_CLAUDE_SESSIONS + 1
 ANSI_SEQUENCE = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 RUNNING_COUNT = re.compile(rb"(\d+) running")
+LISTENING_COUNT = re.compile(rb"(\d+) listening")
 
 
 def process_table():
@@ -240,12 +245,39 @@ def write_fake_opencode(home, scratch, project, spawned):
     db.close()
 
 
+def write_fake_listeners(scratch, spawned):
+    """Dev servers count only inside a git repo, so the listeners run from a directory holding an empty `.git`."""
+    repo = os.path.join(scratch, "server-repo")
+    os.makedirs(os.path.join(repo, ".git"))
+    for _ in range(LISTENERS):
+        process = subprocess.Popen(
+            [sys.executable, "-I", "-m", "http.server", "0", "--bind", "127.0.0.1"],
+            cwd=repo,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        spawned.append(process)
+    time.sleep(SPAWN_CHECK_SECONDS)
+    for process in spawned[-LISTENERS:]:
+        if process.poll() is not None:
+            raise RuntimeError(f"http.server exited with {process.returncode} right after starting")
+
+
 def require_sessions(screen):
     """The Agents tab's header counts the sessions it sees; the load is only real if it counts all of them."""
     counts = RUNNING_COUNT.findall(ANSI_SEQUENCE.sub(b"", bytes(screen)))
     seen = int(counts[-1]) if counts else 0
     if seen != EXPECTED_SESSIONS:
         raise RuntimeError(f"hometop shows {seen} running sessions, expected {EXPECTED_SESSIONS}")
+
+
+def require_servers(screen):
+    """The servers box's title counts the listeners it sees; the real ones on this machine may add to the fake ones."""
+    counts = LISTENING_COUNT.findall(ANSI_SEQUENCE.sub(b"", bytes(screen)))
+    seen = int(counts[-1]) if counts else 0
+    if seen < LISTENERS:
+        raise RuntimeError(f"hometop shows {seen} listening servers, expected at least {LISTENERS}")
 
 
 def child_env(scratch, home):
@@ -271,6 +303,7 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
             os.makedirs(project)
             transcripts = write_fake_claude(home, project, spawned)
             write_fake_opencode(home, scratch, project, spawned)
+            write_fake_listeners(scratch, spawned)
             writer = threading.Thread(target=append_transcripts, args=(transcripts, project, stop_writing), daemon=True)
             writer.start()
             env = child_env(scratch, home)
@@ -342,8 +375,9 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
                     main_cpu_start = main_cpu_end
                 samples.append({"t": now - started, "main_rss": table[pid][1], "tree_rss": sum(table[m][1] for m in members)})
 
-        if fake_agents:
+        if fake_agents and keys == b"a":
             require_sessions(screen)
+            require_servers(screen)
     finally:
         if pid:
             stop(pid, master, members)
