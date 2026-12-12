@@ -20,9 +20,10 @@ const FRAME_ROWS: i32 = 2;
 const FRAME_COLUMNS: i32 = 4;
 pub(super) const MIN_ROWS: i32 = 4;
 const PERCENT_WIDTH: i32 = 4;
-/// Two spaces, then a reset as long as `2h13m`.
-const RESET_WIDTH: i32 = 7;
+/// A gap of two, then the longest reset `format_reset` gives (`23h59m`, `12 Dec`).
+const RESET_WIDTH: i32 = 8;
 const MIN_METER: i32 = 4;
+const MAX_METER: i32 = 12;
 const MARK: &str = "● ";
 
 enum Line<'a> {
@@ -77,7 +78,6 @@ pub(super) fn limits_rows(state: &State, tools: &[ToolId], columns: i32) -> i32 
     MIN_ROWS.max(FRAME_ROWS + lines)
 }
 
-/// The tool word, in the tool's colour, and the window's own label after it.
 fn window_label(tool: ToolId, window: &LimitWindow, with_tool: bool) -> (&'static str, String) {
     let label = printable(&window.label);
     if with_tool {
@@ -99,7 +99,15 @@ fn draw_heading(
     let clip = Some(inner);
     let x = text(out.buf, x, y, MARK, &color_ink(tool_color(tool)), clip);
     let title = card_title(tool, &limits_for(tool, state));
-    text(out.buf, x, y, &printable(&title), &look.bold, clip);
+    let room = i32::from(inner.x) + i32::from(inner.width) - x;
+    text(
+        out.buf,
+        x,
+        y,
+        &truncate(&printable(&title), room),
+        &look.bold,
+        clip,
+    );
 }
 
 struct Columns {
@@ -135,7 +143,7 @@ fn columns_for(lines: &[Line], width: i32) -> Columns {
     Columns {
         with_tool,
         label,
-        meter: meter.max(0),
+        meter: meter.clamp(0, MAX_METER),
         reset,
     }
 }
@@ -327,5 +335,35 @@ mod tests {
         none.detected.clear();
         let screen = text_of(&drawn(&none, 44));
         assert!(screen.contains("No AI coding tools found"), "{screen}");
+    }
+
+    fn rows_with(buf: &Buffer, needle: &str) -> Vec<String> {
+        Screen::from_buffer(buf)
+            .text
+            .into_iter()
+            .filter(|line| line.contains(needle))
+            .collect()
+    }
+
+    #[test]
+    fn a_wide_box_draws_twelve_cell_meters_with_the_percent_beside_them() {
+        let buf = drawn(&fixture_state(), 80);
+        let rows = rows_with(&buf, "■");
+        assert_eq!(rows.len(), 6, "{rows:#?}");
+        for row in rows {
+            let cells = row.matches('■').count();
+            assert_eq!(cells, 12, "{row}");
+            let after = &row[row.rfind('■').map_or(0, |at| at + '■'.len_utf8())..];
+            assert!(after.trim_start().starts_with(char::is_numeric), "{row}");
+            assert!(after.len() - after.trim_start().len() <= 3, "{row}");
+        }
+    }
+
+    #[test]
+    fn a_plan_heading_too_long_for_the_box_ends_in_an_ellipsis() {
+        let buf = drawn(&fixture_state(), 24);
+        let heading = rows_with(&buf, "● Copilot");
+        let inside = heading[0].trim_end_matches(['│', ' ']);
+        assert!(inside.ends_with('…'), "{heading:?}");
     }
 }

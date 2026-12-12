@@ -72,14 +72,35 @@ fn is_hidden(ch: char) -> bool {
             .any(|&(first, last)| (first..=last).contains(&code_point))
 }
 
-/// `text` without control (Cc) and format (Cf) characters. Text another program wrote (model,
-/// plan and tool names, titles, notes) goes through this before it is drawn.
+/// Characters that end a line or move the cursor; between words they read as a space.
+fn is_break(ch: char) -> bool {
+    matches!(
+        ch,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// `text` on one line, each run of breaks a single space, without other control (Cc) or format
+/// (Cf) characters. Text another program wrote (model, plan and tool names, titles, notes) goes
+/// through this before it is drawn.
 pub fn printable(text: &str) -> Cow<'_, str> {
-    if text.chars().any(is_hidden) {
-        Cow::Owned(text.chars().filter(|&ch| !is_hidden(ch)).collect())
-    } else {
-        Cow::Borrowed(text)
+    if !text.chars().any(|ch| is_break(ch) || is_hidden(ch)) {
+        return Cow::Borrowed(text);
     }
+    let mut shown = String::with_capacity(text.len());
+    let mut in_break = false;
+    for ch in text.chars() {
+        if is_break(ch) {
+            if !in_break {
+                shown.push(' ');
+            }
+            in_break = true;
+        } else if !is_hidden(ch) {
+            shown.push(ch);
+            in_break = false;
+        }
+    }
+    Cow::Owned(shown)
 }
 
 /// `text` cut to at most `columns`, ending in `…` when anything was cut.
@@ -189,10 +210,13 @@ mod tests {
     use crate::ui::draw::tests::{ink, row, row_text, screen};
 
     #[test]
-    fn printable_drops_control_and_format_characters() {
+    fn printable_drops_control_and_format_characters_and_turns_breaks_into_spaces() {
         assert_eq!(printable("opus\u{1b}[2J 4.5"), "opus[2J 4.5");
         assert_eq!(printable("max\u{202e}xam"), "maxxam");
-        assert_eq!(printable("a\u{200b}b\u{feff}c\u{e0041}\u{85}\td"), "abcd");
+        assert_eq!(printable("a\u{200b}b\u{feff}c\u{e0041}d\u{7f}"), "abcd");
+        assert_eq!(printable("a\nb"), "a b");
+        assert_eq!(printable("a\r\n\tb\u{85}c"), "a b c");
+        assert_eq!(printable("x\u{2028}y\u{2029}z\u{b}\u{c}w"), "x y z w");
         assert_eq!(printable("café · 東京"), "café · 東京");
     }
 

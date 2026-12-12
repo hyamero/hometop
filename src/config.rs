@@ -2,7 +2,7 @@
 
 use crate::core::paths::Env;
 use crate::core::types::ToolId;
-use crate::tabs::{TabId, box_ids};
+use crate::tabs::{TABS, TabId, box_ids};
 use crate::wallpaper::fish::FishSetting;
 use crate::wallpaper::mood::MoodSetting;
 use serde::{Serialize, Serializer};
@@ -124,7 +124,11 @@ fn hidden_agents_boxes(saved: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    let ids = box_ids(2);
+    let ids = TABS
+        .iter()
+        .position(|spec| spec.id == TabId::Ai)
+        .map(box_ids)
+        .unwrap_or_default();
     let mut hidden: Vec<String> = Vec::new();
     for id in saved.into_iter().filter(|id| ids.contains(id)) {
         if !hidden.iter().any(|kept| kept == id) {
@@ -164,7 +168,7 @@ pub fn parse_config(text: &str, defaults: Config) -> Config {
         .unwrap_or(&no_fields);
     let hidden_for = |tab: usize| {
         let ids = box_ids(tab);
-        strings_in(hidden_raw.get(crate::tabs::TABS[tab].id.as_str()), &ids)
+        strings_in(hidden_raw.get(TABS[tab].id.as_str()), &ids)
             .into_iter()
             .map(str::to_string)
             .collect()
