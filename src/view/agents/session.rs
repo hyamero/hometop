@@ -26,6 +26,7 @@ const NO_CALLS: &str = "no tool calls yet";
 /// corners, the rule beside each, both pairs of brackets and the space between them.
 const TITLE_CHROME_COLUMNS: i32 = 9;
 const TITLE_PART_COLUMNS: i32 = 24;
+const TOOL_NAME_COLUMNS: i32 = 24;
 /// A call that took longer than this shows how long.
 const SLOW_CALL_MS: f64 = 5_000.0;
 const MIN_TIMELINE_ROWS: i32 = 3;
@@ -35,20 +36,27 @@ const SECTION_GAPS: i32 = 4;
 /// Older timeline rows fade towards the floor, but never all the way.
 const OLDEST_FADE: f64 = 0.8;
 
-/// A run of text in one colour; a `flexible` run is cut so the runs after it still fit.
+/// A run of text in one colour. Runs that may be cut give way, lowest `cut` first, so the runs
+/// after them still fit.
 struct Run<'a> {
     text: Cow<'a, str>,
     color: u32,
     bold: bool,
-    flexible: bool,
+    cut: Option<u8>,
 }
+
+/// Arguments give way before tool names.
+const ARGUMENT_CUT: u8 = 0;
+const NAME_CUT: u8 = 1;
+/// A run cut narrower than this is left out: a lone `…` says nothing.
+const MIN_CUT_COLUMNS: i32 = 2;
 
 fn run<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
     Run {
         text: text.into(),
         color,
         bold: false,
-        flexible: false,
+        cut: None,
     }
 }
 
@@ -61,7 +69,7 @@ fn bold<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
 
 fn flexible<'a>(text: impl Into<Cow<'a, str>>, color: u32) -> Run<'a> {
     Run {
-        flexible: true,
+        cut: Some(ARGUMENT_CUT),
         ..run(text, color)
     }
 }
@@ -70,21 +78,40 @@ fn width(text: &str) -> i32 {
     i32::from(width_of(text))
 }
 
-/// Draws `runs` from `x` within `columns`, cutting the flexible run first; returns the column
-/// after the last.
+/// Each run's text, cut so all of them fit in `columns` where cutting can make them fit.
+fn fitted<'a>(runs: &'a [Run], columns: i32) -> Vec<Cow<'a, str>> {
+    let mut widths: Vec<i32> = runs.iter().map(|run| width(&run.text)).collect();
+    let mut over = widths.iter().sum::<i32>() - columns;
+    let mut order: Vec<usize> = (0..runs.len())
+        .filter(|&at| runs[at].cut.is_some())
+        .collect();
+    order.sort_by_key(|&at| runs[at].cut);
+    for at in order {
+        if over <= 0 {
+            break;
+        }
+        let cut = over.min(widths[at]);
+        widths[at] -= cut;
+        over -= cut;
+    }
+    runs.iter()
+        .zip(widths)
+        .map(|(run, columns)| {
+            if columns >= width(&run.text) {
+                Cow::Borrowed(run.text.as_ref())
+            } else if columns < MIN_CUT_COLUMNS {
+                Cow::Borrowed("")
+            } else {
+                Cow::Owned(truncate(&run.text, columns))
+            }
+        })
+        .collect()
+}
+
+/// Draws `runs` from `x` within `columns`; returns the column after the last.
 fn draw_runs(out: &mut Surface, x: i32, y: i32, columns: i32, runs: &[Run], clip: Rect) -> i32 {
-    let fixed: i32 = runs
-        .iter()
-        .filter(|run| !run.flexible)
-        .map(|run| width(&run.text))
-        .sum();
     let mut cursor = x;
-    for run in runs {
-        let shown = if run.flexible {
-            Cow::Owned(truncate(&run.text, (columns - fixed).max(0)))
-        } else {
-            Cow::Borrowed(run.text.as_ref())
-        };
+    for (run, shown) in runs.iter().zip(fitted(runs, columns)) {
         let ink = ink(run.color, PANEL, run.bold, false);
         cursor = text(out.buf, cursor, y, &shown, &ink, Some(clip));
     }
@@ -119,10 +146,12 @@ fn clock_of(at: f64) -> String {
 }
 
 fn call_runs<'a>(call: &'a ToolCall, name: u32, arg: u32) -> Vec<Run<'a>> {
-    let mut runs = vec![run(printable(&call.name), name)];
+    let mut runs = vec![Run {
+        cut: Some(NAME_CUT),
+        ..run(truncate(&printable(&call.name), TOOL_NAME_COLUMNS), name)
+    }];
     if let Some(argument) = call.arg.as_deref().filter(|arg| !arg.is_empty()) {
-        runs.push(run(" ", arg));
-        runs.push(flexible(printable(argument), arg));
+        runs.push(flexible(format!(" {}", printable(argument)), arg));
     }
     runs
 }
@@ -286,60 +315,65 @@ fn context_runs(session: &AgentSession) -> (Vec<Run<'static>>, Option<f64>) {
     }
 }
 
-/// The tokens line in groups that are drawn whole or not at all: a cut number would read as a
-/// different one.
-fn tokens_groups(session: &AgentSession) -> Vec<Vec<Run<'static>>> {
+/// The tokens line in groups that are drawn whole or not at all, as a cut number would read as
+/// a different one; a narrow line leaves out the highest `drop` first.
+fn tokens_groups(session: &AgentSession) -> Vec<(u8, Vec<Run<'static>>)> {
     let counts = session.tokens;
     let cost = session
         .cost
         .map_or_else(|| "—".to_string(), |cost| money(cost, false));
-    let mut groups = vec![vec![bold("tokens", WHITE)]];
-    for (label, value) in [
-        ("in", counts.input),
-        ("out", counts.output),
-        ("cache read", counts.cache_read),
-        ("cache write", counts.cache_write),
+    let mut groups = vec![(0, vec![bold("tokens", WHITE)])];
+    for (drop, label, value) in [
+        (2, "in", counts.input),
+        (3, "out", counts.output),
+        (4, "cache read", counts.cache_read),
+        (5, "cache write", counts.cache_write),
     ] {
-        groups.push(vec![
-            run(format!("  {label} "), FAINT),
-            bold(compact_tokens(value), TEXT),
-        ]);
+        let label = run(format!("  {label} "), FAINT);
+        groups.push((drop, vec![label, bold(compact_tokens(value), TEXT)]));
     }
-    groups.push(vec![run("  ", FAINT), bold(cost, TEXT)]);
+    groups.push((1, vec![run("  ", FAINT), bold(cost, TEXT)]));
     groups
 }
 
-fn draw_whole_groups(out: &mut Surface, inner: Rect, y: i32, groups: &[Vec<Run>]) {
-    let end = i32::from(inner.x) + i32::from(inner.width);
-    let mut x = i32::from(inner.x);
-    for group in groups {
-        let needed: i32 = group.iter().map(|run| width(&run.text)).sum();
-        if x + needed > end {
-            return;
+fn draw_whole_groups(out: &mut Surface, inner: Rect, y: i32, groups: &[(u8, Vec<Run>)]) {
+    let group_width = |runs: &[Run]| runs.iter().map(|run| width(&run.text)).sum::<i32>();
+    let mut kept: Vec<&(u8, Vec<Run>)> = groups.iter().collect();
+    while kept.len() > 1
+        && kept.iter().map(|(_, runs)| group_width(runs)).sum::<i32>() > i32::from(inner.width)
+    {
+        let last = kept.iter().enumerate().max_by_key(|(_, (drop, _))| *drop);
+        if let Some((at, _)) = last {
+            kept.remove(at);
         }
-        x = draw_runs(out, x, y, needed, group, inner);
+    }
+    let mut x = i32::from(inner.x);
+    for (_, runs) in kept {
+        x = draw_runs(out, x, y, group_width(runs), runs, inner);
     }
 }
 
-/// Where a session runs, shorter: the home folder as `~` and only the last two folders.
-fn short_cwd(cwd: &str) -> String {
-    let parts: Vec<&str> = cwd.split('/').filter(|part| !part.is_empty()).collect();
-    // The view has no `HOME`; macOS keeps homes under /Users, Linux under /home.
-    let in_home = parts.len() >= 2 && matches!(parts[0], "Users" | "home");
-    let (root, rest) = if in_home {
-        ("~/", &parts[2..])
-    } else {
-        ("/", &parts[..])
+/// Where a session runs, shorter: `home` as `~` and only the last two folders.
+fn short_cwd(cwd: &str, home: &str) -> String {
+    let home = home.trim_end_matches('/');
+    let in_home = cwd
+        .strip_prefix(home)
+        .filter(|rest| !home.is_empty() && (rest.is_empty() || rest.starts_with('/')));
+    let (root, rest) = match in_home {
+        Some(rest) => ("~", rest),
+        None => ("", cwd),
     };
-    if rest.len() <= 2 {
-        format!("{root}{}", rest.join("/"))
-    } else {
-        format!("{root}…/{}", rest[rest.len() - 2..].join("/"))
+    let parts: Vec<&str> = rest.split('/').filter(|part| !part.is_empty()).collect();
+    match parts.len() {
+        0 if root.is_empty() => "/".to_string(),
+        0 => root.to_string(),
+        1 | 2 => format!("{root}/{}", parts.join("/")),
+        count => format!("{root}/…/{}", parts[count - 2..].join("/")),
     }
 }
 
 /// The title's right-hand label, dropping parts from the end until it fits `room`.
-fn title_parts(session: &AgentSession, room: i32) -> Vec<Segment<'static>> {
+fn title_parts(session: &AgentSession, home: &str, room: i32) -> Vec<Segment<'static>> {
     let tool = session.tool;
     let mut parts = vec![Segment {
         text: Cow::Borrowed(tool.as_str()),
@@ -350,7 +384,7 @@ fn title_parts(session: &AgentSession, room: i32) -> Vec<Segment<'static>> {
             .model
             .as_deref()
             .map(|model| printable(model).into_owned()),
-        Some(short_cwd(&printable(&session.cwd))),
+        Some(short_cwd(&printable(&session.cwd), home)),
         session
             .branch
             .as_deref()
@@ -373,9 +407,10 @@ fn draw_selected(
     rect: Rect,
     number: u32,
     session: &AgentSession,
-    now: f64,
+    state: &State,
     look: &Inks,
 ) {
+    let now = state.now;
     let columns = i32::from(rect.width);
     let labels = columns - TITLE_CHROME_COLUMNS - width(&superscript(number));
     let name = truncate(&printable(&session.project), labels.min(columns / 2));
@@ -383,7 +418,7 @@ fn draw_selected(
     let title = BoxTitle {
         number: Some(number),
         name: &name,
-        right: title_parts(session, room),
+        right: title_parts(session, &state.agents.home, room),
         accent: Some(tool_color(session.tool)),
         ..BoxTitle::default()
     };
@@ -512,7 +547,7 @@ pub(super) fn draw_session(
     look: &Inks,
 ) {
     match selected_agent(state) {
-        Some(session) => draw_selected(out, rect, number, session, state.now, look),
+        Some(session) => draw_selected(out, rect, number, session, state, look),
         None => draw_today(out, rect, number, state, tools, look),
     }
 }
@@ -589,5 +624,65 @@ mod tests {
             "{screen}"
         );
         assert!(screen.contains(" tok "), "{screen}");
+    }
+
+    const MCP_TOOL: &str = "mcp__claude_ai_Claude_Docs__batch_update";
+
+    fn inside(row: &str) -> &str {
+        row.trim_start_matches(['│', ' '])
+            .trim_end_matches(['│', ' '])
+    }
+
+    #[test]
+    fn long_tool_names_are_cut_before_the_span_and_the_result() {
+        let mut state = with_agents(EACH_TOOL);
+        state.agents.selected = Some("codex:b".to_string());
+        let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+        let codex = &mut snapshot.sessions[1];
+        if let Some(doing) = codex.doing.as_mut() {
+            doing.name = MCP_TOOL.to_string();
+        }
+        codex.timeline[0].name = MCP_TOOL.to_string();
+        codex.timeline[0].outcome = Outcome::Done {
+            took_ms: Some(12_000.0),
+        };
+        let buf = session(&state, 43, 24);
+        let rows = lines(&buf);
+        let screen = rows.join("\n");
+        let working = rows
+            .iter()
+            .find(|row| row.contains("○ working"))
+            .unwrap_or_else(|| panic!("{screen}"));
+        assert!(inside(working).ends_with(" · 2m"), "{working}\n{screen}");
+        let timeline = rows
+            .iter()
+            .find(|row| row.contains("✓ 12s"))
+            .unwrap_or_else(|| panic!("{screen}"));
+        assert!(inside(timeline).ends_with(" ✓ 12s"), "{timeline}");
+    }
+
+    #[test]
+    fn a_narrow_tokens_line_keeps_the_cost_before_the_cache_numbers() {
+        let screen = lines(&session(&with_agents(SIX), 43, 24)).join("\n");
+        let tokens = screen
+            .lines()
+            .find(|row| row.contains("tokens"))
+            .unwrap_or_else(|| panic!("{screen}"));
+        assert!(
+            tokens.contains("in 412K") && tokens.contains("$3.41"),
+            "{tokens}"
+        );
+        assert!(!tokens.contains("cache write"), "{tokens}");
+    }
+
+    #[test]
+    fn only_the_home_folder_reads_as_a_tilde() {
+        let home = "/Users/octo";
+        assert_eq!(short_cwd("/Users/octo/a/b/c", home), "~/…/b/c");
+        assert_eq!(short_cwd("/Users/octo/dotfiles", home), "~/dotfiles");
+        assert_eq!(short_cwd("/Users/octo", home), "~");
+        assert_eq!(short_cwd("/Users/Shared/a/b/c", home), "/…/b/c");
+        assert_eq!(short_cwd("/Users/octopus/a", home), "/…/octopus/a");
+        assert_eq!(short_cwd("/Users/octo/a/b/c", ""), "/…/b/c");
     }
 }

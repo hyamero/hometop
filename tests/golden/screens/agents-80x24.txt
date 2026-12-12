@@ -8,7 +8,7 @@
  │ looks stuck · 1                │ │ agents tab design       started 47m ago │
  │   ● research    gemini      9m │ │ context              128K of 200K · 64% │
  │ working · 3                    │ │ ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■ │
- │   ○ infra       claude      6s │ │ tokens  in 412K  out 38.0K              │
+ │   ○ infra       claude      6s │ │ tokens  in 412K  out 38.0K  $3.41       │
  │   ○ api-gateway codex      38s │ │ timeline                                │
  │   ○ blog        opencode    1m │ │ 18:33 · Edit src/view/agents.rs       ✗ │
  │                                │ │ 18:36 · Bash cargo clippy --all-… ✓ 31s │
@@ -32,7 +32,7 @@ d4d4d4*1 1e3525*1 d4d4d4*3 e5c07b*1 d4d4d4*1 f2f2f2*8 d4d4d4*4 d9825b*6 d4d4d4*6
 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*15 d4d4d4*16 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*17 d4d4d4*7 5c5c5c*15 d4d4d4*1 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*3 ef7b7b*1 d4d4d4*1 f2f2f2*8 d4d4d4*4 a98bf0*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*7 d4d4d4*33 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*11 d4d4d4*20 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 6ebf84*1 73bf83*1 78bf83*1 7dbf83*1 81bf82*1 86bf82*1 8bbf82*1 90bf81*1 95bf81*1 99bf81*1 9ebf80*1 a3bf80*1 a8bf80*1 acc07f*1 b1c07f*1 b6c07e*1 bbc07e*1 c0c07e*1 c4c07d*1 c9c07d*1 cec07d*1 d3c07c*1 d7c07c*1 dcc07c*1 e1c07b*1 262626*14 d4d4d4*1 3d2419*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 c5c5c5*5 d4d4d4*7 d9825b*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*6 5c5c5c*5 d4d4d4*4 5c5c5c*6 d4d4d4*19 3d2419*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 c5c5c5*5 d4d4d4*7 d9825b*6 d4d4d4*6 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*6 5c5c5c*5 d4d4d4*4 5c5c5c*6 d4d4d4*5 5c5c5c*2 d4d4d4*12 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 979797*11 d4d4d4*1 7aa2f7*5 d4d4d4*6 8f8f8f*3 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 f2f2f2*8 d4d4d4*32 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 6a6a6a*4 d4d4d4*8 5fc4b5*8 d4d4d4*4 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*8 606060*4 5a5a5a*19 d4d4d4*7 ef7b7b*1 d4d4d4*1 3d2419*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*32 1e3525*1 d4d4d4*1 3d2419*1 d4d4d4*1 5c5c5c*8 a9a9a9*4 979797*21 d4d4d4*1 5c5c5c*5 d4d4d4*1 3d2419*1 d4d4d4*1
@@ -80,7 +80,7 @@ b*9 -*2 b*1 -*9 b*1 -*6 b*10 -*42
 -*3 b*15 -*20 b*17 -*25
 -*38 b*7 -*35
 -*3 b*11 -*66
--*38 b*6 -*5 b*4 -*6 b*5 -*16
+-*38 b*6 -*5 b*4 -*6 b*5 -*2 b*5 -*9
 -*38 b*8 -*34
 -*80
 -*80
