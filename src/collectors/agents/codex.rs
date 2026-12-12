@@ -18,11 +18,10 @@ use std::path::{Path, PathBuf};
 
 const TITLE_CHARS: usize = 40;
 /// Calls that run a command in a child process; any other call runs inside Codex.
-const SHELL_TOOLS: [&str; 6] = [
+const SHELL_TOOLS: [&str; 5] = [
     "shell",
     "shell_command",
     "local_shell",
-    "exec",
     "exec_command",
     "apply_patch",
 ];
@@ -50,13 +49,8 @@ impl CodexTracker {
         index.refresh();
         let mut sessions = Vec::new();
         let mut seen = HashSet::new();
-        for proc in leaf_codex_processes(list) {
-            let Some(path) = open_rollout(procs, proc.pid, &roots) else {
-                continue;
-            };
-            if !seen.insert(path.clone()) {
-                continue;
-            }
+        for (path, proc) in rollout_holders(procs, list, &roots) {
+            seen.insert(path.clone());
             let tracked = self
                 .tracked
                 .entry(path)
@@ -84,22 +78,40 @@ fn is_codex(proc: &ProcInfo) -> bool {
     proc.name == "codex"
 }
 
-/// Codex processes with no Codex process below them: the npm wrapper starts the native binary,
-/// and only the binary holds the rollout open.
-fn leaf_codex_processes(list: &[ProcInfo]) -> Vec<&ProcInfo> {
+/// Each open rollout and the Codex process that runs its session. The npm wrapper and the native
+/// binary it starts can both hold the rollout, so the holder with no holder below it wins.
+fn rollout_holders<'a>(
+    procs: &dyn ProcessTable,
+    list: &'a [ProcInfo],
+    roots: &[PathBuf],
+) -> Vec<(PathBuf, &'a ProcInfo)> {
+    let mut holders: Vec<(PathBuf, Vec<&ProcInfo>)> = Vec::new();
+    for proc in list.iter().filter(|proc| is_codex(proc)) {
+        let Some(path) = open_rollout(procs, proc.pid, roots) else {
+            continue;
+        };
+        match holders.iter_mut().find(|(known, _)| *known == path) {
+            Some((_, pids)) => pids.push(proc),
+            None => holders.push((path, vec![proc])),
+        }
+    }
     let by_pid: HashMap<u32, &ProcInfo> = list.iter().map(|proc| (proc.pid, proc)).collect();
-    let parent = |proc: &ProcInfo| by_pid.get(&proc.ppid).copied();
-    let wrappers: HashSet<u32> = list
-        .iter()
-        .filter(|proc| is_codex(proc))
-        .flat_map(|proc| {
-            std::iter::successors(parent(proc), |above| parent(above)).take(list.len())
+    let is_above = |proc: &ProcInfo, below: &ProcInfo| {
+        std::iter::successors(by_pid.get(&below.ppid).copied(), |above| {
+            by_pid.get(&above.ppid).copied()
         })
-        .filter(|above| is_codex(above))
-        .map(|above| above.pid)
-        .collect();
-    list.iter()
-        .filter(|proc| is_codex(proc) && !wrappers.contains(&proc.pid))
+        .take(list.len())
+        .any(|above| above.pid == proc.pid)
+    };
+    holders
+        .into_iter()
+        .filter_map(|(path, pids)| {
+            let deepest = pids
+                .iter()
+                .copied()
+                .find(|proc| !pids.iter().any(|other| is_above(proc, other)))?;
+            Some((path, deepest))
+        })
         .collect()
 }
 
@@ -321,14 +333,14 @@ struct Info {
 struct Usage {
     total_tokens: Option<f64>,
     input_tokens: Option<f64>,
-    cached_input_tokens: Option<f64>,
+    output_tokens: Option<f64>,
 }
 
 impl Info {
     fn context(self) -> Option<(f64, f64)> {
         let usage = self.last_token_usage?;
         let used = usage.total_tokens.unwrap_or_else(|| {
-            usage.input_tokens.unwrap_or(0.0) + usage.cached_input_tokens.unwrap_or(0.0)
+            usage.input_tokens.unwrap_or(0.0) + usage.output_tokens.unwrap_or(0.0)
         });
         Some((used, self.model_context_window?))
     }
@@ -373,6 +385,10 @@ fn title(text: &str) -> Option<String> {
     (!line.is_empty()).then(|| line.chars().take(TITLE_CHARS).collect())
 }
 
+fn finite_time(timestamp: Option<&str>) -> Option<f64> {
+    timestamp.map(js_date_parse).filter(|time| time.is_finite())
+}
+
 struct Rollout {
     usage: FileState,
     counted: HashSet<String>,
@@ -383,6 +399,7 @@ struct Rollout {
     prompt: Option<String>,
     busy: bool,
     turn_changed_at: Option<f64>,
+    last_line_at: Option<f64>,
     context: Option<(f64, f64)>,
     tokens: TokenCounts,
     cost: Option<f64>,
@@ -401,6 +418,7 @@ impl Rollout {
             prompt: None,
             busy: false,
             turn_changed_at: None,
+            last_line_at: None,
             context: None,
             tokens: TokenCounts::default(),
             cost: None,
@@ -422,7 +440,8 @@ impl Rollout {
         else {
             return;
         };
-        let at = timestamp.as_deref().map_or(f64::NAN, js_date_parse);
+        let at = finite_time(timestamp.as_deref()).or(self.last_line_at);
+        self.last_line_at = at;
         match kind {
             Kind::SessionMeta => self.on_session_meta(payload),
             Kind::TurnContext => {
@@ -433,11 +452,11 @@ impl Rollout {
             }
             Kind::TurnStarted => {
                 self.busy = true;
-                self.turn_changed_at = Some(at);
+                self.turn_changed_at = at.or(self.turn_changed_at);
             }
             Kind::TurnEnded => {
                 self.busy = false;
-                self.turn_changed_at = Some(at);
+                self.turn_changed_at = at.or(self.turn_changed_at);
                 self.calls.settle_pending(&Outcome::Failed);
             }
             Kind::TokenCount => self.on_token_count(line, payload),
@@ -449,13 +468,17 @@ impl Rollout {
                     .and_then(title);
             }
             Kind::Message => self.on_message(payload),
-            Kind::Call => self.on_call(at, payload),
+            Kind::Call => {
+                if let Some(at) = at {
+                    self.on_call(at, payload);
+                }
+            }
             Kind::Output => {
-                if let Some(call) = payload
+                let call = payload
                     .call_id
                     .as_deref()
-                    .and_then(|id| self.calls.get_mut(id))
-                {
+                    .and_then(|id| self.calls.get_mut(id));
+                if let (Some(call), Some(at)) = (call, at) {
                     call.outcome = done(call.at, at);
                 }
             }
@@ -464,7 +487,7 @@ impl Rollout {
 
     fn on_session_meta(&mut self, payload: Payload) {
         self.id = payload.id;
-        self.started_at = payload.timestamp.as_deref().map(js_date_parse);
+        self.started_at = finite_time(payload.timestamp.as_deref());
         self.cwd = payload.cwd;
         self.branch = payload
             .git
@@ -836,20 +859,101 @@ mod tests {
 
     #[test]
     fn calls_that_are_not_shell_commands_get_the_longer_grace() {
-        let home = Home::new("codex-mcp");
-        let rollout = home.rollout("working");
+        for (kind, name) in [
+            ("function_call", "list_issues"),
+            ("custom_tool_call", "exec"),
+        ] {
+            let home = Home::new("codex-in-process");
+            let rollout = home.rollout("working");
+            append(
+                &rollout,
+                &line(
+                    "2026-12-11T12:41:10Z",
+                    "response_item",
+                    json!({ "type": kind, "name": name, "arguments": "{}", "input": "synthetic", "call_id": "call_9" }),
+                ),
+            );
+            let procs = codex(&rollout);
+            let state = |now: f64| only(read(&home, &procs, now)).state;
+            assert_eq!(state(PENDING_AT + 19_999.0), AgentState::Working, "{name}");
+            assert_eq!(state(PENDING_AT + 20_000.0), AgentState::Approve, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_deepest_codex_holding_a_rollout_is_the_session() {
+        let home = Home::new("codex-holders");
+        let rollout = home.rollout("pending-call");
+        let (mut list, mut files) = codex(&rollout);
+        files.insert(WRAPPER, vec![rollout.clone()]);
+        list.push(proc(901, WRAPPER, "sh", PENDING_AT + 100.0));
+        let procs = (list, files);
+        let session = only(read(&home, &procs, PENDING_AT + 3_000.0));
+        assert_eq!(session.state, AgentState::Approve);
+
+        let (mut list, files) = procs;
+        list.push(proc(902, CODEX, "bash", PENDING_AT + 200.0));
+        let running = only(read(&home, &(list, files), PENDING_AT + 3_000.0));
+        assert_eq!(
+            (running.state, running.state_since),
+            (AgentState::Working, PENDING_AT + 200.0)
+        );
+    }
+
+    #[test]
+    fn a_codex_child_without_a_rollout_does_not_hide_its_parent() {
+        let home = Home::new("codex-child");
+        let (mut list, files) = codex(&home.rollout("complete"));
+        list.push(proc(302, CODEX, "codex", PENDING_AT));
+        let session = only(read(&home, &(list, files), COMPLETED_AT));
+        assert_eq!(session.id, format!("codex:{}", id(3)));
+    }
+
+    #[test]
+    fn lines_without_a_usable_time_never_date_the_session() {
+        let home = Home::new("codex-bad-time");
+        let rollout = home
+            .codex
+            .join("sessions/2026/12/11/rollout-bad-time.jsonl");
+        let lines = [
+            line(
+                "garbage",
+                "session_meta",
+                json!({ "id": id(4), "timestamp": "not a time", "cwd": "/p/hometop" }),
+            ),
+            line(
+                "2026-12-11T12:41:00Z",
+                "event_msg",
+                json!({ "type": "task_started" }),
+            ),
+            line(
+                "garbage",
+                "response_item",
+                json!({ "type": "function_call", "name": "shell", "arguments": "{}", "call_id": "call_1" }),
+            ),
+        ];
+        let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+        fs::write(&rollout, text.join("\n") + "\n").unwrap();
+        let started = js_date_parse("2026-12-11T12:41:00Z");
+        let procs = codex(&rollout);
+        let mut tracker = CodexTracker::default();
+
+        let waiting = only(poll(&mut tracker, &home, &procs, started + 3_000.0));
+        assert_eq!(waiting.started_at, PROC_START + 400.0);
+        assert_eq!(
+            (waiting.state, waiting.state_since),
+            (AgentState::Approve, started)
+        );
+
         append(
             &rollout,
-            &line(
-                "2026-12-11T12:41:10Z",
-                "response_item",
-                json!({ "type": "function_call", "name": "list_issues", "arguments": "{}", "call_id": "call_9" }),
-            ),
+            &line("garbage", "event_msg", json!({ "type": "task_complete" })),
         );
-        let procs = codex(&rollout);
-        let state = |now: f64| only(read(&home, &procs, now)).state;
-        assert_eq!(state(PENDING_AT + 19_999.0), AgentState::Working);
-        assert_eq!(state(PENDING_AT + 20_000.0), AgentState::Approve);
+        let done = only(poll(&mut tracker, &home, &procs, started + 60_000.0));
+        assert_eq!(
+            (done.state, done.state_since),
+            (AgentState::YourTurn, started)
+        );
     }
 
     #[test]
@@ -927,7 +1031,7 @@ mod tests {
             ),
         );
         let without_total = only(poll(&mut tracker, &home, &procs, WORKING_LAST));
-        assert_eq!(without_total.context, Some((25_000.0, 400_000.0)));
+        assert_eq!(without_total.context, Some((20_010.0, 400_000.0)));
     }
 
     #[test]
