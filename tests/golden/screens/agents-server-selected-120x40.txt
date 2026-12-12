@@ -9,7 +9,7 @@
  │     zsh startup profiling           │ │ launched by agents tab design · agent ended                                │
  │ looks stuck · 1                     │ │ ports :5173 :24678 · this machine only                                     │
  │   ● research    gemini       2%  9m │ │                                                                            │
- │     orbital decay notes             │ │                                                                            │
+ │     orbital decay notes             │ │ stops its job: npm run dev, node vite · 2 processes                        │
  │ working · 3                         │ │                                                                            │
  │   ○ infra       claude      88%  6s │ │                                                                            │
  │     move state to s3                │ │                                                                            │
@@ -18,7 +18,7 @@
  │   ○ blog        opencode    12%  1m │ │                                                                            │
  │     draft: rust port notes          │ │                                                                            │
  │                                     │ │                                                                            │
- │ finished today · 5  notes-site      │ │ stops its job: npm run dev, node vite · 2 processes                        │
+ │ finished today · 5  notes-site      │ │                                                                            │
  ╰─────────────────────────────────────╯ ╰────────────────────────────────────────────────────────────────────────────╯
  ╭─┤³servers├─────────────────────────────────────────────────────────────────────────────────┤4 listening · 2 stale├─╮
  │ ▸ :5173 :24678  vite         hometop-web  3d  stale · agent ended                                                  │
@@ -49,7 +49,7 @@ d4d4d4*1 1e3525*1 d4d4d4*3 e5c07b*1 d4d4d4*1 f2f2f2*8 d4d4d4*4 d9825b*6 d4d4d4*6
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*21 d4d4d4*11 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*12 d4d4d4*20 e5c07b*11 d4d4d4*32 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*15 d4d4d4*21 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*6 d4d4d4*69 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*3 ef7b7b*1 d4d4d4*1 f2f2f2*8 d4d4d4*4 a98bf0*6 d4d4d4*7 8f8f8f*2 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*19 d4d4d4*13 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*19 d4d4d4*13 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*51 d4d4d4*24 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*11 d4d4d4*25 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 c5c5c5*5 d4d4d4*7 d9825b*6 d4d4d4*6 e5c07b*3 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*16 d4d4d4*16 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
@@ -58,7 +58,7 @@ d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*21 d4d4d4*11 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4
 d4d4d4*1 1e3525*1 d4d4d4*3 8f8f8f*1 d4d4d4*1 6a6a6a*4 d4d4d4*8 5fc4b5*8 d4d4d4*4 8f8f8f*3 d4d4d4*2 8f8f8f*2 d4d4d4*1 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*5 5c5c5c*22 d4d4d4*10 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*37 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*30 d4d4d4*6 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*51 d4d4d4*24 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*30 d4d4d4*6 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*39 d4d4d4*1 1e3525*78 d4d4d4*1
 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*7 1e3525*83 8f8f8f*11 e5c07b*10 1e3525*3 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*1 d4d4d4*1 f2f2f2*12 d4d4d4*2 f2f2f2*4 d4d4d4*9 8f8f8f*11 d4d4d4*2 8f8f8f*2 d4d4d4*2 e5c07b*19 d4d4d4*50 1e3525*1 d4d4d4*1

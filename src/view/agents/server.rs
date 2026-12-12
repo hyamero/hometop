@@ -20,6 +20,8 @@ use crate::view::palette::{AMBER, GREEN, Inks, MUTED, TEXT, WHITE, tool_color};
 const THIS_MACHINE_ONLY: &str = "this machine only";
 const STOPPED_IN_DOCKER: &str = "docker servers are stopped in docker";
 const COMMAND_ROWS: usize = 2;
+/// The blank rows after the command and before what `x` stops, when the box has room for them.
+const BLANK_ROWS: usize = 1;
 
 fn bind_text(bind: &Bind) -> String {
     match bind {
@@ -131,18 +133,24 @@ pub(super) fn draw_server(out: &mut Surface, rect: Rect, number: u32, state: &St
     };
 
     let bottom = stop_rows(server, state, columns);
-    let bottom_rows = bottom.len().min(rows);
-    for (row, (part, color)) in bottom[bottom.len() - bottom_rows..].iter().enumerate() {
-        draw_at(out, rows - bottom_rows + row, &[run(part.as_str(), *color)]);
-    }
     let command = command_rows(&server.args, columns);
+    let details = detail_rows(server, state);
+    let flowing = command.len() + details.len() + bottom.len() + 2 * BLANK_ROWS;
+    let bottom_rows = bottom.len().min(rows);
+    let bottom_top = if flowing <= rows {
+        flowing - bottom.len()
+    } else {
+        rows - bottom_rows
+    };
+    for (row, (part, color)) in bottom[bottom.len() - bottom_rows..].iter().enumerate() {
+        draw_at(out, bottom_top + row, &[run(part.as_str(), *color)]);
+    }
     let command_rows = command.len().min(rows - bottom_rows);
     for (row, part) in command.into_iter().take(command_rows).enumerate() {
         draw_at(out, row, &[run(part, WHITE)]);
     }
-    let details = detail_rows(server, state);
-    let room = rows - bottom_rows - command_rows;
-    let lead = usize::from(room >= details.len() + 2);
+    let room = bottom_top - command_rows;
+    let lead = usize::from(room >= details.len() + 2 * BLANK_ROWS);
     for (row, runs) in details.iter().take(room - lead).enumerate() {
         draw_at(out, command_rows + lead + row, runs);
     }
@@ -170,7 +178,7 @@ fn detail_rows(server: &DevServer, state: &State) -> [Vec<Run<'static>>; 4] {
     ]
 }
 
-/// Drawn against the bottom edge so a short box still shows what `x` stops.
+/// Pinned to the bottom edge when the box is short, so it still shows what `x` stops.
 fn stop_rows(server: &DevServer, state: &State, columns: i32) -> Vec<(String, u32)> {
     let mut rows: Vec<(String, u32)> = wrap(&target_text(&server.stop), columns)
         .into_iter()
@@ -294,6 +302,17 @@ mod tests {
             second.trim_end_matches([' ', '│']).ends_with('…'),
             "{second}"
         );
+    }
+
+    #[test]
+    fn the_stop_lines_follow_the_details_in_a_tall_box() {
+        let buf = server_box(&selecting(30877, 5173), 70, 20);
+        let row = |needle: &str| {
+            find(&buf, needle)
+                .unwrap_or_else(|| panic!("{needle}\n{}", lines(&buf).join("\n")))
+                .1
+        };
+        assert_eq!(row("stops its job"), row("ports") + 2);
     }
 
     #[test]
