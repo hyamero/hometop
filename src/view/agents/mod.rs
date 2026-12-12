@@ -3,12 +3,13 @@
 mod history;
 mod limits;
 mod list;
+mod servers;
 mod session;
 
 use ratatui::layout::Rect;
 
 use crate::core::types::ToolId;
-use crate::state::{State, visible_tools};
+use crate::state::{State, server_order, visible_tools};
 use crate::view::ai::{ModelRow, model_rows};
 use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
 use crate::view::palette::Inks;
@@ -74,6 +75,13 @@ impl BoxViews for Agents<'_> {
                 max_rows: None,
                 weight: right_weight(columns),
             },
+            "servers" => BoxSize {
+                min_rows: servers::MIN_ROWS,
+                min_columns: LEFT_MIN_COLUMNS,
+                rows: Rows::Fixed(servers::servers_rows(server_order(self.state).len())),
+                max_rows: Some(servers::MAX_ROWS),
+                weight: None,
+            },
             "limits" => BoxSize {
                 min_rows: limits::MIN_ROWS,
                 min_columns: LEFT_MIN_COLUMNS,
@@ -100,6 +108,7 @@ impl BoxViews for Agents<'_> {
         match id {
             "agents" => list::draw_list(out, rect, number, state, look),
             "session" => session::draw_session(out, rect, number, state, &self.tools, look),
+            "servers" => servers::draw_servers(out, rect, number, state, look),
             "limits" => limits::draw_limits(out, rect, number, state, &self.tools, look),
             "history" => history::draw_history(out, rect, number, state, &self.models, look),
             _ => {}
@@ -237,11 +246,14 @@ mod tests {
     #[test]
     fn home_and_end_jump() {
         let mut app = agents_tab(with_agents(SIX));
-        let last = agent_order(&app.state)
-            .last()
-            .map(|session| session.id.clone());
         app.press("end");
-        assert_eq!(selected(&app), last.as_deref());
+        assert_eq!(
+            app.state.agents.selected,
+            Some(Selected::Server {
+                pid: 1412,
+                port: 54321
+            })
+        );
         app.press("home");
         assert_eq!(selected(&app), Some("claude:a1"));
     }

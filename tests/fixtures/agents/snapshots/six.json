@@ -43,7 +43,7 @@
         {
           "at": 1796840820000,
           "name": "Task",
-          "arg": "Explore · find the session files",
+          "arg": "Explore \u00b7 find the session files",
           "outcome": {
             "subagent": {
               "calls": 6
@@ -329,5 +329,123 @@
       "finishedAt": 1796827320000
     }
   ],
-  "takenAt": 1796841720000
+  "takenAt": 1796841720000,
+  "servers": [
+    {
+      "pid": 41210,
+      "startMs": 1796834520000,
+      "pgid": 41210,
+      "name": "next dev",
+      "args": [
+        "node",
+        "next",
+        "dev"
+      ],
+      "ports": [
+        3000
+      ],
+      "bind": "loopback",
+      "cwd": "/Users/octo/Documents/Projects/personal/blog",
+      "project": "blog",
+      "branch": "main",
+      "launchedBy": {
+        "agent": {
+          "session": "claude:f6",
+          "tool": "claude"
+        }
+      },
+      "stale": false,
+      "stop": {
+        "job": {
+          "pgid": 41200,
+          "names": [
+            "npm run dev",
+            "node next dev"
+          ]
+        }
+      }
+    },
+    {
+      "pid": 30877,
+      "startMs": 1796582520000,
+      "pgid": 30877,
+      "name": "vite",
+      "args": [
+        "node",
+        "vite"
+      ],
+      "ports": [
+        5173,
+        24678
+      ],
+      "bind": "loopback",
+      "cwd": "/Users/octo/Documents/Projects/personal/hometop-web",
+      "project": "hometop-web",
+      "branch": "feat/landing",
+      "launchedBy": {
+        "agentEnded": {
+          "name": "agents tab design"
+        }
+      },
+      "stale": true,
+      "stop": {
+        "job": {
+          "pgid": 30870,
+          "names": [
+            "npm run dev",
+            "node vite"
+          ]
+        }
+      }
+    },
+    {
+      "pid": 22045,
+      "startMs": 1796064120000,
+      "pgid": 22045,
+      "name": "http.server",
+      "args": [
+        "python3",
+        "-m",
+        "http.server",
+        "8080"
+      ],
+      "ports": [
+        8080
+      ],
+      "bind": "all",
+      "cwd": "/Users/octo/Documents/Projects/personal/research",
+      "project": "research",
+      "branch": null,
+      "launchedBy": "orphaned",
+      "stale": true,
+      "stop": {
+        "process": {
+          "reason": "it has no job of its own"
+        }
+      }
+    },
+    {
+      "pid": 1412,
+      "startMs": 1796409720000,
+      "pgid": 1412,
+      "name": "docker",
+      "args": [
+        "com.docker.backend"
+      ],
+      "ports": [
+        54321
+      ],
+      "bind": "loopback",
+      "cwd": "/",
+      "project": "docker",
+      "branch": null,
+      "launchedBy": "docker",
+      "stale": false,
+      "stop": {
+        "process": {
+          "reason": "it belongs to Docker"
+        }
+      }
+    }
+  ]
 }
