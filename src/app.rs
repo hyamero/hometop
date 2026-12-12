@@ -15,17 +15,21 @@ use crossterm::event::{Event as Input, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use crate::collectors::agents::servers::Own;
+use crate::collectors::agents::stop::{StopRequest, Stopper};
 use crate::collectors::github::load_calendar_cache;
 use crate::collectors::temps::TempsReader;
 use crate::config::{Config, config_path, load_config, save_config, wallpapers_dir};
 use crate::core::greeting::Owner;
 use crate::core::paths::{Env, cache_dir, current_env};
+use crate::core::procinfo::LiveProcesses;
+use crate::core::signal::LiveSignaller;
 use crate::event::Event;
 use crate::keys::{Key, from_crossterm, is_quit, matches_shortcut, pasted};
 use crate::providers::detect_tools;
 use crate::state::{
     AgentStep, Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, handle_key,
-    initial_state, record_agents, record_processes, select_agent,
+    initial_state, record_agents, record_processes, record_stop, select_agent,
 };
 use crate::ui::render::{Renderer, color_depth};
 use crate::view::wallpaper::{delay_ms, is_idle};
@@ -92,6 +96,7 @@ pub struct Reaction {
     pub options_opened: bool,
     /// The config before the input, when the input changed it.
     pub config_before: Option<Config>,
+    pub stop: Option<StopRequest>,
 }
 
 /// The state, the views and the frame, as the main thread keeps them, with the wallpaper's timer.
@@ -179,6 +184,7 @@ impl Dashboard {
             };
         }
         let mut reaction = self.handled(|state, _| handle_key(state, key));
+        reaction.stop = self.state.agents.stop_request.take();
         reaction.suspend = !reaction.redraw && matches_shortcut(key, "ctrl+z");
         reaction
     }
@@ -223,6 +229,7 @@ impl Dashboard {
             tab_changed: self.state.tab != tab,
             options_opened: options && page != Some(MenuPage::Options),
             config_before: (self.state.config != config).then_some(config),
+            stop: None,
         }
     }
 
@@ -288,6 +295,7 @@ struct App {
     library: Library,
     collectors: Option<Collectors>,
     clock_due: Instant,
+    stopper: Stopper,
 }
 
 impl App {
@@ -400,6 +408,7 @@ impl App {
     }
 
     fn react(&mut self, input: &Input) -> io::Result<Turn> {
+        self.dashboard.state.now = now_ms();
         let reaction = self.dashboard.input(input, Instant::now());
         if reaction.quit {
             return Ok(Turn::Quit(0));
@@ -425,7 +434,29 @@ impl App {
         if reaction.options_opened {
             self.scan_wallpapers();
         }
+        if let Some(request) = reaction.stop {
+            self.stop_server(&request);
+        }
         Ok(Turn::Continue)
+    }
+
+    fn stop_server(&mut self, request: &StopRequest) {
+        let agent_pids = self
+            .dashboard
+            .state
+            .agents
+            .snapshot
+            .iter()
+            .flat_map(|snapshot| &snapshot.sessions)
+            .map(|session| session.pid)
+            .filter(|pid| *pid != 0)
+            .collect();
+        let outcome = self.stopper.stop(request, &agent_pids, now_ms());
+        record_stop(&mut self.dashboard.state, outcome);
+        self.dashboard.changed();
+        if let Some(collectors) = &self.collectors {
+            collectors.agents_now();
+        }
     }
 
     /// The terminal back to the shell until the process is continued.
@@ -513,6 +544,12 @@ pub fn run() -> io::Result<u8> {
         library: Library::default(),
         collectors: None,
         clock_due: now,
+        stopper: Stopper::new(
+            Box::new(LiveProcesses),
+            Box::new(LiveSignaller),
+            env.home.clone(),
+            Own::current(),
+        ),
         settings,
         env,
     };
@@ -546,7 +583,10 @@ fn start(app: &mut App, temps: Option<TempsReader>, tx: mpsc::Sender<Event>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::fixture_state;
+    use crate::collectors::agents::model::{AgentsSnapshot, DevServer, LaunchedBy, StopTarget};
+    use crate::core::procinfo::{Bind, FakeProcesses};
+    use crate::core::signal::{RecordingSignaller, Signal};
+    use crate::state::{Selected, fixture_state};
     use crate::ui::screen::Screen;
     use crossterm::event::{
         KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -680,6 +720,12 @@ mod tests {
             library: Library::default(),
             collectors: None,
             clock_due: Instant::now(),
+            stopper: Stopper::new(
+                Box::new(FakeProcesses::default()),
+                Box::new(RecordingSignaller::default()),
+                dir,
+                Own::current(),
+            ),
         }
     }
 
@@ -760,14 +806,55 @@ mod tests {
         let down = dashboard.input(&mouse(MouseEventKind::ScrollDown, 7, 5), now);
         assert!(down.redraw);
         assert_eq!(
-            dashboard.state.agents.selected.as_deref(),
-            Some("claude:b2")
+            dashboard.state.agents.selected,
+            Some(Selected::Session("claude:b2".to_string()))
         );
         let up = dashboard.input(&mouse(MouseEventKind::ScrollUp, 7, 5), now);
         assert!(up.redraw);
         assert_eq!(
-            dashboard.state.agents.selected.as_deref(),
-            Some("claude:a1")
+            dashboard.state.agents.selected,
+            Some(Selected::Session("claude:a1".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_confirmed_stop_reaches_the_reaction() {
+        let mut state = fixture_state();
+        state.tab = 2;
+        let mut snapshot: AgentsSnapshot =
+            serde_json::from_str(include_str!("../tests/fixtures/agents/snapshots/six.json"))
+                .expect("a snapshot");
+        snapshot.sessions.clear();
+        snapshot.servers = vec![DevServer {
+            pid: 4242,
+            start_ms: 1000.0,
+            pgid: 4242,
+            name: "vite".to_string(),
+            args: Vec::new(),
+            ports: vec![5173],
+            bind: Bind::Loopback,
+            cwd: "/p".to_string(),
+            project: "p".to_string(),
+            branch: None,
+            launched_by: LaunchedBy::Terminal,
+            stale: false,
+            stop: StopTarget::Process {
+                reason: "alone".to_string(),
+            },
+        }];
+        state.agents.snapshot = Some(snapshot);
+        let mut dashboard = open(state);
+        let now = Instant::now();
+        let arm = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
+        assert!(arm.redraw && arm.stop.is_none());
+        let confirm = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
+        assert_eq!(
+            confirm.stop,
+            Some(StopRequest {
+                pid: 4242,
+                start_ms: 1000.0,
+                signal: Signal::Term
+            })
         );
     }
 

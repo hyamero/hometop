@@ -557,7 +557,7 @@ mod tests {
     use ratatui::buffer::Buffer;
 
     use super::*;
-    use crate::state::visible_tools;
+    use crate::state::{Selected, visible_tools};
     use crate::ui::draw::rgb_of;
     use crate::view::agents::fixtures::{EACH_TOOL, SIX, drawn, find, lines, with_agents};
     use crate::view::palette::{CLAY, FAINT, inks};
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn opencode_hides_its_timeline() {
         let mut state = with_agents(EACH_TOOL);
-        state.agents.selected = Some("opencode:c".to_string());
+        state.agents.selected = Some(Selected::Session("opencode:c".to_string()));
         let buf = session(&state, 100, 30);
         let screen = lines(&buf).join("\n");
         let note = "OpenCode doesn't share its tool calls with hometop";
@@ -636,7 +636,7 @@ mod tests {
     #[test]
     fn long_tool_names_are_cut_before_the_span_and_the_result() {
         let mut state = with_agents(EACH_TOOL);
-        state.agents.selected = Some("codex:b".to_string());
+        state.agents.selected = Some(Selected::Session("codex:b".to_string()));
         let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
         let codex = &mut snapshot.sessions[1];
         if let Some(doing) = codex.doing.as_mut() {
