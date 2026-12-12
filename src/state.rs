@@ -683,12 +683,8 @@ pub fn stop_line(state: &State) -> Option<(String, bool)> {
     match flow {
         StopFlow::Armed { at, .. } if state.now - at < ARM_TIMEOUT_MS => {
             let target = match &server.stop {
-                StopTarget::Job { names, .. } => {
-                    let count = names.len();
-                    let noun = if count == 1 { "process" } else { "processes" };
-                    format!("its job ({} · {count} {noun})", names.join(", "))
-                }
-                StopTarget::Process { .. } => "only this process".to_string(),
+                StopTarget::Job { .. } => "its job",
+                StopTarget::Process { .. } => "this process",
                 StopTarget::Never => return None,
             };
             Some((format!("stop {target}? x to confirm · esc to cancel"), true))
@@ -1615,7 +1611,7 @@ mod tests {
         assert_eq!(
             stop_line(&state),
             Some((
-                "stop only this process? x to confirm · esc to cancel".to_string(),
+                "stop this process? x to confirm · esc to cancel".to_string(),
                 true
             ))
         );
@@ -1642,9 +1638,7 @@ mod tests {
         press(&mut state, "x");
         assert_eq!(
             stop_line(&state).map(|line| line.0),
-            Some(
-                "stop its job (vite, node · 2 processes)? x to confirm · esc to cancel".to_string()
-            )
+            Some("stop its job? x to confirm · esc to cancel".to_string())
         );
     }
 

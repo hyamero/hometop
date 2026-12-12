@@ -441,11 +441,7 @@
       "branch": null,
       "launchedBy": "docker",
       "stale": false,
-      "stop": {
-        "process": {
-          "reason": "it belongs to Docker"
-        }
-      }
+      "stop": "never"
     }
   ]
 }
