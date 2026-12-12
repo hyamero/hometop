@@ -1,17 +1,17 @@
 use super::classify::{Pending, Signals, classify};
+use super::common::{Calls, Lenient, add, done, fresh_child_since, project_name};
 use super::model::{
-    APPROVAL_GRACE_MS, AgentSession, IN_PROCESS_APPROVAL_GRACE_MS, Outcome, TIMELINE_KEPT, ToolCall,
+    APPROVAL_GRACE_MS, AgentSession, IN_PROCESS_APPROVAL_GRACE_MS, Outcome, ToolCall,
 };
 use super::tail::LogTail;
 use crate::core::json::total_tokens;
 use crate::core::paths::Env;
-use crate::core::procinfo::{ProcInfo, ProcessTable, children};
+use crate::core::procinfo::{ProcInfo, ProcessTable};
 use crate::core::time::{MONTHS, WEEKDAYS, days_from_civil, js_date_parse};
 use crate::core::types::{TokenCounts, ToolId};
 use crate::prices::price_for;
 use crate::providers::claude::{claude_dir, usage_counts};
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 const TRANSCRIPT_RECHECK_MS: f64 = 30_000.0;
 /// `procStart` has whole seconds; the process table has milliseconds.
 const PROC_START_TOLERANCE_MS: f64 = 1_000.0;
-const FRESH_CHILD_SLACK_MS: f64 = 500.0;
 const WINDOW: f64 = 200_000.0;
 const LARGE_WINDOW: f64 = 1_000_000.0;
 const PARSED_TYPES: [&str; 5] = ["assistant", "user", "system", "ai-title", "permission-mode"];
@@ -178,13 +177,6 @@ fn is_running(file: &SessionFile, list: &[ProcInfo]) -> bool {
     })
 }
 
-fn fresh_child_since(list: &[ProcInfo], pid: u32, called_at: f64) -> Option<f64> {
-    children(list, pid)
-        .map(|child| child.start_ms)
-        .filter(|&start| start >= called_at - FRESH_CHILD_SLACK_MS)
-        .reduce(f64::min)
-}
-
 enum Lookup {
     Found { tail: LogTail, subagents: PathBuf },
     Missing { checked_at: f64 },
@@ -245,7 +237,7 @@ impl Tracked {
 
     fn session(&self, file: &SessionFile, list: &[ProcInfo], now: f64) -> AgentSession {
         let transcript = &self.transcript;
-        let pending = transcript.pending();
+        let pending = transcript.calls.pending();
         let signals = Signals {
             turn_done: file.status == "idle",
             since: file.status_since(),
@@ -281,21 +273,10 @@ impl Tracked {
             tokens: transcript.tokens,
             cost: transcript.cost,
             started_at: file.started_at,
-            timeline: transcript
-                .calls
-                .iter()
-                .map(|call| call.call.clone())
-                .collect(),
+            timeline: transcript.calls.timeline(),
             timeline_hidden: false,
         }
     }
-}
-
-fn project_name(cwd: &str) -> String {
-    Path::new(cwd).file_name().map_or_else(
-        || cwd.to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 /// `projects/<slug>/<sessionId>.jsonl`; the slug rule isn't documented, so every project is tried.
@@ -336,22 +317,6 @@ fn parsed_type(line: &str) -> Option<&str> {
         })
         .find(|kind| !BLOCK_TYPES.contains(kind))?;
     PARSED_TYPES.contains(&kind).then_some(kind)
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Lenient<T> {
-    Value(T),
-    Other(IgnoredAny),
-}
-
-impl<T> Lenient<T> {
-    fn value(self) -> Option<T> {
-        match self {
-            Lenient::Value(value) => Some(value),
-            Lenient::Other(_) => None,
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -420,11 +385,6 @@ struct ToolUseResult {
     agent_id: Option<String>,
 }
 
-struct TrackedCall {
-    id: String,
-    call: ToolCall,
-}
-
 #[derive(Default)]
 struct Transcript {
     seen_messages: HashSet<String>,
@@ -435,7 +395,7 @@ struct Transcript {
     title: Option<String>,
     branch: Option<String>,
     permission_mode: Option<String>,
-    calls: Vec<TrackedCall>,
+    calls: Calls,
 }
 
 impl Transcript {
@@ -458,14 +418,6 @@ impl Transcript {
         }
     }
 
-    fn pending(&self) -> Option<&ToolCall> {
-        self.calls
-            .iter()
-            .rev()
-            .map(|call| &call.call)
-            .find(|call| call.outcome == Outcome::Pending)
-    }
-
     fn on_assistant(&mut self, entry: &mut Entry, cwd: &Path) {
         if let Some(branch) = entry.git_branch.take() {
             self.branch = Some(branch);
@@ -475,25 +427,23 @@ impl Transcript {
             let (Some(id), Some(name)) = (item.id, item.name) else {
                 continue;
             };
-            if item.kind != "tool_use" || self.calls.iter().any(|call| call.id == id) {
+            if item.kind != "tool_use" {
                 continue;
             }
             let arg = item
                 .input
                 .and_then(Lenient::value)
                 .and_then(|input| main_arg(&name, input, cwd));
-            self.calls.push(TrackedCall {
+            self.calls.start(
                 id,
-                call: ToolCall {
+                ToolCall {
                     at,
                     name,
                     arg,
                     outcome: Outcome::Pending,
                 },
-            });
+            );
         }
-        let overflow = self.calls.len().saturating_sub(TIMELINE_KEPT);
-        self.calls.drain(..overflow);
         if let Some(message) = entry.message.take() {
             self.count(message);
         }
@@ -541,14 +491,13 @@ impl Transcript {
             if item.kind != "tool_result" {
                 continue;
             }
-            let Some(tracked) = self
-                .calls
-                .iter_mut()
-                .find(|call| Some(&call.id) == item.tool_use_id.as_ref())
+            let Some(call) = item
+                .tool_use_id
+                .as_deref()
+                .and_then(|id| self.calls.get_mut(id))
             else {
                 continue;
             };
-            let call = &mut tracked.call;
             call.outcome = if item.is_error == Some(true) {
                 Outcome::Failed
             } else if matches!(call.name.as_str(), "Task" | "Agent") {
@@ -558,21 +507,10 @@ impl Transcript {
                     }),
                 }
             } else {
-                let took = at - call.at;
-                Outcome::Done {
-                    took_ms: took.is_finite().then_some(took),
-                }
+                done(call.at, at)
             };
         }
     }
-}
-
-fn add(total: &mut TokenCounts, counts: &TokenCounts) {
-    total.input += counts.input;
-    total.output += counts.output;
-    total.cache_write += counts.cache_write;
-    total.cache_read += counts.cache_read;
-    total.reasoning += counts.reasoning;
 }
 
 fn main_arg(tool: &str, input: Input, cwd: &Path) -> Option<String> {
