@@ -361,7 +361,7 @@ mod tests {
 
     use super::*;
     use crate::core::types::ToolId;
-    use crate::state::fixture_state;
+    use crate::state::{Selected, fixture_state};
     use crate::ui::draw::rgb_of;
     use crate::view::agents::fixtures::{SIX, drawn, find, lines, with_agents};
     use crate::view::palette::{AMBER, FAINT, MUTED, PANEL, RAISED, RED, inks};
@@ -440,7 +440,7 @@ mod tests {
         let mut state = with_agents(SIX);
         let first = list(&state, 40, 30);
         assert!(lines(&first)[usize::from(row_of(&first, "hometop"))].contains('▸'));
-        state.agents.selected = Some("claude:b2".to_string());
+        state.agents.selected = Some(Selected::Session("claude:b2".to_string()));
         let buf = list(&state, 40, 30);
         let (x, y) = find(&buf, "dotfiles").expect("the dotfiles row");
         assert!(lines(&buf)[usize::from(y)].contains('▸'));

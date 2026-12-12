@@ -164,13 +164,16 @@ mod tests {
 
     use super::fixtures::{EACH_TOOL, SIX, with_agents};
     use crate::collectors::agents::model::AgentState;
-    use crate::state::{State, agent_order};
+    use crate::state::{Selected, State, agent_order};
     use crate::ui::screen::Screen;
     use crate::view::palette::AMBER;
     use crate::view::testing::App;
 
     fn selected(app: &App) -> Option<&str> {
-        app.state.agents.selected.as_deref()
+        match app.state.agents.selected.as_ref()? {
+            Selected::Session(id) => Some(id),
+            Selected::Server { .. } => None,
+        }
     }
 
     fn agents_tab(state: State) -> App {
