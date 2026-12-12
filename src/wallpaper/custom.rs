@@ -491,6 +491,8 @@ fn pixel(color: f64) -> u32 {
 
 impl UserData for ScriptCanvas {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        // Luau's type errors and `typeof` read `__type`, which mlua fills with the Rust type's name.
+        fields.add_meta_field(mlua::MetaMethod::Type, "canvas");
         fields.add_field_method_get("width", |_, canvas| Ok(canvas.0.width));
         fields.add_field_method_get("height", |_, canvas| Ok(canvas.0.height));
     }
@@ -841,6 +843,36 @@ pub(crate) mod tests {
                 "bare stopped: bad argument #1 to canvas:set: expected a number, got nil",
                 "dot stopped: call set with a colon: canvas:set(...)",
                 "nothing stopped: call get with a colon: canvas:get(...)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_type_error_on_the_canvas_calls_it_canvas() {
+        let dir = crate::core::test_dir("wallpaper");
+        script(
+            &dir,
+            "assign.luau",
+            "return { draw = function(canvas) canvas.x = 1 end }\n",
+        );
+        script(
+            &dir,
+            "typeof.luau",
+            "return { draw = function(canvas) error(typeof(canvas)) end }\n",
+        );
+        let failures: Vec<String> = Library::default()
+            .scan(&dir)
+            .into_iter()
+            .map(|mut scene| {
+                scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
+                scene.failure().expect("the script fails").to_string()
+            })
+            .collect();
+        assert_eq!(
+            failures,
+            [
+                "assign stopped: assign.luau:1: attempt to index canvas with 'x'",
+                "typeof stopped: typeof.luau:1: canvas",
             ]
         );
     }
