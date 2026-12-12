@@ -196,7 +196,6 @@ mod tests {
             pid: 1412,
             port: 54321,
         });
-        state.agents.snapshot.as_mut().expect("a snapshot").servers[3].stop = StopTarget::Never;
         assert!(!line(&state).contains("x stop"));
     }
 }

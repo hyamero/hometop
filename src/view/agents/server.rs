@@ -9,13 +9,13 @@ use crate::core::format::span_text;
 use crate::core::procinfo::Bind;
 use crate::state::{State, selected_server, stop_line};
 use crate::ui::text::{printable, truncate, width_of, wrap};
-use crate::view::agents::servers::{ALL_INTERFACES, launcher_color, launcher_of};
+use crate::view::agents::servers::ALL_INTERFACES;
 use crate::view::agents::session::{
     Run, TITLE_CHROME_COLUMNS, bold, draw_runs, flexible, run, split_home,
 };
 use crate::view::boxes::Surface;
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame, superscript};
-use crate::view::palette::{AMBER, GREEN, Inks, MUTED, TEXT, WHITE};
+use crate::view::palette::{AMBER, GREEN, Inks, MUTED, TEXT, WHITE, tool_color};
 
 const THIS_MACHINE_ONLY: &str = "this machine only";
 const STOPPED_IN_DOCKER: &str = "docker servers are stopped in docker";
@@ -35,21 +35,45 @@ fn folder_of(cwd: &str, home: &str) -> String {
 }
 
 fn launched_by_of(server: &DevServer, state: &State) -> Vec<Run<'static>> {
-    let who = match &server.launched_by {
-        LaunchedBy::Agent { session, .. } => state
-            .agents
-            .snapshot
-            .iter()
-            .flat_map(|snapshot| &snapshot.sessions)
-            .find(|candidate| &candidate.id == session)
-            .map(|found| found.title.as_deref().unwrap_or(&found.project)),
-        LaunchedBy::AgentEnded { name } => Some(name.as_str()),
-        LaunchedBy::Terminal | LaunchedBy::Orphaned | LaunchedBy::Docker => None,
-    };
-    let mut runs = vec![run(launcher_of(server), launcher_color(server))];
-    if let Some(who) = who {
-        runs.push(flexible(format!(" · {}", printable(who)), TEXT));
+    match &server.launched_by {
+        LaunchedBy::Agent { session, tool } => {
+            let found = state
+                .agents
+                .snapshot
+                .iter()
+                .flat_map(|snapshot| &snapshot.sessions)
+                .find(|candidate| &candidate.id == session);
+            let mut runs = vec![run(tool.as_str(), tool_color(*tool))];
+            if let Some(found) = found {
+                let title = found.title.as_deref().unwrap_or(&found.project);
+                runs.push(flexible(format!(" · {}", printable(title)), TEXT));
+            }
+            runs
+        }
+        LaunchedBy::AgentEnded { name } => vec![
+            flexible(printable(name).into_owned(), TEXT),
+            run(" · ", TEXT),
+            run("agent ended", AMBER),
+        ],
+        LaunchedBy::Orphaned => {
+            let color = if server.stale { AMBER } else { TEXT };
+            vec![run("a process that has exited", color)]
+        }
+        LaunchedBy::Terminal => vec![run("launched from a terminal", TEXT)],
+        LaunchedBy::Docker => vec![run("run by docker", TEXT)],
     }
+}
+
+/// `launched from a terminal` and `run by docker` read as whole phrases, so only the rest has the label.
+fn launched_by_line(server: &DevServer, state: &State) -> Vec<Run<'static>> {
+    let mut runs = Vec::new();
+    if !matches!(
+        server.launched_by,
+        LaunchedBy::Terminal | LaunchedBy::Docker
+    ) {
+        runs.push(bold("launched by ", WHITE));
+    }
+    runs.extend(launched_by_of(server, state));
     runs
 }
 
@@ -115,9 +139,7 @@ pub(super) fn draw_server(out: &mut Surface, rect: Rect, number: u32, state: &St
     );
     let started = span_text(state.now - server.start_ms, false);
     line(out, &labelled("started ", format!("{started} ago"), TEXT));
-    let mut by = vec![bold("launched by ", WHITE)];
-    by.extend(launched_by_of(server, state));
-    line(out, &by);
+    line(out, &launched_by_line(server, state));
     let ports: Vec<String> = server.ports.iter().map(|port| format!(":{port}")).collect();
     let ports = format!("{} · {}", ports.join(" "), bind_text(&server.bind));
     line(out, &labelled("ports ", ports, TEXT));
@@ -127,7 +149,7 @@ pub(super) fn draw_server(out: &mut Surface, rect: Rect, number: u32, state: &St
     }
     if let Some((note, amber)) = stop_line(state) {
         let color = if amber { AMBER } else { TEXT };
-        for part in wrap(&note, columns) {
+        for part in wrap(&printable(&note), columns) {
             line(out, &[run(part, color)]);
         }
     }
@@ -165,7 +187,7 @@ mod tests {
             "node vite",
             "folder ~/Documents/Projects/personal/hometop-web",
             "started 3d ago",
-            "launched by stale · agent ended · agents tab design",
+            "launched by agents tab design · agent ended",
             "ports :5173 :24678 · this machine only",
             "stops its job: npm run dev, node vite · 2 processes",
         ] {
@@ -178,16 +200,17 @@ mod tests {
         let screen = lines(&server_box(&selecting(22045, 8080), 70, 14)).join("\n");
         assert!(screen.contains("python3 -m http.server 8080"), "{screen}");
         assert!(screen.contains("· all interfaces"), "{screen}");
-        assert!(screen.contains("launched by stale · orphaned"), "{screen}");
+        assert!(
+            screen.contains("launched by a process that has exited"),
+            "{screen}"
+        );
         assert!(
             screen.contains("stops only this process: it has no job of its own"),
             "{screen}"
         );
-        let mut docker = selecting(1412, 54321);
-        let snapshot = docker.agents.snapshot.as_mut().expect("a snapshot");
-        snapshot.servers[3].stop = StopTarget::Never;
-        let screen = lines(&server_box(&docker, 70, 14)).join("\n");
+        let screen = lines(&server_box(&selecting(1412, 54321), 70, 14)).join("\n");
         assert!(screen.contains(STOPPED_IN_DOCKER), "{screen}");
+        assert!(screen.contains("run by docker"), "{screen}");
     }
 
     #[test]
@@ -198,7 +221,7 @@ mod tests {
         app.press("x");
         app.draw();
         let (x, y) = app
-            .find("stop its job (npm run dev")
+            .find("stop its job? x to confirm")
             .unwrap_or_else(|| panic!("{}", app.text()));
         assert!(app.text().contains("x to confirm"), "{}", app.text());
         assert_eq!(rgb_of(app.buf[(x, y)].fg), Some(AMBER));
@@ -214,22 +237,23 @@ mod tests {
         };
         let screen = lines(&server_box(&state, 70, 14)).join("\n");
         assert!(
-            screen.contains("launched by ○ claude · agents tab design"),
+            screen.contains("launched by claude · agents tab design"),
             "{screen}"
         );
     }
 
     #[test]
     fn a_long_command_wraps_inside_the_box() {
+        let folder_row = |state: &State| {
+            let buf = server_box(state, 40, 14);
+            find(&buf, "folder")
+                .unwrap_or_else(|| panic!("{}", lines(&buf).join("\n")))
+                .1
+        };
         let mut state = selecting(30877, 5173);
+        let short = folder_row(&state);
         let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
         snapshot.servers[1].args = vec!["node".into(); 30];
-        let buf = server_box(&state, 40, 14);
-        assert!(find(&buf, "folder").is_some(), "{}", lines(&buf).join("\n"));
-        assert!(
-            lines(&buf)[3].contains("node"),
-            "{}",
-            lines(&buf).join("\n")
-        );
+        assert!(folder_row(&state) >= short + 3);
     }
 }
