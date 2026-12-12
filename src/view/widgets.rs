@@ -18,7 +18,8 @@ use crate::ui::text::{text, truncate};
 use crate::view::braille::heat_color;
 use crate::view::hover::{Hover, Tip, TipLine};
 use crate::view::palette::{
-    AMBER, BLUE, CONTRIBUTION_GREENS, Inks, PANEL, RED, ink, tone_color, tool_color,
+    AMBER, BLUE, CONTRIBUTION_GREENS, Inks, METER_EMPTY, PANEL, RED, heat, ink, tone_color,
+    tool_color,
 };
 use crate::view::summaries::summary_of;
 
@@ -34,7 +35,7 @@ pub fn tone_ink(used_percent: f64, background: u32) -> Ink {
 }
 
 /// Only the middle two of braille's four dot rows, so a meter reads as a thin dotted line rather than a block.
-const METER_CELL: &str = "⠶";
+const DOT_METER_CELL: &str = "⠶";
 const TEMPERATURE_STOPS: [(f64, u32); 3] = [(40.0, BLUE), (70.0, AMBER), (90.0, RED)];
 
 /// A rect from cell numbers that may reach left of or above the screen; the part past the origin is cut.
@@ -52,6 +53,29 @@ fn count(value: f64) -> usize {
         0
     } else {
         value as usize
+    }
+}
+
+pub const METER_CELL: &str = "■";
+
+/// A square meter: each filled cell is coloured by `heat` at its centre, so a full meter runs green to red.
+pub fn meter(buf: &mut Buffer, rect: Rect, share: f64, background: u32) {
+    let columns = f64::from(rect.width);
+    let filled = js_round(js_max(0.0, js_min(1.0, share)) * columns);
+    for cell in 0..i32::from(rect.width) {
+        let color = if f64::from(cell) < filled {
+            heat((f64::from(cell) + 0.5) / columns)
+        } else {
+            METER_EMPTY
+        };
+        text(
+            buf,
+            i32::from(rect.x) + cell,
+            i32::from(rect.y),
+            METER_CELL,
+            &ink(color, background, false, false),
+            None,
+        );
     }
 }
 
@@ -74,7 +98,7 @@ pub fn dot_meter(buf: &mut Buffer, rect: Rect, share: f64, look: &Inks) {
             buf,
             i32::from(rect.x) + cell,
             i32::from(rect.y),
-            METER_CELL,
+            DOT_METER_CELL,
             &style,
             None,
         );
@@ -581,6 +605,7 @@ mod tests {
     use super::*;
     use crate::core::types::{LimitWindow, ToolId};
     use crate::state::{State, fixture_state};
+    use crate::ui::draw::rgb_of;
     use crate::ui::screen::Screen;
     use crate::view::expected::assert_scene;
     use crate::view::hover::Hover;
@@ -637,6 +662,25 @@ mod tests {
             }
         });
         assert_scene(&buf, "widgets", "dots");
+    }
+
+    #[test]
+    fn meter_grades_filled_cells_by_their_centre() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 1));
+        meter(&mut buf, Rect::new(0, 0, 10, 1), 0.5, PANEL);
+        assert_eq!(Screen::from_buffer(&buf).text[0], "■".repeat(10));
+        assert_eq!(rgb_of(buf[(0, 0)].fg), Some(heat(0.05)));
+        assert_eq!(rgb_of(buf[(4, 0)].fg), Some(heat(0.45)));
+        assert_eq!(rgb_of(buf[(5, 0)].fg), Some(METER_EMPTY));
+    }
+
+    #[test]
+    fn a_nan_meter_is_all_empty() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
+        meter(&mut buf, Rect::new(0, 0, 4, 1), f64::NAN, PANEL);
+        for x in 0..4 {
+            assert_eq!(rgb_of(buf[(x, 0)].fg), Some(METER_EMPTY));
+        }
     }
 
     #[test]

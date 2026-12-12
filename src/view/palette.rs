@@ -3,7 +3,8 @@
 
 use ratatui::style::Modifier;
 
-use crate::core::format::Tone;
+use crate::core::color::mix;
+use crate::core::format::{Tone, meter_tone};
 use crate::core::types::ToolId;
 use crate::ui::draw::Ink;
 
@@ -31,6 +32,32 @@ pub const CLAY: u32 = 0xd9825b;
 pub const HOTKEY: u32 = GREEN;
 
 pub const CONTRIBUTION_GREENS: [u32; 5] = [0x1c1f1d, 0x1f4a2c, 0x2c6b3d, 0x45925a, 0x6cbf84];
+
+pub fn tint(accent: u32) -> u32 {
+    mix(accent, BACKGROUND, 0.72)
+}
+
+pub fn fade(share: f64, top: u32) -> u32 {
+    mix(top, FADE_FLOOR, share.clamp(0.0, 1.0))
+}
+
+const HEAT_BEND: f64 = 0.65;
+
+pub fn heat(share: f64) -> u32 {
+    if share < HEAT_BEND {
+        mix(GREEN, AMBER, share / HEAT_BEND)
+    } else {
+        mix(AMBER, RED, (share - HEAT_BEND) / (1.0 - HEAT_BEND))
+    }
+}
+
+pub fn alert_or(used_percent: f64, calm: u32) -> u32 {
+    match meter_tone(used_percent) {
+        Tone::Danger => RED,
+        Tone::Warn => AMBER,
+        Tone::Ok => calm,
+    }
+}
 
 pub fn tool_color(tool: ToolId) -> u32 {
     match tool {
@@ -179,5 +206,36 @@ mod tests {
             [0x1c1f1d, 0x1f4a2c, 0x2c6b3d, 0x45925a, 0x6cbf84]
         );
         assert_eq!(tool_color(ToolId::Claude), CLAY);
+    }
+
+    #[test]
+    fn tints_match_the_restyle_table() {
+        assert_eq!(tint(GREEN), 0x1e3525);
+        assert_eq!(tint(BLUE), 0x222d45);
+        assert_eq!(tint(AMBER), 0x403622);
+        assert_eq!(tint(PINK), 0x402b36);
+    }
+
+    #[test]
+    fn fade_runs_from_the_colour_to_the_floor() {
+        assert_eq!(fade(0.0, WHITE), WHITE);
+        assert_eq!(fade(1.0, WHITE), FADE_FLOOR);
+        assert_eq!(fade(0.5, WHITE), mix(WHITE, FADE_FLOOR, 0.5));
+        assert_eq!(fade(7.0, TEXT), FADE_FLOOR);
+    }
+
+    #[test]
+    fn heat_bends_at_two_thirds() {
+        assert_eq!(heat(0.0), GREEN);
+        assert_eq!(heat(0.65), AMBER);
+        assert_eq!(heat(1.0), RED);
+        assert_eq!(heat(0.325), mix(GREEN, AMBER, 0.5));
+    }
+
+    #[test]
+    fn only_warn_and_danger_get_colour() {
+        assert_eq!(alert_or(10.0, TEXT), TEXT);
+        assert_eq!(alert_or(75.0, TEXT), AMBER);
+        assert_eq!(alert_or(95.0, TEXT), RED);
     }
 }
