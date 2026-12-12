@@ -1,10 +1,10 @@
-use super::model::{
-    APPROVAL_GRACE_MS, AgentState, IDLE_AFTER_MS, LONG_TOOL_STUCK_AFTER_MS, STUCK_AFTER_MS,
-};
+use super::model::{AgentState, IDLE_AFTER_MS, LONG_TOOL_STUCK_AFTER_MS, STUCK_AFTER_MS};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pending {
     pub at: f64,
+    /// How long the call may run without a child before it counts as waiting for approval.
+    pub grace: f64,
     pub can_prompt: bool,
     pub auto_allowed: bool,
 }
@@ -40,7 +40,7 @@ pub fn classify(signals: &Signals, now: f64) -> (AgentState, f64) {
             };
         }
         let waits_for_approval = pending.can_prompt && !pending.auto_allowed;
-        return if waits_for_approval && now - pending.at >= APPROVAL_GRACE_MS {
+        return if waits_for_approval && now - pending.at >= pending.grace {
             (AgentState::Approve, pending.at)
         } else {
             (AgentState::Working, pending.at)
@@ -56,6 +56,7 @@ pub fn classify(signals: &Signals, now: f64) -> (AgentState, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collectors::agents::model::{APPROVAL_GRACE_MS, IN_PROCESS_APPROVAL_GRACE_MS};
 
     fn busy() -> Signals {
         Signals {
@@ -71,6 +72,7 @@ mod tests {
     fn pending(at: f64, can_prompt: bool, auto_allowed: bool) -> Option<Pending> {
         Some(Pending {
             at,
+            grace: APPROVAL_GRACE_MS,
             can_prompt,
             auto_allowed,
         })
@@ -117,6 +119,21 @@ mod tests {
         };
         assert_eq!(classify(&s, 12_999.0).0, AgentState::Working);
         assert_eq!(classify(&s, 13_000.0), (AgentState::Approve, 10_000.0));
+    }
+
+    #[test]
+    fn approval_waits_for_the_calls_own_grace() {
+        let s = Signals {
+            pending: Some(Pending {
+                at: 10_000.0,
+                grace: IN_PROCESS_APPROVAL_GRACE_MS,
+                can_prompt: true,
+                auto_allowed: false,
+            }),
+            ..busy()
+        };
+        assert_eq!(classify(&s, 29_999.0).0, AgentState::Working);
+        assert_eq!(classify(&s, 30_000.0), (AgentState::Approve, 10_000.0));
     }
 
     #[test]

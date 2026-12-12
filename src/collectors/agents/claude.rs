@@ -1,5 +1,7 @@
 use super::classify::{Pending, Signals, classify};
-use super::model::{AgentSession, Outcome, TIMELINE_KEPT, ToolCall};
+use super::model::{
+    APPROVAL_GRACE_MS, AgentSession, IN_PROCESS_APPROVAL_GRACE_MS, Outcome, TIMELINE_KEPT, ToolCall,
+};
 use super::tail::LogTail;
 use crate::core::json::total_tokens;
 use crate::core::paths::Env;
@@ -99,9 +101,20 @@ pub fn parse_proc_start(text: &str) -> Option<f64> {
     Some(((day_seconds + hours * 3_600 + minutes * 60 + seconds) * 1_000) as f64)
 }
 
-/// Whether a pending call of `tool` may be waiting on a permission prompt.
 pub fn can_prompt(tool: &str) -> bool {
-    matches!(tool, "Bash" | "WebFetch") || EDIT_TOOLS.contains(&tool) || tool.starts_with("mcp__")
+    runs_in_process(tool) || tool == "Bash" || EDIT_TOOLS.contains(&tool)
+}
+
+fn runs_in_process(tool: &str) -> bool {
+    tool == "WebFetch" || tool.starts_with("mcp__")
+}
+
+fn approval_grace(tool: &str) -> f64 {
+    if runs_in_process(tool) {
+        IN_PROCESS_APPROVAL_GRACE_MS
+    } else {
+        APPROVAL_GRACE_MS
+    }
 }
 
 fn auto_allowed(permission_mode: Option<&str>, tool: &str) -> bool {
@@ -238,6 +251,7 @@ impl Tracked {
             since: file.status_since(),
             pending: pending.map(|call| Pending {
                 at: call.at,
+                grace: approval_grace(&call.name),
                 can_prompt: can_prompt(&call.name),
                 auto_allowed: auto_allowed(transcript.permission_mode.as_deref(), &call.name),
             }),
@@ -294,21 +308,34 @@ fn find_transcript(projects: &Path, session_id: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// The `type` of a transcript line worth parsing, read without parsing it. Request records lead
-/// with their `type` and are settled at once; message lines carry it after other keys, so the
-/// first wanted `"type":"…"` is taken, and parsing confirms it is the top-level one.
+/// Content blocks and the message envelope nest their own `type` inside a line.
+const BLOCK_TYPES: [&str; 11] = [
+    "message",
+    "text",
+    "thinking",
+    "redacted_thinking",
+    "tool_use",
+    "tool_result",
+    "server_tool_use",
+    "web_search_tool_result",
+    "image",
+    "document",
+    "base64",
+];
+
+/// The `type` of a transcript line worth parsing, read without parsing it: the first
+/// `"type":"…"` that isn't a content block. Request records lead with theirs and are settled at
+/// once; a nested record type can still come first, so parsing confirms the top-level one.
 fn parsed_type(line: &str) -> Option<&str> {
-    if let Some(rest) = line.strip_prefix(r#"{"type":""#) {
-        let kind = &rest[..rest.find('"')?];
-        return PARSED_TYPES.contains(&kind).then_some(kind);
-    }
     const KEY: &str = r#""type":""#;
-    line.match_indices(KEY)
+    let kind = line
+        .match_indices(KEY)
         .filter_map(|(at, _)| {
             let rest = &line[at + KEY.len()..];
             Some(&rest[..rest.find('"')?])
         })
-        .find(|kind| PARSED_TYPES.contains(kind))
+        .find(|kind| !BLOCK_TYPES.contains(kind))?;
+    PARSED_TYPES.contains(&kind).then_some(kind)
 }
 
 #[derive(Deserialize)]
@@ -352,6 +379,9 @@ impl Entry {
             .and_then(|message| message.content.take())
             .and_then(Lenient::value)
             .unwrap_or_default()
+            .into_iter()
+            .filter_map(Lenient::value)
+            .collect()
     }
 }
 
@@ -360,7 +390,7 @@ struct Message {
     id: Option<String>,
     model: Option<String>,
     usage: Option<Map<String, Value>>,
-    content: Option<Lenient<Vec<Item>>>,
+    content: Option<Lenient<Vec<Lenient<Item>>>>,
 }
 
 #[derive(Deserialize)]
@@ -369,7 +399,7 @@ struct Item {
     kind: String,
     id: Option<String>,
     name: Option<String>,
-    input: Option<Input>,
+    input: Option<Lenient<Input>>,
     tool_use_id: Option<String>,
     is_error: Option<bool>,
 }
@@ -448,7 +478,10 @@ impl Transcript {
             if item.kind != "tool_use" || self.calls.iter().any(|call| call.id == id) {
                 continue;
             }
-            let arg = item.input.and_then(|input| main_arg(&name, input, cwd));
+            let arg = item
+                .input
+                .and_then(Lenient::value)
+                .and_then(|input| main_arg(&name, input, cwd));
             self.calls.push(TrackedCall {
                 id,
                 call: ToolCall {
@@ -547,7 +580,9 @@ fn main_arg(tool: &str, input: Input, cwd: &Path) -> Option<String> {
         "Bash" => input
             .command
             .and_then(|command| command.lines().next().map(str::to_string)),
-        "Edit" | "Write" | "Read" => input.file_path.map(|path| shown_path(&path, cwd)),
+        "Edit" | "Write" | "Read" => input
+            .file_path
+            .map(|path| relative_or_file_name(&path, cwd)),
         "WebFetch" => input.url,
         "Grep" | "Glob" => input.pattern,
         "Task" | "Agent" => input.description,
@@ -555,8 +590,7 @@ fn main_arg(tool: &str, input: Input, cwd: &Path) -> Option<String> {
     }
 }
 
-/// Relative to `cwd` when inside it, else the file name.
-fn shown_path(path: &str, cwd: &Path) -> String {
+fn relative_or_file_name(path: &str, cwd: &Path) -> String {
     let path = Path::new(path);
     match path.strip_prefix(cwd) {
         Ok(relative) if !relative.as_os_str().is_empty() => relative.display().to_string(),
@@ -567,14 +601,16 @@ fn shown_path(path: &str, cwd: &Path) -> String {
     }
 }
 
-/// The tool calls in a subagent's transcript, counted from its assistant lines' `tool_use` blocks.
 fn subagent_calls(path: &Path) -> Option<u32> {
     let text = fs::read_to_string(path).ok()?;
     let calls = text
         .lines()
         .filter(|line| parsed_type(line) == Some("assistant"))
-        .map(|line| line.matches(r#""type":"tool_use""#).count())
-        .sum::<usize>();
+        .filter_map(|line| serde_json::from_str::<Entry>(line).ok())
+        .filter(|entry| entry.kind == "assistant")
+        .flat_map(|mut entry| entry.items())
+        .filter(|item| item.kind == "tool_use")
+        .count();
     u32::try_from(calls).ok()
 }
 
@@ -1100,6 +1136,10 @@ mod tests {
             None
         );
         assert_eq!(
+            parsed_type(r#"{"parentUuid":null,"type":"attachment","attachment":{"type":"user"}}"#),
+            None
+        );
+        assert_eq!(
             parsed_type(r#"{"type":"api-request","params":{"type":"assistant"}}"#),
             None
         );
@@ -1149,6 +1189,73 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_progress_line_nesting_an_assistant_is_not_a_subagent_call() {
+        let home = Home::new("claude-progress");
+        home.session(103, json!({}));
+        home.transcript("subagent");
+        let progress = r#"{"parentUuid":"sa3","data":{"message":{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p1","name":"Bash","input":{}}]}}},"type":"progress"}"#;
+        let agent = home
+            .claude
+            .join("projects/-p-hometop/subagent/subagents/agent-a1b2c3.jsonl");
+        let text = fs::read_to_string(&agent).unwrap();
+        fs::write(&agent, format!("{text}{progress}\n")).unwrap();
+        let session = only(read(&home, &[claude_proc(103)], PENDING_AT));
+        assert_eq!(
+            session.timeline[0].outcome,
+            Outcome::Subagent { calls: Some(3) }
+        );
+    }
+
+    fn pending_call(tag: &str, name: &str, input: Value) -> Home {
+        let home = Home::new(tag);
+        home.session(101, json!({ "status": "busy" }));
+        home.write_transcript(
+            "idle",
+            &[json!({ "type": "assistant", "timestamp": "2026-12-11T12:41:10Z",
+                      "message": { "id": "m", "content": [{ "type": "tool_use", "id": "t", "name": name, "input": input }] } })
+            .to_string()],
+        );
+        home
+    }
+
+    #[test]
+    fn a_tool_with_an_unusual_input_still_waits_for_approval() {
+        let home = pending_call(
+            "claude-odd-input",
+            "mcp__x__run",
+            json!({ "command": ["ls"] }),
+        );
+        let session = only(read(&home, &[claude_proc(101)], PENDING_AT + 20_000.0));
+        assert_eq!(session.state, AgentState::Approve);
+        assert_eq!(
+            session.doing,
+            Some(call(
+                "2026-12-11T12:41:10Z",
+                "mcp__x__run",
+                None,
+                Outcome::Pending
+            ))
+        );
+    }
+
+    #[test]
+    fn in_process_tools_get_a_longer_approval_grace() {
+        let home = pending_call(
+            "claude-webfetch",
+            "WebFetch",
+            json!({ "url": "https://example.com" }),
+        );
+        let state = |now: f64| only(read(&home, &[claude_proc(101)], now)).state;
+        assert_eq!(state(PENDING_AT + 19_999.0), AgentState::Working);
+        assert_eq!(state(PENDING_AT + 20_000.0), AgentState::Approve);
+
+        let home = pending_call("claude-bash-grace", "Bash", json!({ "command": "ls" }));
+        let state = |now: f64| only(read(&home, &[claude_proc(101)], now)).state;
+        assert_eq!(state(PENDING_AT + 2_999.0), AgentState::Working);
+        assert_eq!(state(PENDING_AT + 3_000.0), AgentState::Approve);
     }
 
     #[test]
