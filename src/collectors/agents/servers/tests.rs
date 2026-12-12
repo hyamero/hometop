@@ -255,10 +255,12 @@ fn launch_records_are_dropped_with_their_process() {
     assert!(launches.0.is_empty());
 }
 
-#[test]
-fn an_orphan_in_a_repo_is_stale_and_one_from_root_is_not() {
-    let repo = test_dir("servers-repo");
-    fs::create_dir(repo.join(".git")).unwrap();
+fn scan_from(fake: &FakeProcesses, home: &Path) -> Vec<DevServer> {
+    scan(fake, &fake.procs, &[], home, &OWN, &mut Launches::default())
+}
+
+/// An orphaned node server listening on 3000 from `cwd`.
+fn orphan_in(cwd: &Path) -> FakeProcesses {
     let mut fake = FakeProcesses::default();
     add(
         &mut fake,
@@ -268,6 +270,21 @@ fn an_orphan_in_a_repo_is_stale_and_one_from_root_is_not() {
         "/usr/local/bin/node",
         &["node", "/x/a.js"],
     );
+    listen(&mut fake, 200, &[3000]);
+    fake.cwds.insert(200, cwd.to_path_buf());
+    fake
+}
+
+fn repo_at(dir: &Path) -> PathBuf {
+    fs::create_dir_all(dir.join(".git")).unwrap();
+    dir.to_path_buf()
+}
+
+#[test]
+fn an_orphan_in_a_repo_is_stale_and_one_from_root_is_not() {
+    let home = test_dir("servers-repo");
+    let repo = repo_at(&home.join("code/app"));
+    let mut fake = orphan_in(&repo);
     add(
         &mut fake,
         201,
@@ -276,20 +293,49 @@ fn an_orphan_in_a_repo_is_stale_and_one_from_root_is_not() {
         "/usr/local/bin/node",
         &["node", "/x/b.js"],
     );
-    listen(&mut fake, 200, &[3000]);
     listen(&mut fake, 201, &[3001]);
-    fake.cwds.insert(200, repo.clone());
     fake.cwds.insert(201, PathBuf::from("/"));
-    let servers = scan_once(&fake, &[]);
+    let servers = scan_from(&fake, &home);
     assert_eq!(servers[0].launched_by, LaunchedBy::Orphaned);
     assert!(servers[0].stale);
-    assert_eq!(
-        servers[0].project,
-        repo.file_name().unwrap().to_string_lossy()
-    );
+    assert_eq!(servers[0].project, "app");
     assert_eq!(servers[1].launched_by, LaunchedBy::Orphaned);
     assert!(!servers[1].stale);
-    fs::remove_dir_all(repo).unwrap();
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_brew_service_is_not_stale() {
+    let home = test_dir("servers-brew-home");
+    let brew = test_dir("servers-brew");
+    repo_at(&brew.join("opt/homebrew"));
+    let var = brew.join("opt/homebrew/var");
+    fs::create_dir_all(&var).unwrap();
+    let servers = scan_from(&orphan_in(&var), &home);
+    assert_eq!(servers[0].launched_by, LaunchedBy::Orphaned);
+    assert!(!servers[0].stale);
+    fs::remove_dir_all(home).unwrap();
+    fs::remove_dir_all(brew).unwrap();
+}
+
+#[test]
+fn an_orphan_in_a_dot_folder_repo_is_not_stale() {
+    let home = test_dir("servers-dot-home");
+    let repo = repo_at(&home.join(".cache/tool"));
+    let inside = repo.join("run");
+    fs::create_dir_all(&inside).unwrap();
+    let servers = scan_from(&orphan_in(&inside), &home);
+    assert_eq!(servers[0].launched_by, LaunchedBy::Orphaned);
+    assert!(!servers[0].stale);
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn an_orphan_in_a_repo_at_home_itself_is_not_stale() {
+    let home = repo_at(&test_dir("servers-home-repo"));
+    let servers = scan_from(&orphan_in(&home), &home);
+    assert!(!servers[0].stale);
+    fs::remove_dir_all(home).unwrap();
 }
 
 #[test]
