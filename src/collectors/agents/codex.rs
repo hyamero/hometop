@@ -218,6 +218,7 @@ impl Tracked {
             fresh_child_since: pending.and_then(|call| fresh_child_since(list, proc.pid, call.at)),
             last_growth: self.tail.grew_at().map_or(since, |grew| grew.max(since)),
             interactive: true,
+            says_waiting: None,
         };
         let (state, state_since) = classify(&signals, now);
         let id = rollout.id.clone().unwrap_or_else(|| {

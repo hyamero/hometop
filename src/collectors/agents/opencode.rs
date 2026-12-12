@@ -246,6 +246,7 @@ impl Thread {
             fresh_child_since: child,
             last_growth: self.updated_at.max(since),
             interactive: true,
+            says_waiting: None,
         };
         let (state, state_since) = classify(&signals, now);
         let cwd = cwd.to_string_lossy().into_owned();

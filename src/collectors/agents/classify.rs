@@ -17,6 +17,8 @@ pub struct Signals {
     pub fresh_child_since: Option<f64>,
     pub last_growth: f64,
     pub interactive: bool,
+    /// The agent's own word on whether it waits for you; `None` when it gives none.
+    pub says_waiting: Option<bool>,
 }
 
 /// The state a session is in at `now` and the time it began.
@@ -31,6 +33,9 @@ pub fn classify(signals: &Signals, now: f64) -> (AgentState, f64) {
             (AgentState::YourTurn, signals.since)
         };
     }
+    if signals.says_waiting == Some(true) {
+        return (AgentState::Approve, signals.since);
+    }
     if let Some(pending) = &signals.pending {
         if let Some(child_since) = signals.fresh_child_since {
             return if now - child_since >= LONG_TOOL_STUCK_AFTER_MS {
@@ -39,7 +44,8 @@ pub fn classify(signals: &Signals, now: f64) -> (AgentState, f64) {
                 (AgentState::Working, child_since)
             };
         }
-        let waits_for_approval = pending.can_prompt && !pending.auto_allowed;
+        let waits_for_approval =
+            pending.can_prompt && !pending.auto_allowed && signals.says_waiting.is_none();
         return if waits_for_approval && now - pending.at >= pending.grace {
             (AgentState::Approve, pending.at)
         } else {
@@ -66,6 +72,7 @@ mod tests {
             fresh_child_since: None,
             last_growth: 0.0,
             interactive: true,
+            says_waiting: None,
         }
     }
 
@@ -146,6 +153,27 @@ mod tests {
             };
             assert_eq!(classify(&s, 60_000.0), (AgentState::Working, 10_000.0));
         }
+    }
+
+    #[test]
+    fn the_agents_own_word_settles_approval() {
+        let waiting = Signals {
+            says_waiting: Some(true),
+            since: 7_000.0,
+            ..busy()
+        };
+        assert_eq!(classify(&waiting, 8_000.0), (AgentState::Approve, 7_000.0));
+        let calling = Signals {
+            says_waiting: Some(false),
+            pending: pending(0.0, true, false),
+            ..busy()
+        };
+        assert_eq!(classify(&calling, 60_000.0), (AgentState::Working, 0.0));
+        let silent = Signals {
+            says_waiting: Some(false),
+            ..busy()
+        };
+        assert_eq!(classify(&silent, 300_000.0), (AgentState::Stuck, 0.0));
     }
 
     #[test]
