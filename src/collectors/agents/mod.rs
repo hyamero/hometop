@@ -7,6 +7,7 @@ pub mod git;
 pub mod model;
 pub mod opencode;
 pub mod servers;
+pub mod stop;
 pub mod tail;
 
 use std::collections::{HashMap, HashSet};
