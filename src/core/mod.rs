@@ -11,6 +11,7 @@ pub mod num;
 pub mod paths;
 pub mod procinfo;
 pub mod sha256;
+pub mod signal;
 pub mod time;
 
 pub mod types {
