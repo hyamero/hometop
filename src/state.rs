@@ -638,6 +638,10 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                     });
                     return StopKey::Handled(false);
                 }
+                let Some(target) = narrowed(&target, &server.stop, pid) else {
+                    state.agents.stop = None;
+                    return StopKey::Handled(true);
+                };
                 state.agents.stop_request = Some(StopRequest {
                     pid,
                     start_ms,
@@ -1672,7 +1676,7 @@ mod tests {
     }
 
     #[test]
-    fn the_target_shown_when_armed_is_the_one_requested() {
+    fn the_confirm_sends_no_more_than_the_line_shows() {
         let job = StopTarget::Job {
             pgid: 2,
             names: vec!["vite".to_string()],
@@ -1688,8 +1692,19 @@ mod tests {
         confirm(&mut state);
         assert_eq!(
             state.agents.stop_request.map(|request| request.target),
-            Some(Target::Group(2))
+            Some(Target::Pid(2))
         );
+    }
+
+    #[test]
+    fn a_server_that_can_no_longer_be_stopped_sends_nothing_on_confirm() {
+        let mut state = on_server(vec![server(2, 3000, false, alone())]);
+        press(&mut state, "x");
+        let snapshot = state.agents.snapshot.as_mut().expect("snapshot");
+        snapshot.servers[0].stop = StopTarget::Never;
+        confirm(&mut state);
+        assert_eq!(state.agents.stop_request, None);
+        assert_eq!(flow(&state), None);
     }
 
     #[test]
