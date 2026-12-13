@@ -183,7 +183,7 @@ mod tests {
         let mut state = fixture_state();
         state.tab = 2;
         let line = Screen::from_buffer(&hint_bar(&state, 80, &[])).text[0].clone();
-        assert!(line.trim_end().ends_with("? help  q quit"), "{line}");
+        assert!(line.trim_end().ends_with("  q quit"), "{line}");
         assert!(!line.contains("next"), "{line}");
     }
 

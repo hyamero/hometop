@@ -56,6 +56,7 @@ const PORTED: &[&str] = &[
     "agents-server-selected-120x40",
     "agents-server-armed-120x40",
     "agents-server-armed-80x24",
+    "agents-worktrees-200x50",
     "overview-badge-120x40",
 ];
 

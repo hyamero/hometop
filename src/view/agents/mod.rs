@@ -6,11 +6,12 @@ mod list;
 mod server;
 mod servers;
 mod session;
+mod worktrees;
 
 use ratatui::layout::Rect;
 
 use crate::core::types::ToolId;
-use crate::state::{State, selected_server, server_order, visible_tools};
+use crate::state::{State, selected_server, server_order, visible_tools, worktree_order};
 use crate::view::ai::{ModelRow, model_rows};
 use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
 use crate::view::palette::Inks;
@@ -32,6 +33,15 @@ const BOTTOM_MAX_ROWS: i32 = 12;
 /// box's weight is its width, so the boxes get exactly these widths.
 fn left_weight(columns: i32) -> Option<i32> {
     Some(((columns - i32::from(GAP)) / 3).clamp(LEFT_MIN_COLUMNS, LEFT_MAX_COLUMNS))
+}
+
+/// Servers take the odd column of their row: at 80 columns that is what keeps their stale mark.
+fn servers_weight(columns: i32) -> Option<i32> {
+    Some((columns - i32::from(GAP) - worktrees_weight(columns).unwrap_or(1)).max(1))
+}
+
+fn worktrees_weight(columns: i32) -> Option<i32> {
+    Some(((columns - i32::from(GAP)) / 2).max(1))
 }
 
 fn right_weight(columns: i32) -> Option<i32> {
@@ -81,7 +91,14 @@ impl BoxViews for Agents<'_> {
                 min_columns: LEFT_MIN_COLUMNS,
                 rows: Rows::Fixed(servers::servers_rows(server_order(self.state).len())),
                 max_rows: Some(servers::MAX_ROWS),
-                weight: None,
+                weight: servers_weight(columns),
+            },
+            "worktrees" => BoxSize {
+                min_rows: worktrees::MIN_ROWS,
+                min_columns: LEFT_MIN_COLUMNS,
+                rows: Rows::Fixed(worktrees::worktrees_rows(worktree_order(self.state).len())),
+                max_rows: Some(worktrees::MAX_ROWS),
+                weight: worktrees_weight(columns),
             },
             "limits" => BoxSize {
                 min_rows: limits::MIN_ROWS,
@@ -113,6 +130,7 @@ impl BoxViews for Agents<'_> {
             }
             "session" => session::draw_session(out, rect, number, state, &self.tools, look),
             "servers" => servers::draw_servers(out, rect, number, state, look),
+            "worktrees" => worktrees::draw_worktrees(out, rect, number, state, look),
             "limits" => limits::draw_limits(out, rect, number, state, &self.tools, look),
             "history" => history::draw_history(out, rect, number, state, &self.models, look),
             _ => {}
@@ -132,6 +150,7 @@ pub(super) mod fixtures {
     use crate::view::hover::Hover;
 
     pub const SIX: &str = include_str!("../../../tests/fixtures/agents/snapshots/six.json");
+    pub const FOUR: &str = include_str!("../../../tests/fixtures/worktrees/four.json");
     pub const EACH_TOOL: &str =
         include_str!("../../../tests/fixtures/agents/snapshots/each-tool.json");
 
@@ -139,6 +158,12 @@ pub(super) mod fixtures {
     pub fn with_agents(snapshot: &str) -> State {
         let mut state = fixture_state();
         state.agents.snapshot = Some(serde_json::from_str(snapshot).expect("an agents snapshot"));
+        state
+    }
+
+    /// `state` with `list` (a `tests/fixtures/worktrees` file) as its worktrees.
+    pub fn with_worktrees(mut state: State, list: &str) -> State {
+        state.worktrees = serde_json::from_str(list).expect("a worktrees list");
         state
     }
 
@@ -291,6 +316,14 @@ mod tests {
         let mut state = state;
         state.tab = 2;
         App::open(state, 80, 24).buf
+    }
+
+    #[test]
+    fn at_80_columns_servers_keep_their_stale_mark_beside_the_worktrees() {
+        let state = super::fixtures::with_worktrees(with_agents(SIX), super::fixtures::FOUR);
+        let screen = Screen::from_buffer(&agents_80x24(state)).text.join("\n");
+        assert!(screen.contains("stale · agent ended"), "{screen}");
+        assert!(screen.contains("⁴worktrees"), "{screen}");
     }
 
     #[test]
