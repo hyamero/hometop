@@ -387,13 +387,20 @@ mod tests {
     fn evil_filter(main: &Path, path: &Path) -> PathBuf {
         let marker = main.parent().unwrap().join("filtered");
         let script = main.parent().unwrap().join("filter.sh");
-        fs::write(&script, format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display())).unwrap();
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display()),
+        )
+        .unwrap();
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(path.join(".gitattributes"), "* filter=evil\n").unwrap();
         git(path, &["add", ".gitattributes"]);
         git(path, &["commit", "-q", "-m", "attributes"]);
-        git(main, &["config", "filter.evil.clean", &script.to_string_lossy()]);
+        git(
+            main,
+            &["config", "filter.evil.clean", &script.to_string_lossy()],
+        );
         fs::write(path.join("readme"), "hello\n").unwrap();
         marker
     }
@@ -413,7 +420,10 @@ mod tests {
         let global = main.parent().unwrap().join("global-config");
         fs::write(&global, "[filter \"lfs\"]\n\tclean = cat\n").unwrap();
         let mut env = isolated_env();
-        env.insert("GIT_CONFIG_GLOBAL".into(), global.to_string_lossy().into_owned());
+        env.insert(
+            "GIT_CONFIG_GLOBAL".into(),
+            global.to_string_lossy().into_owned(),
+        );
         fs::write(path.join("untracked"), "x").unwrap();
         assert_eq!(facts(&env, &only_worktree(&main)).changes, Some(1));
     }
