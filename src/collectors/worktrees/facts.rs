@@ -2,8 +2,8 @@
 //! is merged. Read-only, and without the optional locks that would race an agent's own git.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::time::Duration;
 
@@ -39,6 +39,7 @@ const NOTHING_FOUND: i32 = 1;
 /// `merge-base --is-ancestor` exits 1 for "not an ancestor"; other codes are errors.
 const NOT_ANCESTOR: i32 = 1;
 const REFLOG_SELECTOR: &str = "@{";
+const REFLOG_HEAD_BYTES: u64 = 64 * 1024;
 
 /// `base` without the variables that would point git at another repo, and with git kept from
 /// taking optional locks or asking for input.
@@ -192,7 +193,18 @@ fn checked_out_branch(worktree: &Worktree) -> Option<String> {
     let head = read_small(&head_file)?;
     let name = head.trim().strip_prefix("ref: refs/heads/")?;
     let plain = head_branch(&head_file).is_some_and(|shown| shown == name);
-    (plain && !name.contains(REFLOG_SELECTOR)).then(|| name.to_string())
+    (plain && !name.contains(REFLOG_SELECTOR) && is_ref_path(name)).then(|| name.to_string())
+}
+
+/// git's own rules for a ref's path parts (`git check-ref-format`), which also keep the name
+/// inside `refs/heads` when it is joined onto a folder.
+fn is_ref_path(name: &str) -> bool {
+    name.split('/').all(|part| {
+        !part.is_empty()
+            && !part.starts_with('.')
+            && !part.ends_with(".lock")
+            && !part.contains("..")
+    })
 }
 
 /// Whether the branch's reflog has an entry after the one that created it. A branch that never
@@ -203,10 +215,19 @@ fn has_moved(worktree: &Worktree, branch: &str) -> bool {
         Some(text) => admin.join(text.trim()),
         None => admin.to_path_buf(),
     };
-    let Ok(reflog) = File::open(common.join("logs/refs/heads").join(branch)) else {
+    let reflog = common.join("logs/refs/heads").join(branch);
+    if !fs::metadata(&reflog).is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
+    let Ok(file) = File::open(&reflog) else {
         return false;
     };
-    BufReader::new(reflog).lines().take(2).count() == 2
+    BufReader::new(file.take(REFLOG_HEAD_BYTES))
+        .lines()
+        .take(2)
+        .filter(Result::is_ok)
+        .count()
+        == 2
 }
 
 #[cfg(test)]
@@ -322,6 +343,47 @@ mod tests {
             .unwrap();
             assert_eq!(facts(&isolated_env(), &worktree).merged, None, "{crafted}");
         }
+    }
+
+    #[test]
+    fn a_head_naming_a_path_outside_the_branches_is_not_a_branch() {
+        let (main, _) = with_worktree("facts-escape");
+        let worktree = only_worktree(&main);
+        for crafted in [
+            "../../config",
+            "/etc/passwd",
+            "feat//w",
+            ".hidden/w",
+            "feat/w.lock",
+        ] {
+            fs::write(
+                Path::new(&worktree.admin).join("HEAD"),
+                format!("ref: refs/heads/{crafted}\n"),
+            )
+            .unwrap();
+            assert_eq!(checked_out_branch(&worktree), None, "{crafted}");
+        }
+    }
+
+    #[test]
+    fn a_reflog_that_is_not_a_file_is_not_read() {
+        let (main, path) = with_worktree("facts-fifo");
+        commit(&path, "w", "work");
+        let worktree = only_worktree(&main);
+        let reflog = main.join(".git/logs/refs/heads/feat/w");
+        fs::remove_file(&reflog).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(&reflog)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(has_moved(&worktree, "feat/w")).unwrap());
+        assert_eq!(
+            finished.recv_timeout(Duration::from_secs(2)),
+            Ok(false),
+            "reading a FIFO reflog blocked"
+        );
     }
 
     #[test]
