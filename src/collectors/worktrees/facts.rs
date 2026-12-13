@@ -11,6 +11,16 @@ use crate::core::exec::{ExecError, run_in};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 const REPO_OVERRIDES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+/// A repo's own config can name commands git runs on a read (a file monitor, hooks, a signature
+/// checker); a repo hometop merely found must not get to run anything.
+const REPO_COMMANDS_OFF: [&str; 6] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "log.showSignature=false",
+];
 /// `merge-base --is-ancestor` exits 1 for "not an ancestor"; other codes are errors.
 const NOT_ANCESTOR: i32 = 1;
 
@@ -39,7 +49,8 @@ pub fn facts(env: &HashMap<String, String>, worktree: &Worktree) -> Facts {
         return Facts::default();
     }
     let git = |dir: &str, args: &[&str]| {
-        let mut full = vec!["-C", dir];
+        let mut full = REPO_COMMANDS_OFF.to_vec();
+        full.extend_from_slice(&["-C", dir]);
         full.extend_from_slice(args);
         run_in(env, "git", &full, GIT_TIMEOUT)
     };
@@ -307,6 +318,27 @@ mod tests {
         watcher.join().unwrap();
         assert!(!seen.load(Ordering::Relaxed));
         assert_eq!(fs::metadata(&index).unwrap().modified().unwrap(), before);
+    }
+
+    #[test]
+    fn a_repo_cannot_make_the_checks_run_its_commands() {
+        let (main, path) = with_worktree("facts-fsmonitor");
+        let marker = main.parent().unwrap().join("ran");
+        let script = main.parent().unwrap().join("monitor.sh");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        git(
+            &main,
+            &["config", "core.fsmonitor", &script.to_string_lossy()],
+        );
+        fs::write(path.join("readme"), "touched\n").unwrap();
+        facts(&isolated_env(), &only_worktree(&main));
+        assert!(!marker.exists(), "the repo's fsmonitor ran");
     }
 
     #[test]
