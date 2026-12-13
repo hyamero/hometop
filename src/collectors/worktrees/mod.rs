@@ -156,7 +156,9 @@ impl WorktreesCollector {
             }
         }
         let listed: HashSet<&str> = list.iter().map(|worktree| worktree.path.as_str()).collect();
-        self.cache.sizes.retain(|path, _| listed.contains(path.as_str()));
+        self.cache
+            .sizes
+            .retain(|path, _| listed.contains(path.as_str()));
         self.fill_sizes(&mut list);
         let _ = save_cache(&cache_dir(&self.env), &self.cache);
         list
@@ -240,7 +242,10 @@ mod tests {
     fn a_stale_measure_is_redone_after_thirty_minutes() {
         let list = [listed("/a", false)];
         let at = |age: f64| BTreeMap::from([("/a".to_string(), measured(9, NOW - age, None))]);
-        assert_eq!(next_to_measure(&list, &at(1_800_001.0), &[None], NOW), Some(0));
+        assert_eq!(
+            next_to_measure(&list, &at(1_800_001.0), &[None], NOW),
+            Some(0)
+        );
         assert_eq!(next_to_measure(&list, &at(1_799_999.0), &[None], NOW), None);
     }
 
@@ -254,14 +259,21 @@ mod tests {
 
     #[test]
     fn the_largest_stale_goes_first() {
-        let list = [listed("/a", false), listed("/b", false), listed("/c", false)];
+        let list = [
+            listed("/a", false),
+            listed("/b", false),
+            listed("/c", false),
+        ];
         let old = NOW - REMEASURE_MS - 1.0;
         let sizes = BTreeMap::from([
             ("/a".to_string(), measured(5, old, None)),
             ("/b".to_string(), measured(50, old, None)),
             ("/c".to_string(), measured(500, NOW, None)),
         ]);
-        assert_eq!(next_to_measure(&list, &sizes, &[None, None, None], NOW), Some(1));
+        assert_eq!(
+            next_to_measure(&list, &sizes, &[None, None, None], NOW),
+            Some(1)
+        );
     }
 
     #[test]
