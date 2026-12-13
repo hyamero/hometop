@@ -76,7 +76,7 @@ pub fn facts(env: &HashMap<String, String>, worktree: &Worktree) -> Facts {
                 "status",
                 "--porcelain",
                 "--untracked-files=normal",
-                "--ignore-submodules=all",
+                "--ignore-submodules=dirty",
                 "--no-renames",
             ],
         )
@@ -487,6 +487,46 @@ mod tests {
         assert_eq!(
             env.get("GIT_TERMINAL_PROMPT").map(String::as_str),
             Some("0")
+        );
+        for (key, value) in [("GIT_NO_LAZY_FETCH", "1"), ("GIT_NO_REPLACE_OBJECTS", "1")] {
+            assert_eq!(env.get(key).map(String::as_str), Some(value), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_submodule_moved_to_new_commits_is_a_change() {
+        let (dir, main) = repo("facts-sub");
+        let (_, library) = repo("facts-sub-lib");
+        git(
+            &main,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                &library.to_string_lossy(),
+                "lib",
+            ],
+        );
+        git(&main, &["commit", "-q", "-m", "add lib"]);
+        let path = dir.join("wt/s");
+        add_worktree(&main, &path, "feat/s");
+        git(
+            &path,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "update",
+                "--init",
+                "-q",
+            ],
+        );
+        commit(&path.join("lib"), "new", "lib moves");
+        assert_eq!(
+            facts(&isolated_env(), &only_worktree(&main)).changes,
+            Some(1)
         );
     }
 }
