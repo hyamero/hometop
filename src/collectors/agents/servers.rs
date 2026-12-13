@@ -125,7 +125,7 @@ pub fn scan(
         let bind = listeners
             .into_iter()
             .map(|listener| listener.bind)
-            .max_by_key(reach)
+            .max_by_key(Bind::reach)
             .unwrap_or(Bind::Loopback);
         let launched_by = launched_by(&chain, proc, sessions, seen, launches);
         let stale = match launched_by {
@@ -155,14 +155,6 @@ fn is_own_repo(root: &Path, home: &Path) -> bool {
         parts.peek().is_some()
             && parts.all(|part| !part.as_os_str().to_string_lossy().starts_with('.'))
     })
-}
-
-fn reach(bind: &Bind) -> u8 {
-    match bind {
-        Bind::Loopback => 0,
-        Bind::Other(_) => 1,
-        Bind::All => 2,
-    }
 }
 
 fn launch_key(proc: &ProcInfo) -> (u32, i64) {
