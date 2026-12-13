@@ -21,6 +21,15 @@ const REPO_COMMANDS_OFF: [&str; 6] = [
     "-c",
     "log.showSignature=false",
 ];
+/// Each keeps a repo hometop merely found from steering git: no locks that race an agent's own
+/// git, no prompts, no fetching missing objects from a promisor remote (which runs the repo's
+/// transport config and writes into it), and no history rewritten by replace refs.
+const QUIET_GIT: [(&str, &str); 4] = [
+    ("GIT_OPTIONAL_LOCKS", "0"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GIT_NO_LAZY_FETCH", "1"),
+    ("GIT_NO_REPLACE_OBJECTS", "1"),
+];
 /// The user's own config; a repo's `local` and `worktree` config came with the repo.
 const TRUSTED_SCOPES: [&str; 2] = ["global", "system"];
 /// `git config --get-regexp` exits 1 when no key matches.
@@ -36,8 +45,9 @@ pub fn git_env(base: &HashMap<String, String>) -> HashMap<String, String> {
         .filter(|(key, _)| !REPO_OVERRIDES.contains(&key.as_str()))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    env.insert("GIT_OPTIONAL_LOCKS".into(), "0".into());
-    env.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
+    for (key, value) in QUIET_GIT {
+        env.insert(key.into(), value.into());
+    }
     env
 }
 
@@ -67,6 +77,7 @@ pub fn facts(env: &HashMap<String, String>, worktree: &Worktree) -> Facts {
                 "--porcelain",
                 "--untracked-files=normal",
                 "--ignore-submodules=all",
+                "--no-renames",
             ],
         )
         .ok()
@@ -426,6 +437,34 @@ mod tests {
         );
         fs::write(path.join("untracked"), "x").unwrap();
         assert_eq!(facts(&env, &only_worktree(&main)).changes, Some(1));
+    }
+
+    #[test]
+    fn a_partial_clone_cannot_fetch_or_run_its_commands() {
+        let (main, path) = with_worktree("facts-lazy");
+        commit(&path, "w", "work");
+        let marker = main.parent().unwrap().join("fetched");
+        let script = main.parent().unwrap().join("ssh.sh");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        for (key, value) in [
+            ("core.repositoryformatversion", "1"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.url", "ssh://example.invalid/x"),
+            ("core.sshCommand", &script.to_string_lossy()),
+        ] {
+            git(&main, &["config", key, value]);
+        }
+        let head = git(&path, &["rev-parse", "HEAD"]);
+        fs::remove_file(main.join(".git/objects").join(&head[..2]).join(&head[2..])).unwrap();
+        facts(&isolated_env(), &only_worktree(&main));
+        assert!(!marker.exists(), "a lazy fetch ran the repo's ssh command");
     }
 
     #[test]
