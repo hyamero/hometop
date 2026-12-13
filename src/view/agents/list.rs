@@ -134,11 +134,15 @@ struct Columns {
 
 fn share_of(session: &AgentSession) -> Option<f64> {
     let (used, window) = session.context.filter(|(_, window)| *window > 0.0)?;
-    Some((used / window * 100.0).round())
+    Some((used / window * 100.0).round()).filter(|percent| percent.is_finite())
+}
+
+fn share_label(percent: f64) -> String {
+    format!("{percent}%")
 }
 
 fn share_text(session: &AgentSession) -> String {
-    share_of(session).map_or_else(String::new, |percent| format!("{percent}%"))
+    share_of(session).map_or_else(String::new, share_label)
 }
 
 fn age_of(session: &AgentSession, now: f64) -> String {
@@ -244,7 +248,7 @@ fn draw_row(out: &mut Surface, inner: Rect, y: i32, row: &Row, columns: &Columns
         clip,
     );
     if let Some(percent) = share_of(session).filter(|_| columns.share > 0) {
-        let share = format!("{percent}%");
+        let share = share_label(percent);
         let share_x = right - columns.age - 1 - i32::from(width_of(&share));
         text(
             out.buf,
@@ -549,6 +553,32 @@ mod tests {
         let calm = list(&with_agents(SIX), 56, 30);
         let (x, y) = find(&calm, "64%").expect("the share");
         assert_eq!(fg(&calm, x, y), Some(MUTED));
+    }
+
+    #[test]
+    fn a_share_reads_amber_from_seventy() {
+        for (used, colour) in [(138_000.0, MUTED), (140_000.0, AMBER)] {
+            let mut state = with_agents(SIX);
+            let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+            snapshot.sessions[0].context = Some((used, 200_000.0));
+            let buf = list(&state, 56, 30);
+            let share = format!("{}%", used / 2_000.0);
+            let (x, y) = find(&buf, &share).expect("the share");
+            assert_eq!(fg(&buf, x, y), Some(colour), "{share}");
+        }
+    }
+
+    #[test]
+    fn a_context_that_is_not_a_number_leaves_the_column_blank() {
+        let mut state = with_agents(SIX);
+        let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+        for session in &mut snapshot.sessions {
+            session.context = None;
+        }
+        snapshot.sessions[0].context = Some((f64::NAN, 200_000.0));
+        snapshot.sessions[1].context = Some((f64::INFINITY, 200_000.0));
+        let screen = lines(&list(&state, 56, 30)).join("\n");
+        assert!(!screen.contains('%'), "{screen}");
     }
 
     #[test]
