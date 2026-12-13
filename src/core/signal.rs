@@ -16,6 +16,12 @@ pub trait Signaller {
     fn send(&self, target: &Target, signal: Signal) -> Result<(), String>;
 }
 
+impl<S: Signaller + ?Sized> Signaller for std::sync::Arc<S> {
+    fn send(&self, target: &Target, signal: Signal) -> Result<(), String> {
+        (**self).send(target, signal)
+    }
+}
+
 /// Sends real signals. Refuses ids at or below 1, which would reach every process or init.
 pub struct LiveSignaller;
 
@@ -122,8 +128,8 @@ mod tests {
                 .expect("spawn sleep"),
         );
         let sent = LiveSignaller.send(&Target::Group(child.0.id()), Signal::Term);
-        let status = child.0.wait().expect("wait for sleep");
         assert_eq!(sent, Ok(()));
+        let status = child.0.wait().expect("wait for sleep");
         assert_eq!(status.signal(), Some(15));
     }
 }

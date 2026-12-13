@@ -105,12 +105,6 @@ mod tests {
     const STARTED: f64 = 1_700_000_000_000.0;
     const DOCKER: &str = "/Applications/Docker.app/Contents/MacOS/com.docker.backend";
 
-    impl Signaller for Arc<RecordingSignaller> {
-        fn send(&self, target: &Target, signal: Signal) -> Result<(), String> {
-            RecordingSignaller::send(self, target, signal)
-        }
-    }
-
     fn server(pid: u32, pgid: u32) -> ProcInfo {
         ProcInfo {
             pid,
@@ -193,7 +187,13 @@ mod tests {
     fn a_lone_process_is_sent_to_its_pid() {
         let recorder = Arc::new(RecordingSignaller::default());
         let stopper = stopper(vec![server(400, 1)], &recorder);
-        stop(&stopper, STARTED, Signal::Term, 5.0);
+        assert_eq!(
+            stop(&stopper, STARTED, Signal::Term, 5.0),
+            StopOutcome::Sent {
+                at: 5.0,
+                signal: Signal::Term
+            }
+        );
         assert_eq!(sent(&recorder), vec![(Target::Pid(400), Signal::Term)]);
     }
 
@@ -212,7 +212,18 @@ mod tests {
     fn a_start_time_within_a_millisecond_is_the_same_process() {
         let recorder = Arc::new(RecordingSignaller::default());
         let stopper = stopper(vec![server(400, 400)], &recorder);
-        stop(&stopper, STARTED + 0.4, Signal::Term, 5.0);
+        assert_eq!(
+            stop(&stopper, STARTED + 0.4, Signal::Term, 5.0),
+            StopOutcome::Sent {
+                at: 5.0,
+                signal: Signal::Term
+            }
+        );
+        assert_eq!(sent(&recorder), vec![(Target::Group(400), Signal::Term)]);
+        assert_eq!(
+            stop(&stopper, STARTED + 1.5, Signal::Term, 6.0),
+            StopOutcome::AlreadyStopped
+        );
         assert_eq!(sent(&recorder).len(), 1);
     }
 
