@@ -1,12 +1,29 @@
 //! Linked git worktrees: where they are, how big, and whether they are safe to remove.
 
+pub mod cache;
 pub mod discover;
 pub mod facts;
 pub mod measure;
 #[cfg(test)]
 mod testing;
 
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::{Instant, UNIX_EPOCH};
+
 use serde::{Deserialize, Serialize};
+
+use crate::core::paths::{Env, cache_dir};
+use cache::{Cache, Measured, load_cache, save_cache};
+use discover::{Repo, repo_of, seeds_under, worktrees_of};
+use facts::{facts, git_env};
+use measure::{Budget, WALK_ENTRIES, WALK_TIME, disk_usage};
+
+pub const REMEASURE_MS: f64 = 1_800_000.0;
+/// `~/.worktrees/<repo>/<branch>`, with room for a branch name holding one `/`.
+const WORKTREE_HOME_DEPTH: usize = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,4 +58,278 @@ pub struct Worktree {
     pub changes: Option<u32>,
     #[serde(default)]
     pub merged: Option<bool>,
+}
+
+/// The worktree to measure next: one never measured, else the largest whose measure is older
+/// than `REMEASURE_MS` or whose index changed since. A missing one never.
+pub fn next_to_measure(
+    list: &[Worktree],
+    sizes: &BTreeMap<String, Measured>,
+    index_mtimes: &[Option<f64>],
+    now: f64,
+) -> Option<usize> {
+    let due = |row: &usize| {
+        let worktree = &list[*row];
+        !worktree.missing
+            && sizes.get(&worktree.path).is_none_or(|measured| {
+                now - measured.at > REMEASURE_MS
+                    || measured.index_mtime != index_mtimes.get(*row).copied().flatten()
+            })
+    };
+    let never = (0..list.len()).find(|row| due(row) && !sizes.contains_key(&list[*row].path));
+    never.or_else(|| {
+        (0..list.len())
+            .filter(due)
+            .max_by_key(|row| (sizes[&list[*row].path].bytes, std::cmp::Reverse(*row)))
+    })
+}
+
+fn index_mtime(worktree: &Worktree) -> Option<f64> {
+    let modified = fs::metadata(Path::new(&worktree.admin).join("index"))
+        .ok()?
+        .modified()
+        .ok()?;
+    Some(modified.duration_since(UNIX_EPOCH).ok()?.as_secs_f64() * 1000.0)
+}
+
+pub struct WorktreesCollector {
+    env: Env,
+    git_env: HashMap<String, String>,
+    cache: Cache,
+}
+
+impl WorktreesCollector {
+    pub fn new(env: Env) -> WorktreesCollector {
+        let cache = load_cache(&cache_dir(&env));
+        let git_env = git_env(&env.vars);
+        WorktreesCollector {
+            env,
+            git_env,
+            cache,
+        }
+    }
+
+    /// The worktrees of the remembered repos with their saved sizes, read without running `git`.
+    pub fn cached(&self) -> Vec<Worktree> {
+        let repos: Vec<Repo> = self
+            .cache
+            .repos
+            .iter()
+            .filter_map(|common| Repo::from_common(Path::new(common)))
+            .collect();
+        let mut list: Vec<Worktree> = repos.iter().flat_map(worktrees_of).collect();
+        self.fill_sizes(&mut list);
+        list
+    }
+
+    /// Finds the worktrees of every repo the seeds, `~/.worktrees` and the cache lead to, reads
+    /// their git facts, and measures at most one of them.
+    pub fn run(&mut self, seeds: &[PathBuf], now: f64, cancel: &AtomicBool) -> Vec<Worktree> {
+        let repos = self.repos(seeds);
+        self.cache.repos = repos
+            .iter()
+            .map(|repo| repo.common.to_string_lossy().into_owned())
+            .collect();
+        let mut list: Vec<Worktree> = repos.iter().flat_map(worktrees_of).collect();
+        for worktree in &mut list {
+            let found = facts(&self.git_env, worktree);
+            worktree.last_commit = found.last_commit;
+            worktree.changes = found.changes;
+            worktree.merged = found.merged;
+        }
+        let index_mtimes: Vec<Option<f64>> = list.iter().map(index_mtime).collect();
+        if let Some(row) = next_to_measure(&list, &self.cache.sizes, &index_mtimes, now) {
+            let budget = Budget {
+                deadline: Instant::now() + WALK_TIME,
+                max_entries: WALK_ENTRIES,
+                cancel,
+            };
+            if let Some(bytes) = disk_usage(Path::new(&list[row].real_path), &budget) {
+                self.cache.sizes.insert(
+                    list[row].path.clone(),
+                    Measured {
+                        bytes,
+                        at: now,
+                        index_mtime: index_mtimes[row],
+                    },
+                );
+            }
+        }
+        let listed: HashSet<&str> = list.iter().map(|worktree| worktree.path.as_str()).collect();
+        self.cache.sizes.retain(|path, _| listed.contains(path.as_str()));
+        self.fill_sizes(&mut list);
+        let _ = save_cache(&cache_dir(&self.env), &self.cache);
+        list
+    }
+
+    fn repos(&self, seeds: &[PathBuf]) -> Vec<Repo> {
+        let home_seeds = seeds_under(&self.env.home.join(".worktrees"), WORKTREE_HOME_DEPTH);
+        let mut repos: Vec<Repo> = seeds
+            .iter()
+            .chain(&home_seeds)
+            .filter_map(|seed| repo_of(seed))
+            .chain(
+                self.cache
+                    .repos
+                    .iter()
+                    .filter_map(|common| Repo::from_common(Path::new(common))),
+            )
+            .collect();
+        let mut seen = HashSet::new();
+        repos.retain(|repo| seen.insert(repo.common.clone()));
+        repos
+    }
+
+    fn fill_sizes(&self, list: &mut [Worktree]) {
+        for worktree in list {
+            if let Some(measured) = self.cache.sizes.get(&worktree.path) {
+                worktree.size_bytes = Some(measured.bytes);
+                worktree.measured_at = Some(measured.at);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collectors::worktrees::testing::{add_worktree, repo};
+    use crate::core::test_dir;
+    use std::collections::{BTreeMap, HashMap};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::AtomicBool;
+
+    const NOW: f64 = 1_800_000_000_000.0;
+
+    fn listed(path: &str, missing: bool) -> Worktree {
+        Worktree {
+            path: path.into(),
+            real_path: path.into(),
+            repo: "r".into(),
+            repo_root: "/r".into(),
+            admin: "/r/.git/worktrees/x".into(),
+            branch: None,
+            default_branch: None,
+            locked: false,
+            missing,
+            size_bytes: None,
+            measured_at: None,
+            last_commit: None,
+            changes: None,
+            merged: None,
+        }
+    }
+
+    fn measured(bytes: u64, at: f64, index_mtime: Option<f64>) -> Measured {
+        Measured {
+            bytes,
+            at,
+            index_mtime,
+        }
+    }
+
+    #[test]
+    fn never_measured_comes_first() {
+        let list = [listed("/a", false), listed("/b", false)];
+        let sizes = BTreeMap::from([("/a".to_string(), measured(9, NOW - 1.0, None))]);
+        assert_eq!(next_to_measure(&list, &sizes, &[None, None], NOW), Some(1));
+    }
+
+    #[test]
+    fn a_stale_measure_is_redone_after_thirty_minutes() {
+        let list = [listed("/a", false)];
+        let at = |age: f64| BTreeMap::from([("/a".to_string(), measured(9, NOW - age, None))]);
+        assert_eq!(next_to_measure(&list, &at(1_800_001.0), &[None], NOW), Some(0));
+        assert_eq!(next_to_measure(&list, &at(1_799_999.0), &[None], NOW), None);
+    }
+
+    #[test]
+    fn a_changed_index_is_remeasured() {
+        let list = [listed("/a", false)];
+        let sizes = BTreeMap::from([("/a".to_string(), measured(9, NOW - 1.0, Some(5.0)))]);
+        assert_eq!(next_to_measure(&list, &sizes, &[Some(5.0)], NOW), None);
+        assert_eq!(next_to_measure(&list, &sizes, &[Some(6.0)], NOW), Some(0));
+    }
+
+    #[test]
+    fn the_largest_stale_goes_first() {
+        let list = [listed("/a", false), listed("/b", false), listed("/c", false)];
+        let old = NOW - REMEASURE_MS - 1.0;
+        let sizes = BTreeMap::from([
+            ("/a".to_string(), measured(5, old, None)),
+            ("/b".to_string(), measured(50, old, None)),
+            ("/c".to_string(), measured(500, NOW, None)),
+        ]);
+        assert_eq!(next_to_measure(&list, &sizes, &[None, None, None], NOW), Some(1));
+    }
+
+    #[test]
+    fn a_missing_worktree_is_never_measured() {
+        let list = [listed("/gone", true)];
+        assert_eq!(next_to_measure(&list, &BTreeMap::new(), &[None], NOW), None);
+    }
+
+    fn test_env(home: &Path) -> Env {
+        let mut vars: HashMap<String, String> = std::env::vars().collect();
+        vars.insert("GIT_CONFIG_GLOBAL".into(), "/dev/null".into());
+        vars.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
+        Env {
+            home: home.to_path_buf(),
+            path: vars.get("PATH").cloned().unwrap_or_default(),
+            cache_home: home.join(".cache"),
+            data_home: home.join(".local/share"),
+            vars,
+        }
+    }
+
+    fn two_worktrees(tag: &str) -> (PathBuf, PathBuf) {
+        let (dir, main) = repo(tag);
+        add_worktree(&main, &dir.join("wt/a"), "a");
+        add_worktree(&main, &dir.join("wt/b"), "b");
+        (dir, main)
+    }
+
+    #[test]
+    fn a_run_lists_and_measures_one_worktree() {
+        let (dir, main) = two_worktrees("wt-run");
+        let mut collector = WorktreesCollector::new(test_env(&test_dir("wt-run-home")));
+        let cancel = AtomicBool::new(false);
+        let first = collector.run(std::slice::from_ref(&main), NOW, &cancel);
+        assert_eq!(first.len(), 2);
+        assert_eq!(first.iter().filter(|w| w.size_bytes.is_some()).count(), 1);
+        assert_eq!(first[0].changes, Some(0));
+        let second = collector.run(&[], NOW + 1.0, &cancel);
+        assert!(second.iter().all(|w| w.size_bytes.is_some()));
+        assert_eq!(second[0].measured_at, Some(NOW));
+        drop(dir);
+    }
+
+    #[test]
+    fn a_repo_seen_once_is_remembered() {
+        let (dir, main) = two_worktrees("wt-remember");
+        let env = test_env(&test_dir("wt-remember-home"));
+        let cancel = AtomicBool::new(false);
+        WorktreesCollector::new(env.clone()).run(&[main], NOW, &cancel);
+
+        let mut later = WorktreesCollector::new(env.clone());
+        assert_eq!(later.cached().len(), 2);
+        assert!(later.cached().iter().any(|w| w.size_bytes.is_some()));
+        assert_eq!(later.run(&[], NOW, &cancel).len(), 2);
+
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(later.run(&[], NOW, &cancel).is_empty());
+        assert!(load_cache(&cache_dir(&env)).repos.is_empty());
+    }
+
+    #[test]
+    fn worktrees_under_the_home_folder_are_found() {
+        let home = fs::canonicalize(test_dir("wt-home")).unwrap();
+        let (_, main) = repo("wt-home-repo");
+        add_worktree(&main, &home.join(".worktrees/proj/feat-x"), "feat-x");
+        let cancel = AtomicBool::new(false);
+        let found = WorktreesCollector::new(test_env(&home)).run(&[], NOW, &cancel);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].path.ends_with("proj/feat-x"));
+    }
 }

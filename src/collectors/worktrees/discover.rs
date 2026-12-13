@@ -31,12 +31,19 @@ pub fn repo_of(seed: &Path) -> Option<Repo> {
             .trim();
         common_of(&top.join(gitdir))
     };
-    let common = fs::canonicalize(common).ok()?;
-    let root = match common.file_name() {
-        Some(name) if name == ".git" => common.parent()?.to_path_buf(),
-        _ => common.clone(),
-    };
-    Some(Repo { common, root })
+    Repo::from_common(&common)
+}
+
+impl Repo {
+    /// The repo whose shared git dir is `common`, while it exists.
+    pub fn from_common(common: &Path) -> Option<Repo> {
+        let common = fs::canonicalize(common).ok()?;
+        let root = match common.file_name() {
+            Some(name) if name == ".git" => common.parent()?.to_path_buf(),
+            _ => common.clone(),
+        };
+        Some(Repo { common, root })
+    }
 }
 
 /// A worktree's own git dir names the shared one in `commondir`, relative to itself; a git dir
