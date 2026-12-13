@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, c_char, c_int};
 use std::mem::MaybeUninit;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr;
@@ -28,7 +28,7 @@ pub enum Bind {
 }
 
 impl Bind {
-    fn reach(&self) -> u8 {
+    pub fn reach(&self) -> u8 {
         match self {
             Bind::Loopback => 0,
             Bind::Other(_) => 1,
@@ -36,7 +36,11 @@ impl Bind {
         }
     }
 
-    fn of(addr: std::net::IpAddr) -> Bind {
+    fn of(addr: IpAddr) -> Bind {
+        let addr = match addr {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(addr, IpAddr::V4),
+            IpAddr::V4(_) => addr,
+        };
         if addr.is_unspecified() {
             Bind::All
         } else if addr.is_loopback() {
@@ -124,23 +128,38 @@ impl ProcessTable for LiveProcesses {
     }
 
     fn listening(&self, pid: u32) -> Vec<Listener> {
-        let mut by_port: HashMap<u16, Bind> = HashMap::new();
-        let sockets = fds(pid)
-            .into_iter()
-            .filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32);
-        for listener in sockets.filter_map(|fd| listener_of(pid, fd.proc_fd)) {
-            let widest = by_port.entry(listener.port).or_insert(Bind::Loopback);
-            if listener.bind.reach() > widest.reach() {
-                *widest = listener.bind;
-            }
-        }
-        let mut listeners: Vec<Listener> = by_port
-            .into_iter()
-            .map(|(port, bind)| Listener { port, bind })
-            .collect();
-        listeners.sort_by_key(|listener| listener.port);
-        listeners
+        collapse(
+            fds(pid)
+                .into_iter()
+                .filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32)
+                .filter_map(|fd| listener_of(pid, fd.proc_fd)),
+        )
     }
+}
+
+/// One listener per port with its widest bind, sorted by port; specific addresses that share
+/// a port are listed together.
+fn collapse(listeners: impl IntoIterator<Item = Listener>) -> Vec<Listener> {
+    let mut by_port: HashMap<u16, Bind> = HashMap::new();
+    for listener in listeners {
+        let widest = by_port.entry(listener.port).or_insert(Bind::Loopback);
+        match (&mut *widest, listener.bind) {
+            (Bind::Other(known), Bind::Other(address))
+                if !known.split(", ").any(|seen| seen == address) =>
+            {
+                known.push_str(", ");
+                known.push_str(&address);
+            }
+            (widest, bind) if bind.reach() > widest.reach() => *widest = bind,
+            _ => {}
+        }
+    }
+    let mut listeners: Vec<Listener> = by_port
+        .into_iter()
+        .map(|(port, bind)| Listener { port, bind })
+        .collect();
+    listeners.sort_by_key(|listener| listener.port);
+    listeners
 }
 
 const PROC_PIDFDVNODEPATHINFO: c_int = 2;
@@ -564,6 +583,41 @@ mod tests {
             "{found:?}"
         );
         assert!(!found.iter().any(|l| l.port == ephemeral), "{found:?}");
+    }
+
+    #[test]
+    fn an_ipv4_mapped_address_reads_as_its_ipv4_bind() {
+        let mapped = |text: &str| Bind::of(text.parse::<Ipv6Addr>().unwrap().into());
+        assert_eq!(mapped("::ffff:127.0.0.1"), Bind::Loopback);
+        assert_eq!(mapped("::ffff:0.0.0.0"), Bind::All);
+        assert_eq!(
+            mapped("::ffff:192.168.1.5"),
+            Bind::Other("192.168.1.5".into())
+        );
+    }
+
+    #[test]
+    fn two_specific_addresses_on_one_port_are_both_kept() {
+        let on = |port, bind| Listener { port, bind };
+        let other = |text: &str| Bind::Other(text.into());
+        let found = collapse([
+            on(80, other("192.168.1.5")),
+            on(80, other("10.0.0.2")),
+            on(80, other("192.168.1.5")),
+            on(80, Bind::Loopback),
+            on(22, Bind::Loopback),
+        ]);
+        assert_eq!(
+            found,
+            [
+                on(22, Bind::Loopback),
+                on(80, other("192.168.1.5, 10.0.0.2"))
+            ]
+        );
+        assert_eq!(
+            collapse([on(80, other("10.0.0.2")), on(80, Bind::All)]),
+            [on(80, Bind::All)]
+        );
     }
 
     #[test]
