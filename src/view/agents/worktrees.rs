@@ -23,6 +23,8 @@ const GAP_COLUMNS: i32 = 2;
 const MAX_NAME_COLUMNS: i32 = 32;
 const MIN_NAME_COLUMNS: i32 = 12;
 const UNMEASURED: &str = "…";
+/// No dot must not read as clean when the changes could not be read.
+const CHANGES_UNKNOWN: &str = "?";
 
 /// The box's height for `worktrees` rows: one per worktree inside the border, within its bounds.
 pub(super) fn worktrees_rows(worktrees: usize) -> i32 {
@@ -71,14 +73,15 @@ fn age_of(worktree: &Worktree, now: f64) -> String {
     span[..end].to_string()
 }
 
-/// The marks after the age, each in its own colour.
 fn marks_of(worktree: &Worktree, used: &[Use]) -> Vec<(String, u32)> {
     if worktree.missing {
         return vec![("prune".to_string(), DIM)];
     }
     let mut marks = Vec::new();
-    if worktree.changes.is_some_and(|changes| changes > 0) {
-        marks.push(("●".to_string(), AMBER));
+    match worktree.changes {
+        Some(0) => {}
+        Some(_) => marks.push(("●".to_string(), AMBER)),
+        None => marks.push((CHANGES_UNKNOWN.to_string(), DIM)),
     }
     if worktree.merged == Some(true) {
         marks.push(("merged".to_string(), GREEN));
@@ -372,6 +375,23 @@ mod tests {
         assert_eq!(fg(&buf, "●"), Some(AMBER));
         let y = find(&buf, "●").expect("the dot").1;
         assert!(lines(&buf)[usize::from(y)].contains("platform/fix/dns"));
+    }
+
+    #[test]
+    fn unknown_changes_do_not_read_as_clean() {
+        let mut state = four();
+        let rust = state
+            .worktrees
+            .iter_mut()
+            .find(|w| w.repo == "hometop")
+            .unwrap();
+        rust.changes = None;
+        let buf = worktrees_box(&state, 70, 6);
+        let y = find(&buf, "hometop/feat/agents-tab").expect("the row").1;
+        let row = &lines(&buf)[usize::from(y)];
+        assert!(row.contains(" ?"), "{row}");
+        let x = crate::view::testing::column_of(row, row.rfind('?').unwrap());
+        assert_eq!(rgb_of(buf[(x, y)].fg), Some(DIM));
     }
 
     #[test]
