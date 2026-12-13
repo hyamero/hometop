@@ -7,8 +7,9 @@ touched; warm scenarios copy the real cache in first.
 It runs against this Mac's real AI logs and signed-in CLIs, so compare runs from the same machine only.
 The agents-tab scenario instead gets a fake HOME with five Claude sessions and an OpenCode session, plus two http.server
 listeners left orphaned in a git repo under that HOME, so they list as stale and sort first; all are spawned here and
-killed at the end, and the run fails unless every listener's port is on screen.
-The overview-agents scenario has the same setup on the Overview tab, to measure what scanning for dev servers costs off the Agents tab.
+killed at the end, and the run fails unless every listener's port is on screen and every spawned process lived to the end.
+The overview-agents scenario has the same setup on the Overview tab, to measure what scanning for dev servers costs off the Agents tab;
+after measuring it switches to the Agents tab and makes the same checks there.
 BENCH_RUNS (default 3) repeats each scenario and reports medians; BENCH_ONLY=a,b picks scenarios;
 BENCH_SCALE=0.1 shortens every wait for a quick check of the script itself.
 """
@@ -49,13 +50,13 @@ SCENARIOS = [
 
 FAKE_CLAUDE_SESSIONS = 5
 OPENCODE_ROWS = 50_000
-SPAWN_CHECK_SECONDS = 0.2
 LISTENERS = 2
 EXPECTED_SESSIONS = FAKE_CLAUDE_SESSIONS + 1
 ANSI_SEQUENCE = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 RUNNING_COUNT = re.compile(rb"(\d+) running")
 SERVING_PORT = re.compile(r"Serving HTTP on \S+ port (\d+)")
 LISTENER_START_SECONDS = 5.0
+AGENTS_TAB_SECONDS = 5.0
 
 
 def process_table():
@@ -159,9 +160,6 @@ def utc_ctime(pid):
 def spawn_sleep(program, cwd, spawned):
     process = subprocess.Popen([program, "600"], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     spawned.append(process)
-    time.sleep(SPAWN_CHECK_SECONDS)
-    if process.poll() is not None:
-        raise RuntimeError(f"{program} exited with {process.returncode} right after starting")
     return process
 
 
@@ -300,6 +298,29 @@ def require_servers(screen, ports):
         raise RuntimeError(f"hometop never showed the bench's listeners on {missing}")
 
 
+def require_alive(spawned):
+    dead = [f"{process.args[0]} ({process.returncode})" for process in spawned if process.poll() is not None]
+    if dead:
+        raise RuntimeError(f"spawned processes exited during the run: {', '.join(dead)}")
+
+
+def agents_tab_screen(master, ports):
+    """Switches to the Agents tab and reads until it shows the bench's sessions and listeners, or time runs out."""
+    os.write(master, b"a")
+    screen = bytearray()
+    deadline = time.monotonic() + AGENTS_TAB_SECONDS
+    while time.monotonic() < deadline:
+        if select.select([master], [], [], 0.05)[0]:
+            screen += os.read(master, 1 << 16)
+            try:
+                require_sessions(screen)
+                require_servers(screen, ports)
+                break
+            except RuntimeError:
+                pass
+    return screen
+
+
 def child_env(scratch, home):
     env = {key: value for key, value in os.environ.items() if not key.startswith("XDG_") and key not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME")}
     env.update(HOME=home, XDG_CONFIG_HOME=os.path.join(scratch, "config"), XDG_CACHE_HOME=os.path.join(scratch, "cache"))
@@ -397,7 +418,10 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
                     main_cpu_start = main_cpu_end
                 samples.append({"t": now - started, "main_rss": table[pid][1], "tree_rss": sum(table[m][1] for m in members)})
 
-        if fake_agents and keys == b"a":
+        if fake_agents:
+            require_alive(spawned)
+            if keys != b"a":
+                screen = agents_tab_screen(master, ports)
             require_sessions(screen)
             require_servers(screen, ports)
     finally:
