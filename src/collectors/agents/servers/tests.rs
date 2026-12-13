@@ -179,6 +179,36 @@ fn server_name_reads_runtimes_and_tools() {
     );
     assert_eq!(name(node, &["node"]), "node");
     assert_eq!(name(node, &["node", "/x/server.js", "8080"]), "server.js");
+    let python = "/usr/bin/python3";
+    assert_eq!(name(python, &["python3", "app.py", "-m", "x"]), "app.py");
+    assert_eq!(
+        name(python, &["python3", "-u", "-m", "http.server"]),
+        "http.server"
+    );
+}
+
+#[test]
+fn a_server_whose_program_was_deleted_is_still_listed() {
+    let mut fake = FakeProcesses::default();
+    add(&mut fake, 301, 1, 301, "/bin/zsh", &["zsh"]);
+    add(
+        &mut fake,
+        302,
+        301,
+        302,
+        "/x/target/debug/api",
+        &["/x/target/debug/api", "serve"],
+    );
+    fake.paths.remove(&302);
+    listen(&mut fake, 302, &[8080]);
+    let servers = scan_once(&fake, &[]);
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].name, "api serve");
+    assert_eq!(servers[0].launched_by, LaunchedBy::Terminal);
+    assert_eq!(
+        servers[0].stop,
+        process("its group holds a process hometop can't read")
+    );
 }
 
 #[test]
