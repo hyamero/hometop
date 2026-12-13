@@ -283,6 +283,7 @@ pub enum StopFlow {
     },
     Note {
         pid: u32,
+        start_ms: f64,
         text: String,
     },
 }
@@ -356,9 +357,28 @@ fn first_port(server: &DevServer) -> u16 {
     server.ports.first().copied().unwrap_or(0)
 }
 
-fn is_selected_server(server: &DevServer, selected: &Option<Selected>) -> bool {
-    matches!(selected, Some(Selected::Server { pid, port })
-        if *pid == server.pid && *port == first_port(server))
+/// The row of `servers` that `selected` names: the one row with its pid, or of several (Docker's
+/// share a pid) the one listening on its port.
+fn selected_server_row(servers: &[&DevServer], selected: &Option<Selected>) -> Option<usize> {
+    let Some(Selected::Server { pid, port }) = selected else {
+        return None;
+    };
+    let rows: Vec<usize> = (0..servers.len())
+        .filter(|&row| servers[row].pid == *pid)
+        .collect();
+    match rows[..] {
+        [only] => Some(only),
+        _ => rows
+            .into_iter()
+            .find(|&row| servers[row].ports.contains(port)),
+    }
+}
+
+fn server_selection(server: &DevServer) -> Selected {
+    Selected::Server {
+        pid: server.pid,
+        port: first_port(server),
+    }
 }
 
 pub fn record_agents(state: &mut State, snapshot: AgentsSnapshot) {
@@ -368,9 +388,7 @@ pub fn record_agents(state: &mut State, snapshot: AgentsSnapshot) {
             .position(|session| &session.id == id),
         _ => None,
     };
-    let old_server_row = server_order(state)
-        .iter()
-        .position(|server| is_selected_server(server, &state.agents.selected));
+    let old_server_row = selected_server_row(&server_order(state), &state.agents.selected);
     state.agents.snapshot = Some(snapshot);
     keep_selection(state, old_session_row, old_server_row);
     drop_unbound_stop(state);
@@ -392,18 +410,13 @@ fn keep_selection(
         }
         Some(Selected::Server { .. }) => {
             let servers = server_order(state);
-            if servers
-                .iter()
-                .any(|server| is_selected_server(server, &state.agents.selected))
-            {
+            if let Some(row) = selected_server_row(&servers, &state.agents.selected) {
+                state.agents.selected = Some(server_selection(servers[row]));
                 return;
             }
             let successor = old_server_row
                 .and_then(|row| servers.get(row).or(servers.last()))
-                .map(|server| Selected::Server {
-                    pid: server.pid,
-                    port: first_port(server),
-                });
+                .map(|server| server_selection(server));
             let last_session = agent_order(state)
                 .last()
                 .map(|session| Selected::Session(session.id.clone()));
@@ -413,23 +426,16 @@ fn keep_selection(
     }
 }
 
-fn flow_server(flow: &StopFlow) -> (u32, Option<f64>) {
-    match flow {
-        StopFlow::Armed { pid, start_ms, .. } | StopFlow::Sent { pid, start_ms, .. } => {
-            (*pid, Some(*start_ms))
-        }
-        StopFlow::Note { pid, .. } => (*pid, None),
-    }
-}
-
 fn same_start(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0
 }
 
-/// Whether `flow` is about `server`: the same pid and, when the flow has one, the same start.
+/// Whether `flow` is about `server`: the same pid and start.
 fn flow_is_for(flow: &StopFlow, server: &DevServer) -> bool {
-    let (pid, start_ms) = flow_server(flow);
-    pid == server.pid && start_ms.is_none_or(|start| same_start(start, server.start_ms))
+    let (StopFlow::Armed { pid, start_ms, .. }
+    | StopFlow::Sent { pid, start_ms, .. }
+    | StopFlow::Note { pid, start_ms, .. }) = flow;
+    *pid == server.pid && same_start(*start_ms, server.start_ms)
 }
 
 fn drop_unbound_stop(state: &mut State) {
@@ -503,10 +509,10 @@ fn selected_row(state: &State) -> usize {
             .iter()
             .position(|session| &session.id == id)
             .unwrap_or(0),
-        Some(selected @ Selected::Server { .. }) => server_order(state)
-            .iter()
-            .position(|server| is_selected_server(server, &Some(selected.clone())))
-            .map_or(0, |row| sessions.len() + row),
+        Some(Selected::Server { .. }) => {
+            selected_server_row(&server_order(state), &state.agents.selected)
+                .map_or(0, |row| sessions.len() + row)
+        }
         None => 0,
     }
 }
@@ -541,10 +547,7 @@ pub fn select_agent_row(state: &mut State, row: usize) -> bool {
     let selected = match row.checked_sub(sessions.len()) {
         None => Selected::Session(sessions[row].id.clone()),
         Some(server_row) => match server_order(state).get(server_row) {
-            Some(server) => Selected::Server {
-                pid: server.pid,
-                port: first_port(server),
-            },
+            Some(server) => server_selection(server),
             None => return false,
         },
     };
@@ -584,7 +587,9 @@ fn armed_and_live(flow: &Option<StopFlow>, now: f64) -> bool {
 }
 
 enum StopKey {
-    Handled(bool),
+    Handled {
+        redraw: bool,
+    },
     /// Not the stop flow's; whether it disarmed on the way.
     Pass {
         disarmed: bool,
@@ -598,19 +603,14 @@ pub fn stop_shown(state: &State) -> bool {
 
 fn stop_key(state: &mut State, key: &Key) -> StopKey {
     if !stop_shown(state) {
-        let disarmed = matches!(state.agents.stop, Some(StopFlow::Armed { .. }));
-        if disarmed {
-            state.agents.stop = None;
-        }
-        return StopKey::Pass { disarmed };
+        return StopKey::Pass {
+            disarmed: disarm_stop(state),
+        };
     }
     let Some(server) = selected_server(state) else {
         return StopKey::Pass { disarmed: false };
     };
-    let selected = Selected::Server {
-        pid: server.pid,
-        port: first_port(server),
-    };
+    let selected = server_selection(server);
     let (pid, start_ms) = (server.pid, server.start_ms);
     let shown_target = match &server.stop {
         StopTarget::Job { pgid, .. } => Some(Target::Group(*pgid)),
@@ -636,11 +636,11 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                         at: now,
                         target,
                     });
-                    return StopKey::Handled(false);
+                    return StopKey::Handled { redraw: false };
                 }
                 let Some(target) = narrowed(&target, &server.stop, pid) else {
                     state.agents.stop = None;
-                    return StopKey::Handled(true);
+                    return StopKey::Handled { redraw: true };
                 };
                 state.agents.stop_request = Some(StopRequest {
                     pid,
@@ -658,7 +658,7 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
             }
             Some(StopFlow::Sent { at, target, .. }) => {
                 if !force_offered(state, at) {
-                    return StopKey::Handled(false);
+                    return StopKey::Handled { redraw: false };
                 }
                 state.agents.stop = Some(StopFlow::Armed {
                     pid,
@@ -673,6 +673,7 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                 state.agents.stop = Some(match shown_target {
                     None => StopFlow::Note {
                         pid,
+                        start_ms,
                         text: "docker servers are stopped in docker".to_string(),
                     },
                     Some(target) => StopFlow::Armed {
@@ -685,7 +686,7 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                 });
             }
         }
-        return StopKey::Handled(true);
+        return StopKey::Handled { redraw: true };
     }
     let flow = state.agents.stop.clone();
     if !matches!(flow, Some(StopFlow::Armed { .. })) {
@@ -693,9 +694,18 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
     }
     state.agents.stop = None;
     if matches_shortcut(key, "escape") && armed_and_live(&flow, now) {
-        return StopKey::Handled(true);
+        return StopKey::Handled { redraw: true };
     }
     StopKey::Pass { disarmed: true }
+}
+
+/// Drops an armed stop; whether there was one.
+pub fn disarm_stop(state: &mut State) -> bool {
+    let armed = matches!(state.agents.stop, Some(StopFlow::Armed { .. }));
+    if armed {
+        state.agents.stop = None;
+    }
+    armed
 }
 
 /// What the detail view says about stopping the selected server, and whether it is amber.
@@ -743,10 +753,12 @@ pub fn record_stop(state: &mut State, outcome: StopOutcome) {
         },
         StopOutcome::AlreadyStopped => StopFlow::Note {
             pid,
+            start_ms,
             text: "already stopped".to_string(),
         },
         StopOutcome::Failed(reason) => StopFlow::Note {
             pid,
+            start_ms,
             text: format!("couldn't stop it: {reason}"),
         },
     });
@@ -911,7 +923,7 @@ pub fn handle_key(state: &mut State, key: &Key) -> bool {
     }
     if tab_spec(state).id == TabId::Ai {
         match stop_key(state, key) {
-            StopKey::Handled(redraw) => return redraw,
+            StopKey::Handled { redraw } => return redraw,
             StopKey::Pass { disarmed } => return plain_key(state, key) || disarmed,
         }
     }
@@ -1627,6 +1639,52 @@ mod tests {
         agents.servers[0].start_ms = 999.0;
         record_agents(&mut state, agents);
         assert_eq!(flow(&state), None);
+    }
+
+    #[test]
+    fn a_note_is_dropped_when_its_pid_is_reused() {
+        let mut state = on_server(vec![server(2, 3000, false, StopTarget::Never)]);
+        press(&mut state, "x");
+        assert!(matches!(flow(&state), Some(StopFlow::Note { .. })));
+        let mut agents = state.agents.snapshot.clone().expect("snapshot");
+        agents.servers[0].start_ms = 999.0;
+        record_agents(&mut state, agents);
+        assert_eq!(flow(&state), None);
+    }
+
+    #[test]
+    fn the_selection_stays_on_a_server_whose_first_port_changes() {
+        for ports in [vec![1000, 3000], vec![4000]] {
+            let mut state = with_servers(vec![
+                server(2, 3000, false, alone()),
+                server(3, 3500, false, alone()),
+            ]);
+            assert!(select_agent_row(&mut state, 1));
+            press(&mut state, "x");
+            let mut agents = state.agents.snapshot.clone().expect("snapshot");
+            agents.servers[0].ports = ports.clone();
+            record_agents(&mut state, agents);
+            assert_eq!(selected_server(&state).map(|s| s.pid), Some(2), "{ports:?}");
+            assert!(
+                matches!(flow(&state), Some(StopFlow::Armed { pid: 2, .. })),
+                "{ports:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn docker_rows_sharing_a_pid_are_told_apart_by_port() {
+        let mut docker = vec![
+            server(7, 5432, false, StopTarget::Never),
+            server(7, 6379, false, StopTarget::Never),
+        ];
+        let mut state = with_servers(docker.clone());
+        assert!(select_agent_row(&mut state, 2));
+        docker.push(server(7, 80, false, StopTarget::Never));
+        let mut agents = state.agents.snapshot.clone().expect("snapshot");
+        agents.servers = docker;
+        record_agents(&mut state, agents);
+        assert_eq!(selected_server(&state).map(|s| s.ports[0]), Some(6379));
     }
 
     #[test]

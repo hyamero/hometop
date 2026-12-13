@@ -28,8 +28,8 @@ use crate::event::Event;
 use crate::keys::{Key, from_crossterm, is_quit, matches_shortcut, pasted};
 use crate::providers::detect_tools;
 use crate::state::{
-    AgentStep, Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, handle_key,
-    initial_state, record_agents, record_processes, record_stop, select_agent,
+    AgentStep, Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, disarm_stop,
+    handle_key, initial_state, record_agents, record_processes, record_stop, select_agent,
 };
 use crate::ui::render::{Renderer, color_depth};
 use crate::view::wallpaper::{delay_ms, is_idle};
@@ -196,7 +196,9 @@ impl Dashboard {
         let from = self.pointer.replace((x, y));
         self.touched(now);
         match mouse.kind {
-            MouseEventKind::Down(_) => self.handled(|state, ui| ui.click(x, y, state)),
+            MouseEventKind::Down(_) => {
+                self.handled(|state, ui| disarm_stop(state) | ui.click(x, y, state))
+            }
             MouseEventKind::ScrollUp => self.wheel(AgentStep::Up),
             MouseEventKind::ScrollDown => self.wheel(AgentStep::Down),
             MouseEventKind::Moved => Reaction {
@@ -209,10 +211,7 @@ impl Dashboard {
 
     fn wheel(&mut self, step: AgentStep) -> Reaction {
         let on_agents = agents_visible(&self.state) && self.state.menu.is_none();
-        if !on_agents {
-            return Reaction::default();
-        }
-        self.handled(|state, _| select_agent(state, step))
+        self.handled(|state, _| disarm_stop(state) | (on_agents && select_agent(state, step)))
     }
 
     /// Runs `change` and reports what it changed that the loop acts on.
@@ -818,7 +817,43 @@ mod tests {
     }
 
     #[test]
+    fn a_click_or_the_wheel_disarms_a_stop() {
+        let kinds = [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::ScrollUp,
+            MouseEventKind::ScrollDown,
+        ];
+        for kind in kinds {
+            let mut dashboard = open(one_server());
+            let now = Instant::now();
+            dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
+            assert!(dashboard.state.agents.stop.is_some(), "{kind:?}");
+            let reaction = dashboard.input(&mouse(kind, 0, 0), now);
+            assert!(reaction.redraw, "{kind:?}");
+            assert_eq!(dashboard.state.agents.stop, None, "{kind:?}");
+        }
+    }
+
+    #[test]
     fn a_confirmed_stop_reaches_the_reaction() {
+        let mut dashboard = open(one_server());
+        let now = Instant::now();
+        let arm = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
+        assert!(arm.redraw && arm.stop.is_none());
+        dashboard.state.now += crate::state::CONFIRM_AFTER_MS;
+        let confirm = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
+        assert_eq!(
+            confirm.stop,
+            Some(StopRequest {
+                pid: 4242,
+                start_ms: 1000.0,
+                signal: Signal::Term,
+                target: Target::Pid(4242)
+            })
+        );
+    }
+
+    fn one_server() -> State {
         let mut state = fixture_state();
         state.tab = 2;
         let mut snapshot: AgentsSnapshot =
@@ -843,21 +878,7 @@ mod tests {
             },
         }];
         state.agents.snapshot = Some(snapshot);
-        let mut dashboard = open(state);
-        let now = Instant::now();
-        let arm = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
-        assert!(arm.redraw && arm.stop.is_none());
-        dashboard.state.now += crate::state::CONFIRM_AFTER_MS;
-        let confirm = dashboard.input(&key(KeyCode::Char('x'), KeyModifiers::NONE), now);
-        assert_eq!(
-            confirm.stop,
-            Some(StopRequest {
-                pid: 4242,
-                start_ms: 1000.0,
-                signal: Signal::Term,
-                target: Target::Pid(4242)
-            })
-        );
+        state
     }
 
     #[test]
