@@ -2,11 +2,13 @@
 //! is merged. Read-only, and without the optional locks that would race an agent's own git.
 
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Duration;
 
 use super::{LastCommit, Worktree};
-use crate::collectors::agents::git::read_small;
+use crate::collectors::agents::git::{head_branch, read_small};
 use crate::core::exec::{ExecError, run_in};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -36,6 +38,7 @@ const TRUSTED_SCOPES: [&str; 2] = ["global", "system"];
 const NOTHING_FOUND: i32 = 1;
 /// `merge-base --is-ancestor` exits 1 for "not an ancestor"; other codes are errors.
 const NOT_ANCESTOR: i32 = 1;
+const REFLOG_SELECTOR: &str = "@{";
 
 /// `base` without the variables that would point git at another repo, and with git kept from
 /// taking optional locks or asking for input.
@@ -132,15 +135,15 @@ fn parse_last_commit(out: &str) -> Option<LastCommit> {
     })
 }
 
-/// Merged when the branch has moved since it was cut from the default branch (local or
-/// `origin`'s) and every commit on it is in that branch. Anything uncertain is `None`.
+/// Merged when the branch has moved since it was cut (its reflog says so) and every commit on it
+/// is in the default branch, local or `origin`'s. Anything uncertain is `None`.
 fn merged(
     git: &impl Fn(&str, &[&str]) -> Result<String, ExecError>,
     worktree: &Worktree,
 ) -> Option<bool> {
     let branch = checked_out_branch(worktree)?;
     let default = worktree.default_branch.as_deref()?;
-    if branch == default {
+    if branch == default || !has_moved(worktree, &branch) {
         return None;
     }
     let root = worktree.repo_root.as_str();
@@ -182,12 +185,28 @@ fn merged(
     seen_unmerged.then_some(false)
 }
 
-/// The branch name from the worktree's `HEAD`, or `None` when it is detached.
+/// The branch name from the worktree's `HEAD`, or `None` when it is detached or not a plain
+/// branch name (git would read `main~1` or `main@{1}` as a revision, not a branch).
 fn checked_out_branch(worktree: &Worktree) -> Option<String> {
-    let head = read_small(&Path::new(&worktree.admin).join("HEAD"))?;
-    head.trim()
-        .strip_prefix("ref: refs/heads/")
-        .map(str::to_string)
+    let head_file = Path::new(&worktree.admin).join("HEAD");
+    let head = read_small(&head_file)?;
+    let name = head.trim().strip_prefix("ref: refs/heads/")?;
+    let plain = head_branch(&head_file).is_some_and(|shown| shown == name);
+    (plain && !name.contains(REFLOG_SELECTOR)).then(|| name.to_string())
+}
+
+/// Whether the branch's reflog has an entry after the one that created it. A branch that never
+/// moved has no commits of its own, so "merged" would only mean the default branch moved past it.
+fn has_moved(worktree: &Worktree, branch: &str) -> bool {
+    let admin = Path::new(&worktree.admin);
+    let common = match read_small(&admin.join("commondir")) {
+        Some(text) => admin.join(text.trim()),
+        None => admin.to_path_buf(),
+    };
+    let Ok(reflog) = File::open(common.join("logs/refs/heads").join(branch)) else {
+        return false;
+    };
+    BufReader::new(reflog).lines().take(2).count() == 2
 }
 
 #[cfg(test)]
@@ -280,6 +299,29 @@ mod tests {
     fn a_branch_just_cut_is_not_marked() {
         let (main, _) = with_worktree("facts-cut");
         assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
+    }
+
+    #[test]
+    fn a_branch_that_never_moved_is_not_marked_when_main_moves_on() {
+        let (main, _) = with_worktree("facts-unmoved");
+        commit(&main, "m", "main moves");
+        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
+    }
+
+    #[test]
+    fn a_crafted_head_is_not_read_as_a_branch() {
+        let (main, path) = with_worktree("facts-crafted");
+        commit(&path, "w", "work");
+        commit(&main, "m", "main moves");
+        let worktree = only_worktree(&main);
+        for crafted in ["main~1", "main@{1}", "main^"] {
+            fs::write(
+                Path::new(&worktree.admin).join("HEAD"),
+                format!("ref: refs/heads/{crafted}\n"),
+            )
+            .unwrap();
+            assert_eq!(facts(&isolated_env(), &worktree).merged, None, "{crafted}");
+        }
     }
 
     #[test]
