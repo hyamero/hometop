@@ -304,6 +304,20 @@ mod tests {
     }
 
     #[test]
+    fn a_long_argument_cut_across_rows_gains_no_space() {
+        let rows = command_rows(&["node".into(), "x".repeat(100)], 20);
+        assert_eq!(rows, ["node", &format!("{}…", "x".repeat(19))]);
+        let rows = command_rows(&["y".repeat(30), "x".repeat(30)], 20);
+        assert_eq!(
+            rows,
+            [
+                "y".repeat(20),
+                format!("{}…", "y".repeat(10) + " " + &"x".repeat(8))
+            ]
+        );
+    }
+
+    #[test]
     fn the_stop_lines_follow_the_details_in_a_tall_box() {
         let buf = server_box(&selecting(30877, 5173), 70, 20);
         let row = |needle: &str| {
