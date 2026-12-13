@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use super::facts::REPO_OVERRIDES;
 use crate::core::test_dir;
 
 /// Runs `git` in `dir` and returns its trimmed stdout; panics on failure.
@@ -12,7 +13,21 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 pub fn git_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
-    let output = Command::new("git")
+    let output = git_command(dir, args, env).output().expect("run git");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn git_command(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Command {
+    let mut command = Command::new("git");
+    for key in REPO_OVERRIDES {
+        command.env_remove(key);
+    }
+    command
         .current_dir(dir)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -27,15 +42,8 @@ pub fn git_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
             "-c",
             "commit.gpgsign=false",
         ])
-        .args(args)
-        .output()
-        .expect("run git");
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
+        .args(args);
+    command
 }
 
 /// A repo `main` with one commit, inside a fresh test folder that also holds a sibling `wt/`.
@@ -48,6 +56,19 @@ pub fn repo(tag: &str) -> (PathBuf, PathBuf) {
     git(&main, &["add", "readme"]);
     git(&main, &["commit", "-q", "-m", "first"]);
     (dir, main)
+}
+
+#[test]
+fn the_test_git_ignores_a_repo_named_by_the_environment() {
+    let command = git_command(Path::new("/"), &[], &[]);
+    let removed: Vec<_> = command
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(key, _)| key.to_string_lossy().into_owned())
+        .collect();
+    for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        assert!(removed.iter().any(|name| name == key), "{key}");
+    }
 }
 
 pub fn add_worktree(main: &Path, path: &Path, branch: &str) {
