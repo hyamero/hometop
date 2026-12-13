@@ -40,6 +40,8 @@ const KEY_HINTS: [KeyHint; 4] = [
         label: "quit",
     },
 ];
+/// Which key hints a narrow bar keeps, most needed first.
+const KEEP_ORDER: [&str; 5] = ["x", "q", "?", "m", "tab"];
 const GAP: i32 = 2;
 const DROPPED_MARK: &str = "⋯";
 
@@ -100,15 +102,21 @@ pub fn draw_hint_bar(
     if offers_stop(state) {
         hints.insert(0, &STOP_HINT);
     }
-    for count in (1..=hints.len()).rev() {
-        let shown = &hints[..count];
+    let mut kept = hints.clone();
+    kept.sort_by_key(|hint| KEEP_ORDER.iter().position(|key| *key == hint.key));
+    for count in (1..=kept.len()).rev() {
+        let shown: Vec<&KeyHint> = hints
+            .iter()
+            .copied()
+            .filter(|hint| kept[..count].iter().any(|kept| kept.key == hint.key))
+            .collect();
         let gaps = GAP * (shown.len() as i32 - 1);
         let width = shown.iter().map(|hint| hint_width(hint)).sum::<i32>() + gaps;
         if end - width < x {
             continue;
         }
         let mut hint_x = end - width;
-        for hint in shown {
+        for hint in &shown {
             hint_x = text(buf, hint_x, y, hint.key, &look.hint_key, None);
             hint_x = text(buf, hint_x + 1, y, hint.label, &look.hint_text, None) + GAP;
         }
@@ -168,6 +176,15 @@ mod tests {
         let line = &Screen::from_buffer(&buf).text[0];
         assert!(line.contains("¹mac  ²ai  ³tokens  ⁴github"), "{line}");
         assert!(!line.contains("quit"), "{line}");
+    }
+
+    #[test]
+    fn a_narrow_hint_bar_keeps_quit_and_drops_next_first() {
+        let mut state = fixture_state();
+        state.tab = 2;
+        let line = Screen::from_buffer(&hint_bar(&state, 80, &[])).text[0].clone();
+        assert!(line.trim_end().ends_with("? help  q quit"), "{line}");
+        assert!(!line.contains("next"), "{line}");
     }
 
     #[test]

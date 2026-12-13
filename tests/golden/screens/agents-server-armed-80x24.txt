@@ -22,7 +22,7 @@
  │ claude week Fable ■■■■■■■   0% │ │ ● claude-sonnet-5-5    4.8M $3.26       │
  │ codex 5h          ■■■■■■■  31% │ │ ● gpt-6.2-sol          5.4M $3.67       │
  ╰────────────────────────────────╯ ╰─────────────────────────────────────────╯
- ¹agents  ²session  ³servers  ⁴limits  ⁵history          x stop  m menu  ? help
+ ¹agents  ²session  ³servers  ⁴limits  ⁵history  x stop  m menu  ? help  q quit
 f2f2f2*9 d4d4d4*1 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1 f2f2f2*6 e5c07b*1 f2f2f2*1 d4d4d4*10 8f8f8f*31 d4d4d4*1
 d4d4d4*28 6cbf84*10 d4d4d4*42
 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*3 6cbf84*1 8f8f8f*3 1e3525*5 8f8f8f*9 1e3525*3 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*4 8f8f8f*26 1e3525*3 d4d4d4*1
@@ -46,7 +46,7 @@ d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*5 d4d4d4*7 79bf83*1 94bf81*1 aec07f*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*11 d4d4d4*1 262626*7 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*1 d9825b*2 d4d4d4*21 8f8f8f*4 5c5c5c*6 d4d4d4*7 222d45*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 7aa2f7*5 8f8f8f*3 d4d4d4*10 79bf83*1 94bf81*1 262626*5 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*1 7aa2f7*2 d4d4d4*21 8f8f8f*4 5c5c5c*6 d4d4d4*7 222d45*1 d4d4d4*1
 d4d4d4*1 403622*34 d4d4d4*1 222d45*43 d4d4d4*1
-d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*10 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*1
+d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*1
 000000*28 2e2e2e*10 000000*10 0a0a0a*16 000000*16
 000000*80
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
@@ -94,4 +94,4 @@ b*9 -*2 b*1 -*9 b*1 -*6 b*10 -*42
 -*80
 -*80
 -*80
--*1 b*1 -*8 b*1 -*9 b*1 -*9 b*1 -*8 b*1 -*17 b*1 -*7 b*1 -*7 b*1 -*6
+-*1 b*1 -*8 b*1 -*9 b*1 -*9 b*1 -*8 b*1 -*9 b*1 -*7 b*1 -*7 b*1 -*7 b*1 -*6
