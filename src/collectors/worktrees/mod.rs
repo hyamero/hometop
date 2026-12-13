@@ -7,10 +7,10 @@ pub mod measure;
 #[cfg(test)]
 mod testing;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -61,16 +61,22 @@ pub struct Worktree {
 }
 
 /// The worktree to measure next: one never measured, else the largest whose measure is older
-/// than `REMEASURE_MS` or whose index changed since. A missing one never.
+/// than `REMEASURE_MS` or whose index changed since. A missing one never, nor one whose walk ran
+/// out within `REMEASURE_MS`, so a tree too big to walk cannot hold the others back.
 pub fn next_to_measure(
     list: &[Worktree],
-    sizes: &BTreeMap<String, Measured>,
+    cache: &Cache,
     index_mtimes: &[Option<f64>],
     now: f64,
 ) -> Option<usize> {
+    let sizes = &cache.sizes;
     let due = |row: &usize| {
         let worktree = &list[*row];
         !worktree.missing
+            && cache
+                .failed
+                .get(&worktree.path)
+                .is_none_or(|at| now - at > REMEASURE_MS)
             && sizes.get(&worktree.path).is_none_or(|measured| {
                 now - measured.at > REMEASURE_MS
                     || measured.index_mtime != index_mtimes.get(*row).copied().flatten()
@@ -138,26 +144,37 @@ impl WorktreesCollector {
             worktree.merged = found.merged;
         }
         let index_mtimes: Vec<Option<f64>> = list.iter().map(index_mtime).collect();
-        if let Some(row) = next_to_measure(&list, &self.cache.sizes, &index_mtimes, now) {
+        if let Some(row) = next_to_measure(&list, &self.cache, &index_mtimes, now) {
             let budget = Budget {
                 deadline: Instant::now() + WALK_TIME,
                 max_entries: WALK_ENTRIES,
                 cancel,
             };
-            if let Some(bytes) = disk_usage(Path::new(&list[row].real_path), &budget) {
-                self.cache.sizes.insert(
-                    list[row].path.clone(),
-                    Measured {
-                        bytes,
-                        at: now,
-                        index_mtime: index_mtimes[row],
-                    },
-                );
+            let path = list[row].path.clone();
+            match disk_usage(Path::new(&list[row].real_path), &budget) {
+                None if cancel.load(Ordering::Relaxed) => {}
+                None => {
+                    self.cache.failed.insert(path, now);
+                }
+                Some(bytes) => {
+                    self.cache.failed.remove(&path);
+                    self.cache.sizes.insert(
+                        path,
+                        Measured {
+                            bytes,
+                            at: now,
+                            index_mtime: index_mtimes[row],
+                        },
+                    );
+                }
             }
         }
         let listed: HashSet<&str> = list.iter().map(|worktree| worktree.path.as_str()).collect();
         self.cache
             .sizes
+            .retain(|path, _| listed.contains(path.as_str()));
+        self.cache
+            .failed
             .retain(|path, _| listed.contains(path.as_str()));
         self.fill_sizes(&mut list);
         let _ = save_cache(&cache_dir(&self.env), &self.cache);
@@ -223,6 +240,35 @@ mod tests {
         }
     }
 
+    fn sized(sizes: BTreeMap<String, Measured>) -> Cache {
+        Cache {
+            sizes,
+            ..Cache::default()
+        }
+    }
+
+    #[test]
+    fn a_walk_that_ran_out_waits_and_the_next_goes_first() {
+        let list = [listed("/huge", false), listed("/b", false)];
+        let failed_at = |at: f64| Cache {
+            failed: BTreeMap::from([("/huge".to_string(), at)]),
+            ..Cache::default()
+        };
+        assert_eq!(
+            next_to_measure(&list, &failed_at(NOW - 1.0), &[None, None], NOW),
+            Some(1)
+        );
+        assert_eq!(
+            next_to_measure(
+                &list,
+                &failed_at(NOW - REMEASURE_MS - 1.0),
+                &[None, None],
+                NOW
+            ),
+            Some(0)
+        );
+    }
+
     fn measured(bytes: u64, at: f64, index_mtime: Option<f64>) -> Measured {
         Measured {
             bytes,
@@ -235,7 +281,10 @@ mod tests {
     fn never_measured_comes_first() {
         let list = [listed("/a", false), listed("/b", false)];
         let sizes = BTreeMap::from([("/a".to_string(), measured(9, NOW - 1.0, None))]);
-        assert_eq!(next_to_measure(&list, &sizes, &[None, None], NOW), Some(1));
+        assert_eq!(
+            next_to_measure(&list, &sized(sizes.clone()), &[None, None], NOW),
+            Some(1)
+        );
     }
 
     #[test]
@@ -243,18 +292,27 @@ mod tests {
         let list = [listed("/a", false)];
         let at = |age: f64| BTreeMap::from([("/a".to_string(), measured(9, NOW - age, None))]);
         assert_eq!(
-            next_to_measure(&list, &at(1_800_001.0), &[None], NOW),
+            next_to_measure(&list, &sized(at(1_800_001.0)), &[None], NOW),
             Some(0)
         );
-        assert_eq!(next_to_measure(&list, &at(1_799_999.0), &[None], NOW), None);
+        assert_eq!(
+            next_to_measure(&list, &sized(at(1_799_999.0)), &[None], NOW),
+            None
+        );
     }
 
     #[test]
     fn a_changed_index_is_remeasured() {
         let list = [listed("/a", false)];
         let sizes = BTreeMap::from([("/a".to_string(), measured(9, NOW - 1.0, Some(5.0)))]);
-        assert_eq!(next_to_measure(&list, &sizes, &[Some(5.0)], NOW), None);
-        assert_eq!(next_to_measure(&list, &sizes, &[Some(6.0)], NOW), Some(0));
+        assert_eq!(
+            next_to_measure(&list, &sized(sizes.clone()), &[Some(5.0)], NOW),
+            None
+        );
+        assert_eq!(
+            next_to_measure(&list, &sized(sizes.clone()), &[Some(6.0)], NOW),
+            Some(0)
+        );
     }
 
     #[test]
@@ -271,7 +329,7 @@ mod tests {
             ("/c".to_string(), measured(500, NOW, None)),
         ]);
         assert_eq!(
-            next_to_measure(&list, &sizes, &[None, None, None], NOW),
+            next_to_measure(&list, &sized(sizes.clone()), &[None, None, None], NOW),
             Some(1)
         );
     }
@@ -279,7 +337,10 @@ mod tests {
     #[test]
     fn a_missing_worktree_is_never_measured() {
         let list = [listed("/gone", true)];
-        assert_eq!(next_to_measure(&list, &BTreeMap::new(), &[None], NOW), None);
+        assert_eq!(
+            next_to_measure(&list, &sized(BTreeMap::new()), &[None], NOW),
+            None
+        );
     }
 
     fn test_env(home: &Path) -> Env {
@@ -314,6 +375,16 @@ mod tests {
         let second = collector.run(&[], NOW + 1.0, &cancel);
         assert!(second.iter().all(|w| w.size_bytes.is_some()));
         assert_eq!(second[0].measured_at, Some(NOW));
+        drop(dir);
+    }
+
+    #[test]
+    fn a_walk_cut_short_by_hiding_the_tab_is_not_a_failure() {
+        let (dir, main) = two_worktrees("wt-cancel");
+        let mut collector = WorktreesCollector::new(test_env(&test_dir("wt-cancel-home")));
+        collector.run(std::slice::from_ref(&main), NOW, &AtomicBool::new(true));
+        assert!(collector.cache.failed.is_empty());
+        assert!(collector.cache.sizes.is_empty());
         drop(dir);
     }
 
