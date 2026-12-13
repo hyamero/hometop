@@ -6,8 +6,10 @@ Every scenario starts a fresh process with its own config and cache dirs, so the
 touched; warm scenarios copy the real cache in first.
 It runs against this Mac's real AI logs and signed-in CLIs, so compare runs from the same machine only.
 The agents-tab scenario instead gets a fake HOME with five Claude sessions and an OpenCode session, plus two http.server
-listeners left orphaned in a git repo under that HOME, so they list as stale and sort first; all are spawned here and
-killed at the end, and the run fails unless every listener's port is on screen and every spawned process lived to the end.
+listeners left orphaned in a git repo under that HOME, so they list as stale and sort first, and a real repo with two
+worktrees under its ~/.worktrees, one holding a few thousand files for the size walk; all are spawned here and killed at
+the end, and the run fails unless every listener's port and both worktrees are on screen and every spawned process lived
+to the end.
 The overview-agents scenario has the same setup on the Overview tab, to measure what scanning for dev servers costs off the Agents tab;
 after measuring it switches to the Agents tab and makes the same checks there.
 BENCH_RUNS (default 3) repeats each scenario and reports medians; BENCH_ONLY=a,b picks scenarios;
@@ -282,6 +284,47 @@ def write_fake_listeners(home, orphans):
     return ports
 
 
+WORKTREE_FILES = 3000
+WORKTREE_NAMES = (b"bench-repo/bench-a", b"bench-repo/bench-b")
+
+
+def bench_git(cwd, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "-c", "init.defaultBranch=main", *args],
+        cwd=cwd,
+        env=dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"),
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def write_fake_worktrees(home):
+    """A repo with two linked worktrees under the fake HOME's ~/.worktrees, so the worktrees poller has git to ask and
+    a tree to walk."""
+    repo = os.path.join(home, "bench-repo")
+    os.makedirs(repo)
+    bench_git(repo, "init", "-q")
+    with open(os.path.join(repo, "readme"), "w") as out:
+        out.write("bench\n")
+    bench_git(repo, "add", "readme")
+    bench_git(repo, "commit", "-q", "-m", "first")
+    for branch in ("bench-a", "bench-b"):
+        bench_git(repo, "worktree", "add", "-q", "-b", branch, os.path.join(home, ".worktrees", "bench-repo", branch))
+    files = os.path.join(home, ".worktrees", "bench-repo", "bench-a", "build")
+    os.makedirs(files)
+    for index in range(WORKTREE_FILES):
+        with open(os.path.join(files, f"{index}.o"), "wb") as out:
+            out.write(b"x" * 4096)
+
+
+def require_worktrees(screen):
+    shown = ANSI_SEQUENCE.sub(b"", bytes(screen))
+    missing = [name.decode() for name in WORKTREE_NAMES if name not in shown]
+    if missing:
+        raise RuntimeError(f"hometop never showed the bench's worktrees {missing}")
+
+
 def require_sessions(screen):
     """The Agents tab's header counts the sessions it sees; the load is only real if it counts all of them."""
     counts = RUNNING_COUNT.findall(ANSI_SEQUENCE.sub(b"", bytes(screen)))
@@ -315,6 +358,7 @@ def agents_tab_screen(master, ports):
             try:
                 require_sessions(screen)
                 require_servers(screen, ports)
+                require_worktrees(screen)
                 break
             except RuntimeError:
                 pass
@@ -347,6 +391,7 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
             transcripts = write_fake_claude(home, project, spawned)
             write_fake_opencode(home, scratch, project, spawned)
             ports = write_fake_listeners(home, orphans)
+            write_fake_worktrees(home)
             writer = threading.Thread(target=append_transcripts, args=(transcripts, project, stop_writing), daemon=True)
             writer.start()
             env = child_env(scratch, home)
@@ -424,6 +469,7 @@ def run_once(command, name, scene, keys, warmup, seconds, fresh_cache, fake_agen
                 screen = agents_tab_screen(master, ports)
             require_sessions(screen)
             require_servers(screen, ports)
+            require_worktrees(screen)
     finally:
         if pid:
             stop(pid, master, members)
