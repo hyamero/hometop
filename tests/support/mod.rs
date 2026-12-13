@@ -1,6 +1,7 @@
 //! What the golden-screen tests share: the fixture state, scenarios and the golden generator's patch and key handling.
 
 use hometop::collectors::agents::model::AgentsSnapshot;
+use hometop::collectors::worktrees::Worktree;
 use hometop::keys::Key;
 use hometop::state::{MenuPage, MenuState, State, visible_tools};
 use hometop::wallpaper::fish::FishSetting;
@@ -57,6 +58,8 @@ pub struct Patch {
     pub tweak: Option<String>,
     /// A snapshot in `tests/fixtures/agents/snapshots`, by file name without `.json`.
     pub agents: Option<String>,
+    /// A list in `tests/fixtures/worktrees`, by file name without `.json`.
+    pub worktrees: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,6 +116,15 @@ fn agents_snapshot(name: &str) -> AgentsSnapshot {
     serde_json::from_str(&source).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
 
+fn worktrees(name: &str) -> Vec<Worktree> {
+    let path = format!(
+        "{}/tests/fixtures/worktrees/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    serde_json::from_str(&source).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
 pub fn apply_patch(state: &mut State, patch: &Patch) {
     if let Some(tab) = patch.tab {
         state.tab = tab;
@@ -140,6 +152,9 @@ pub fn apply_patch(state: &mut State, patch: &Patch) {
     }
     if let Some(name) = &patch.agents {
         state.agents.snapshot = Some(agents_snapshot(name));
+    }
+    if let Some(name) = &patch.worktrees {
+        state.worktrees = worktrees(name);
     }
     match patch.tweak.as_deref() {
         None => {}

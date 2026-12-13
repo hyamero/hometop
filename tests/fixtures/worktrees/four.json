@@ -1,0 +1,75 @@
+[
+  {
+    "path": "/Users/octo/.worktrees/hometop/feat-rust",
+    "realPath": "/Users/octo/.worktrees/hometop/feat-rust",
+    "repo": "hometop",
+    "repoRoot": "/Users/octo/Documents/Projects/hometop",
+    "admin": "/Users/octo/Documents/Projects/hometop/.git/worktrees/feat-rust",
+    "branch": "feat/agents-tab",
+    "defaultBranch": "main",
+    "locked": false,
+    "missing": false,
+    "sizeBytes": 19219000000,
+    "measuredAt": 1796841480000,
+    "lastCommit": {
+      "atMs": 1796809320000,
+      "subject": "wire the worktrees box"
+    },
+    "changes": 0,
+    "merged": false
+  },
+  {
+    "path": "/Users/octo/work/infra",
+    "realPath": "/Users/octo/work/infra",
+    "repo": "platform",
+    "repoRoot": "/Users/octo/Documents/Projects/platform",
+    "admin": "/Users/octo/Documents/Projects/platform/.git/worktrees/infra",
+    "branch": "fix/dns",
+    "defaultBranch": "main",
+    "locked": false,
+    "missing": false,
+    "sizeBytes": 684000000,
+    "measuredAt": 1796841480000,
+    "lastCommit": {
+      "atMs": 1796748120000,
+      "subject": "wire the worktrees box"
+    },
+    "changes": 4,
+    "merged": false
+  },
+  {
+    "path": "/Users/octo/.worktrees/referenta/chore-v5",
+    "realPath": "/Users/octo/.worktrees/referenta/chore-v5",
+    "repo": "referenta",
+    "repoRoot": "/Users/octo/Documents/Projects/referenta",
+    "admin": "/Users/octo/Documents/Projects/referenta/.git/worktrees/chore-v5",
+    "branch": "chore/v5",
+    "defaultBranch": "main",
+    "locked": false,
+    "missing": false,
+    "sizeBytes": 181000000,
+    "measuredAt": 1796841480000,
+    "lastCommit": {
+      "atMs": 1796323320000,
+      "subject": "wire the worktrees box"
+    },
+    "changes": 0,
+    "merged": true
+  },
+  {
+    "path": "/Users/octo/.worktrees/referenta/fix-images",
+    "realPath": "/Users/octo/.worktrees/referenta/fix-images",
+    "repo": "referenta",
+    "repoRoot": "/Users/octo/Documents/Projects/referenta",
+    "admin": "/Users/octo/Documents/Projects/referenta/.git/worktrees/fix-images",
+    "branch": "fix/images",
+    "defaultBranch": "main",
+    "locked": false,
+    "missing": true,
+    "sizeBytes": null,
+    "measuredAt": null,
+    "lastCommit": null,
+    "changes": null,
+    "merged": null
+  }
+]
