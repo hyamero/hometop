@@ -12,7 +12,7 @@ use crate::collectors::agents::git::{head_branch, read_small};
 use crate::core::exec::{ExecError, run_in};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
-const REPO_OVERRIDES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+pub(super) const REPO_OVERRIDES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 /// A repo's own config can name commands git runs on a read (a file monitor, hooks, a signature
 /// checker); a repo hometop merely found must not get to run anything.
 const REPO_COMMANDS_OFF: [&str; 6] = [
