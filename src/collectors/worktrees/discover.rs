@@ -133,7 +133,10 @@ fn has_ref(common: &Path, name: &str) -> bool {
     BufReader::new(file.take(MAX_PACKED_REFS_BYTES))
         .lines()
         .map_while(Result::ok)
-        .any(|line| line.split_once(' ').is_some_and(|(_, refname)| refname == name))
+        .any(|line| {
+            line.split_once(' ')
+                .is_some_and(|(_, refname)| refname == name)
+        })
 }
 
 /// Folders up to `depth` levels below `dir` that hold a `.git`, not looking inside them.
@@ -169,7 +172,10 @@ mod tests {
     use std::fs;
 
     fn real(path: &Path) -> String {
-        fs::canonicalize(path).unwrap().to_string_lossy().into_owned()
+        fs::canonicalize(path)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
     }
 
     #[test]
@@ -211,7 +217,10 @@ mod tests {
     fn a_detached_worktree_shows_its_short_hash() {
         let (dir, main) = repo("wt-detached");
         let path = dir.join("wt/d");
-        git(&main, &["worktree", "add", "-q", "--detach", &path.to_string_lossy()]);
+        git(
+            &main,
+            &["worktree", "add", "-q", "--detach", &path.to_string_lossy()],
+        );
         let found = worktrees_of(&repo_of(&main).unwrap());
         let head = git(&main, &["rev-parse", "--short=7", "HEAD"]);
         assert_eq!(found[0].branch.as_deref(), Some(head.as_str()));
@@ -244,7 +253,10 @@ mod tests {
         let path = dir.join("wt/r");
         add_worktree(&main, &path, "r");
         let admin = main.join(".git/worktrees/r");
-        assert_eq!(fs::read_to_string(admin.join("commondir")).unwrap().trim(), "../..");
+        assert_eq!(
+            fs::read_to_string(admin.join("commondir")).unwrap().trim(),
+            "../.."
+        );
         assert_eq!(
             repo_of(&path).unwrap().common,
             fs::canonicalize(main.join(".git")).unwrap()

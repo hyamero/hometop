@@ -80,9 +80,17 @@ fn merged(
     }
     let root = worktree.repo_root.as_str();
     let tip_of = |name: &str| {
-        git(root, &["rev-parse", "--verify", "--quiet", &format!("{name}^{{commit}}")])
-            .ok()
-            .map(|out| out.trim().to_string())
+        git(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{name}^{{commit}}"),
+            ],
+        )
+        .ok()
+        .map(|out| out.trim().to_string())
     };
     let branch_ref = format!("refs/heads/{branch}");
     let branch_tip = tip_of(&branch_ref)?;
@@ -187,14 +195,20 @@ mod tests {
         commit(&path, "w", "work");
         commit(&main, "m", "main moves");
         git(&main, &["merge", "-q", "--no-ff", "-m", "merge", "feat/w"]);
-        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, Some(true));
+        assert_eq!(
+            facts(&isolated_env(), &only_worktree(&main)).merged,
+            Some(true)
+        );
     }
 
     #[test]
     fn an_unmerged_branch_is_not_merged() {
         let (main, path) = with_worktree("facts-unmerged");
         commit(&path, "w", "work");
-        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, Some(false));
+        assert_eq!(
+            facts(&isolated_env(), &only_worktree(&main)).merged,
+            Some(false)
+        );
     }
 
     #[test]
@@ -209,7 +223,10 @@ mod tests {
         commit(&path, "w", "work");
         git(&main, &["merge", "-q", "--squash", "feat/w"]);
         git(&main, &["commit", "-q", "-m", "squashed"]);
-        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, Some(false));
+        assert_eq!(
+            facts(&isolated_env(), &only_worktree(&main)).merged,
+            Some(false)
+        );
     }
 
     #[test]
@@ -217,16 +234,25 @@ mod tests {
         let (main, path) = with_worktree("facts-origin");
         commit(&path, "w", "work");
         let tree = git(&path, &["rev-parse", "HEAD^{tree}"]);
-        let merged = git(&path, &["commit-tree", &tree, "-p", "HEAD", "-m", "on origin"]);
+        let merged = git(
+            &path,
+            &["commit-tree", &tree, "-p", "HEAD", "-m", "on origin"],
+        );
         git(&main, &["update-ref", "refs/remotes/origin/main", &merged]);
-        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, Some(true));
+        assert_eq!(
+            facts(&isolated_env(), &only_worktree(&main)).merged,
+            Some(true)
+        );
     }
 
     #[test]
     fn a_detached_worktree_has_no_merge_mark() {
         let (dir, main) = repo("facts-detached");
         let path = dir.join("wt/d");
-        git(&main, &["worktree", "add", "-q", "--detach", &path.to_string_lossy()]);
+        git(
+            &main,
+            &["worktree", "add", "-q", "--detach", &path.to_string_lossy()],
+        );
         commit(&main, "m", "main moves");
         assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
     }
@@ -300,6 +326,9 @@ mod tests {
             assert!(!env.contains_key(gone), "{gone}");
         }
         assert_eq!(env.get("GIT_OPTIONAL_LOCKS").map(String::as_str), Some("0"));
-        assert_eq!(env.get("GIT_TERMINAL_PROMPT").map(String::as_str), Some("0"));
+        assert_eq!(
+            env.get("GIT_TERMINAL_PROMPT").map(String::as_str),
+            Some("0")
+        );
     }
 }
