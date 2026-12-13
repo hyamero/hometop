@@ -553,15 +553,21 @@ pub enum Use {
     Server { port: u16 },
 }
 
-/// The shown sessions and the servers whose folder is inside `worktree`.
+/// The sessions and servers whose folder is inside `worktree`. Sessions of unticked tools count
+/// too: hiding a tool's rows must not make a worktree it works in look free to remove.
 pub fn uses(state: &State, worktree: &Worktree) -> Vec<Use> {
     let inside = |cwd: &str| {
         let cwd = std::path::Path::new(cwd);
         !worktree.path.is_empty()
             && (cwd.starts_with(&worktree.path) || cwd.starts_with(&worktree.real_path))
     };
-    let agents = agent_order(state)
-        .into_iter()
+    let sessions = state
+        .agents
+        .snapshot
+        .as_ref()
+        .map_or(&[][..], |snapshot| &snapshot.sessions[..]);
+    let agents = sessions
+        .iter()
         .filter(|session| inside(&session.cwd))
         .map(|session| Use::Agent {
             tool: session.tool,
@@ -1552,6 +1558,23 @@ mod tests {
         state.config.unticked_tools = vec![ToolId::Codex];
         assert_eq!(ids(&state), ["claude:a"]);
         assert_eq!(needs_you(&state), 1);
+    }
+
+    #[test]
+    fn a_worktree_is_in_use_by_an_agent_of_an_unticked_tool() {
+        let mut state = fixture_state();
+        let mut codex = session("codex:a", ToolId::Codex, AgentState::Working, 1.0);
+        codex.cwd = "/wt/a/src".to_string();
+        record_agents(&mut state, snapshot(vec![codex]));
+        state.config.unticked_tools = vec![ToolId::Codex];
+        let worktree = worktree("/wt/a", None, false);
+        assert!(matches!(
+            uses(&state, &worktree).as_slice(),
+            [Use::Agent {
+                tool: ToolId::Codex,
+                ..
+            }]
+        ));
     }
 
     #[test]
