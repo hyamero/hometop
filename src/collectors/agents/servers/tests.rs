@@ -957,3 +957,64 @@ fn a_reused_pid_does_not_inherit_a_launch_record() {
     assert_eq!(servers[0].launched_by, LaunchedBy::Orphaned);
     assert!(!servers[0].stale);
 }
+
+#[test]
+fn a_service_in_a_framework_inside_an_app_is_hidden() {
+    let mut fake = FakeProcesses::default();
+    add(
+        &mut fake,
+        310,
+        1,
+        310,
+        "/Applications/Foo.app/Contents/Frameworks/Bar.framework/Versions/A/XPCServices/Sync.xpc/Contents/MacOS/Sync",
+        &["Sync"],
+    );
+    listen(&mut fake, 310, &[49152]);
+    assert!(scan_once(&fake, &[]).is_empty());
+}
+
+#[test]
+fn an_agents_server_stays_listed_while_its_session_misses_a_run() {
+    let mut fake = FakeProcesses::default();
+    add(
+        &mut fake,
+        400,
+        1,
+        400,
+        "/Applications/Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)",
+        &["Code Helper (Plugin)"],
+    );
+    add(
+        &mut fake,
+        401,
+        400,
+        401,
+        "/home/test/.local/share/claude/versions/2.1.340",
+        &["claude"],
+    );
+    add(
+        &mut fake,
+        402,
+        401,
+        402,
+        "/usr/local/bin/node",
+        &["node", "/x/s.js"],
+    );
+    listen(&mut fake, 402, &[3000]);
+    let mut launches = Launches::default();
+    let agent = session(401, None);
+    assert_eq!(
+        run(&fake, std::slice::from_ref(&agent), &mut launches).len(),
+        1
+    );
+    let seen = HashSet::from([agent.id.clone()]);
+    let missed = scan(&fake, &fake.procs, &[], &seen, &home(), &OWN, &mut launches);
+    assert_eq!(missed.len(), 1);
+    assert_eq!(
+        missed[0].launched_by,
+        LaunchedBy::Agent {
+            session: agent.id,
+            tool: ToolId::Claude
+        }
+    );
+}
