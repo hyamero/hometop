@@ -1,0 +1,305 @@
+//! What only `git` can say cheaply: uncommitted changes, the last commit, and whether the branch
+//! is merged. Read-only, and without the optional locks that would race an agent's own git.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::Duration;
+
+use super::{LastCommit, Worktree};
+use crate::collectors::agents::git::read_small;
+use crate::core::exec::{ExecError, run_in};
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(10);
+const REPO_OVERRIDES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+/// `merge-base --is-ancestor` exits 1 for "not an ancestor"; other codes are errors.
+const NOT_ANCESTOR: i32 = 1;
+
+/// `base` without the variables that would point git at another repo, and with git kept from
+/// taking optional locks or asking for input.
+pub fn git_env(base: &HashMap<String, String>) -> HashMap<String, String> {
+    let mut env: HashMap<String, String> = base
+        .iter()
+        .filter(|(key, _)| !REPO_OVERRIDES.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    env.insert("GIT_OPTIONAL_LOCKS".into(), "0".into());
+    env.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
+    env
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Facts {
+    pub last_commit: Option<LastCommit>,
+    pub changes: Option<u32>,
+    pub merged: Option<bool>,
+}
+
+pub fn facts(env: &HashMap<String, String>, worktree: &Worktree) -> Facts {
+    if worktree.missing {
+        return Facts::default();
+    }
+    let git = |dir: &str, args: &[&str]| {
+        let mut full = vec!["-C", dir];
+        full.extend_from_slice(args);
+        run_in(env, "git", &full, GIT_TIMEOUT)
+    };
+    let path = worktree.path.as_str();
+    let changes = git(path, &["status", "--porcelain", "--untracked-files=normal"])
+        .ok()
+        .map(|out| out.lines().filter(|line| !line.is_empty()).count() as u32);
+    let last_commit = git(path, &["log", "-1", "--format=%ct%x00%s"])
+        .ok()
+        .and_then(|out| parse_last_commit(&out));
+    let merged = merged(&git, worktree);
+    Facts {
+        last_commit,
+        changes,
+        merged,
+    }
+}
+
+fn parse_last_commit(out: &str) -> Option<LastCommit> {
+    let (seconds, subject) = out.trim_end_matches('\n').split_once('\0')?;
+    let seconds: f64 = seconds.trim().parse().ok()?;
+    Some(LastCommit {
+        at_ms: seconds * 1000.0,
+        subject: subject.to_string(),
+    })
+}
+
+/// Merged when the branch has moved since it was cut from the default branch (local or
+/// `origin`'s) and every commit on it is in that branch. Anything uncertain is `None`.
+fn merged(
+    git: &impl Fn(&str, &[&str]) -> Result<String, ExecError>,
+    worktree: &Worktree,
+) -> Option<bool> {
+    let branch = checked_out_branch(worktree)?;
+    let default = worktree.default_branch.as_deref()?;
+    if branch == default {
+        return None;
+    }
+    let root = worktree.repo_root.as_str();
+    let tip_of = |name: &str| {
+        git(root, &["rev-parse", "--verify", "--quiet", &format!("{name}^{{commit}}")])
+            .ok()
+            .map(|out| out.trim().to_string())
+    };
+    let branch_ref = format!("refs/heads/{branch}");
+    let branch_tip = tip_of(&branch_ref)?;
+    let mut seen_unmerged = false;
+    for target in [
+        format!("refs/heads/{default}"),
+        format!("refs/remotes/origin/{default}"),
+    ] {
+        let Some(target_tip) = tip_of(&target) else {
+            continue;
+        };
+        if target_tip == branch_tip {
+            continue;
+        }
+        match git(root, &["merge-base", "--is-ancestor", &branch_ref, &target]) {
+            Ok(_) => return Some(true),
+            Err(ExecError::Failed {
+                code: Some(NOT_ANCESTOR),
+                ..
+            }) => seen_unmerged = true,
+            Err(_) => return None,
+        }
+    }
+    seen_unmerged.then_some(false)
+}
+
+/// The branch name from the worktree's `HEAD`, or `None` when it is detached.
+fn checked_out_branch(worktree: &Worktree) -> Option<String> {
+    let head = read_small(&Path::new(&worktree.admin).join("HEAD"))?;
+    head.trim()
+        .strip_prefix("ref: refs/heads/")
+        .map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collectors::worktrees::discover::{repo_of, worktrees_of};
+    use crate::collectors::worktrees::testing::{add_worktree, git, git_with, repo};
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+
+    fn isolated_env() -> HashMap<String, String> {
+        let mut base: HashMap<String, String> = std::env::vars().collect();
+        base.insert("GIT_CONFIG_GLOBAL".into(), "/dev/null".into());
+        base.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
+        git_env(&base)
+    }
+
+    fn only_worktree(main: &Path) -> Worktree {
+        worktrees_of(&repo_of(main).unwrap()).remove(0)
+    }
+
+    fn with_worktree(tag: &str) -> (PathBuf, PathBuf) {
+        let (dir, main) = repo(tag);
+        let path = dir.join("wt/w");
+        add_worktree(&main, &path, "feat/w");
+        (main, path)
+    }
+
+    fn commit(dir: &Path, file: &str, subject: &str) {
+        fs::write(dir.join(file), subject).unwrap();
+        git(dir, &["add", file]);
+        git(dir, &["commit", "-q", "-m", subject]);
+    }
+
+    #[test]
+    fn a_clean_worktree_has_no_changes() {
+        let (main, path) = with_worktree("facts-clean");
+        let env = isolated_env();
+        assert_eq!(facts(&env, &only_worktree(&main)).changes, Some(0));
+        fs::write(path.join("untracked"), "new").unwrap();
+        fs::write(path.join("readme"), "changed").unwrap();
+        assert_eq!(facts(&env, &only_worktree(&main)).changes, Some(2));
+    }
+
+    #[test]
+    fn the_last_commit_is_read() {
+        let (main, path) = with_worktree("facts-last");
+        fs::write(path.join("x"), "x").unwrap();
+        git(&path, &["add", "x"]);
+        git_with(
+            &path,
+            &["commit", "-q", "-m", "add x"],
+            &[("GIT_COMMITTER_DATE", "@1796000000 +0000")],
+        );
+        assert_eq!(
+            facts(&isolated_env(), &only_worktree(&main)).last_commit,
+            Some(LastCommit {
+                at_ms: 1_796_000_000_000.0,
+                subject: "add x".into()
+            })
+        );
+    }
+
+    #[test]
+    fn a_branch_merged_into_main_is_merged() {
+        let (main, path) = with_worktree("facts-merged");
+        commit(&path, "w", "work");
+        commit(&main, "m", "main moves");
+        git(&main, &["merge", "-q", "--no-ff", "-m", "merge", "feat/w"]);
+        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, Some(true));
+    }
+
+    #[test]
+    fn an_unmerged_branch_is_not_merged() {
+        let (main, path) = with_worktree("facts-unmerged");
+        commit(&path, "w", "work");
+        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, Some(false));
+    }
+
+    #[test]
+    fn a_branch_just_cut_is_not_marked() {
+        let (main, _) = with_worktree("facts-cut");
+        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
+    }
+
+    #[test]
+    fn a_squash_merged_branch_is_not_merged() {
+        let (main, path) = with_worktree("facts-squash");
+        commit(&path, "w", "work");
+        git(&main, &["merge", "-q", "--squash", "feat/w"]);
+        git(&main, &["commit", "-q", "-m", "squashed"]);
+        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, Some(false));
+    }
+
+    #[test]
+    fn a_merge_into_origin_counts() {
+        let (main, path) = with_worktree("facts-origin");
+        commit(&path, "w", "work");
+        let tree = git(&path, &["rev-parse", "HEAD^{tree}"]);
+        let merged = git(&path, &["commit-tree", &tree, "-p", "HEAD", "-m", "on origin"]);
+        git(&main, &["update-ref", "refs/remotes/origin/main", &merged]);
+        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, Some(true));
+    }
+
+    #[test]
+    fn a_detached_worktree_has_no_merge_mark() {
+        let (dir, main) = repo("facts-detached");
+        let path = dir.join("wt/d");
+        git(&main, &["worktree", "add", "-q", "--detach", &path.to_string_lossy()]);
+        commit(&main, "m", "main moves");
+        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
+    }
+
+    #[test]
+    fn without_git_the_facts_are_unknown() {
+        let (main, _) = with_worktree("facts-nogit");
+        let mut env = isolated_env();
+        env.insert("PATH".into(), String::new());
+        let found = facts(&env, &only_worktree(&main));
+        assert_eq!(
+            (found.changes, found.last_commit, found.merged),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn a_missing_worktree_has_no_facts() {
+        let (main, path) = with_worktree("facts-gone");
+        fs::remove_dir_all(&path).unwrap();
+        let found = facts(&isolated_env(), &only_worktree(&main));
+        assert_eq!(
+            (found.changes, found.last_commit, found.merged),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn checks_take_no_index_lock() {
+        let (main, path) = with_worktree("facts-lock");
+        let worktree = only_worktree(&main);
+        let index = Path::new(&worktree.admin).join("index");
+        let before = fs::metadata(&index).unwrap().modified().unwrap();
+        thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(path.join("readme"), "hello\n").unwrap();
+
+        let seen = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let watcher = {
+            let (seen, done) = (Arc::clone(&seen), Arc::clone(&done));
+            let lock = index.with_extension("lock");
+            thread::spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    if lock.exists() {
+                        seen.store(true, Ordering::Relaxed);
+                    }
+                }
+            })
+        };
+        facts(&isolated_env(), &worktree);
+        done.store(true, Ordering::Relaxed);
+        watcher.join().unwrap();
+        assert!(!seen.load(Ordering::Relaxed));
+        assert_eq!(fs::metadata(&index).unwrap().modified().unwrap(), before);
+    }
+
+    #[test]
+    fn git_env_strips_repo_overrides() {
+        let base: HashMap<String, String> = [
+            ("GIT_DIR", "/x"),
+            ("GIT_WORK_TREE", "/y"),
+            ("GIT_INDEX_FILE", "/z"),
+            ("HOME", "/home"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let env = git_env(&base);
+        assert_eq!(env.get("HOME").map(String::as_str), Some("/home"));
+        for gone in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            assert!(!env.contains_key(gone), "{gone}");
+        }
+        assert_eq!(env.get("GIT_OPTIONAL_LOCKS").map(String::as_str), Some("0"));
+        assert_eq!(env.get("GIT_TERMINAL_PROMPT").map(String::as_str), Some("0"));
+    }
+}
