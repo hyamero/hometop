@@ -2,6 +2,7 @@ use crate::collectors::agents::model::{
     AgentSession, AgentState, AgentsSnapshot, DevServer, StopTarget,
 };
 use crate::collectors::agents::stop::{StopOutcome, StopRequest, narrowed};
+use crate::collectors::worktrees::Worktree;
 use crate::config::{Config, default_config};
 use crate::core::greeting::Owner;
 use crate::core::num::{js_sort_by, truthy};
@@ -15,6 +16,7 @@ use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, shown_fi
 use crate::wallpaper::fish::FishSetting;
 use serde::{Deserialize, Deserializer};
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -235,6 +237,8 @@ pub struct State {
     pub scenes: Vec<SceneInfo>,
     #[serde(default)]
     pub agents: Agents,
+    #[serde(default)]
+    pub worktrees: Vec<Worktree>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -350,6 +354,7 @@ pub fn initial_state(now: f64, owner: Owner, config: Config) -> State {
         temps_readable: false,
         scenes: builtin_scenes(),
         agents: Agents::default(),
+        worktrees: Vec::new(),
     }
 }
 
@@ -495,6 +500,41 @@ pub fn server_order(state: &State) -> Vec<&DevServer> {
     let mut shown: Vec<&DevServer> = snapshot.servers.iter().collect();
     shown.sort_by_key(|server| (!server.stale, first_port(server), server.pid));
     shown
+}
+
+pub fn record_worktrees(state: &mut State, list: Vec<Worktree>) {
+    state.worktrees = list;
+}
+
+/// Worktrees in the order the tab draws them: missing ones (pure clutter), then the biggest,
+/// the unmeasured last.
+pub fn worktree_order(state: &State) -> Vec<&Worktree> {
+    let mut shown: Vec<&Worktree> = state.worktrees.iter().collect();
+    shown.sort_by(|a, b| {
+        b.missing
+            .cmp(&a.missing)
+            .then(b.size_bytes.is_some().cmp(&a.size_bytes.is_some()))
+            .then(b.size_bytes.cmp(&a.size_bytes))
+            .then(a.path.cmp(&b.path))
+    });
+    shown
+}
+
+/// The folders the worktrees poller starts from: where every session and server runs.
+pub fn worktree_seeds(snapshot: &AgentsSnapshot) -> Vec<PathBuf> {
+    let cwds = snapshot
+        .sessions
+        .iter()
+        .map(|session| session.cwd.as_str())
+        .chain(snapshot.servers.iter().map(|server| server.cwd.as_str()));
+    let mut seeds: Vec<PathBuf> = Vec::new();
+    for cwd in cwds.filter(|cwd| !cwd.is_empty()) {
+        let seed = PathBuf::from(cwd);
+        if !seeds.contains(&seed) {
+            seeds.push(seed);
+        }
+    }
+    seeds
 }
 
 pub fn agent_rows(state: &State) -> usize {
@@ -2006,5 +2046,68 @@ mod tests {
         state.now += CONFIRM_AFTER_MS;
         press(&mut state, "x");
         assert!(state.agents.stop_request.is_some());
+    }
+
+    pub(crate) fn worktree(path: &str, size: Option<u64>, missing: bool) -> Worktree {
+        Worktree {
+            path: path.to_string(),
+            real_path: path.to_string(),
+            repo: "r".to_string(),
+            repo_root: "/r".to_string(),
+            admin: format!("/r/.git/worktrees{path}"),
+            branch: Some("feat/x".to_string()),
+            default_branch: Some("main".to_string()),
+            locked: false,
+            missing,
+            size_bytes: size,
+            measured_at: size.map(|_| 0.0),
+            last_commit: None,
+            changes: None,
+            merged: None,
+        }
+    }
+
+    #[test]
+    fn worktrees_are_ordered_missing_then_biggest() {
+        let mut state = fixture_state();
+        state.worktrees = vec![
+            worktree("/b-unmeasured", None, false),
+            worktree("/c-small", Some(5_000_000_000), false),
+            worktree("/d-big", Some(19_000_000_000), false),
+            worktree("/a-gone", None, true),
+            worktree("/a-unmeasured", None, false),
+        ];
+        let order: Vec<&str> = worktree_order(&state)
+            .iter()
+            .map(|w| w.path.as_str())
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "/a-gone",
+                "/d-big",
+                "/c-small",
+                "/a-unmeasured",
+                "/b-unmeasured"
+            ]
+        );
+    }
+
+    #[test]
+    fn seeds_include_every_tool_and_server() {
+        let mut gemini = session("gemini:g", ToolId::Gemini, AgentState::Idle, 1.0);
+        gemini.cwd = "/g".to_string();
+        let mut twin = session("claude:t", ToolId::Claude, AgentState::Idle, 1.0);
+        twin.cwd = "/g".to_string();
+        let mut empty = session("codex:e", ToolId::Codex, AgentState::Idle, 1.0);
+        empty.cwd = String::new();
+        let mut agents = snapshot(vec![gemini, twin, empty]);
+        let mut served = server(7, 3000, false, alone());
+        served.cwd = "/s".to_string();
+        agents.servers = vec![served];
+        assert_eq!(
+            worktree_seeds(&agents),
+            [PathBuf::from("/g"), PathBuf::from("/s")]
+        );
     }
 }

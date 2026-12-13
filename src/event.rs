@@ -2,6 +2,7 @@
 //! `std::sync::mpsc` channel.
 
 use crate::collectors::agents::model::AgentsSnapshot;
+use crate::collectors::worktrees::Worktree;
 use crate::core::types::{Limits, ToolId};
 use crate::state::{Calendar, Proc, SystemSample, Temps, UsageSnapshot};
 
@@ -25,4 +26,5 @@ pub enum Event {
     UsageError(String),
     Github(Result<Calendar, String>),
     Agents(AgentsSnapshot),
+    Worktrees(Vec<Worktree>),
 }

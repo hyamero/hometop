@@ -3,6 +3,7 @@
 //! atomics the main thread keeps current.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,6 +14,7 @@ use crate::collectors::github::{CachedCalendar, fetch_calendar, save_calendar_ca
 use crate::collectors::procs;
 use crate::collectors::system::SystemSampler;
 use crate::collectors::temps::TempsReader;
+use crate::collectors::worktrees::WorktreesCollector;
 use crate::config::Config;
 use crate::core::num::{js_max, js_min};
 use crate::core::paths::{Env, cache_dir};
@@ -69,6 +71,15 @@ pub fn agents_delay(visible: bool) -> Duration {
     Duration::from_secs(if visible { 2 } else { 10 })
 }
 
+/// Each minute on the Agents tab; elsewhere it waits for the tab to show.
+pub fn worktrees_delay(visible: bool) -> Duration {
+    if visible {
+        Duration::from_secs(60)
+    } else {
+        Duration::MAX
+    }
+}
+
 /// Until 50 ms past the next minute boundary, when the header clock changes.
 pub fn clock_delay(now: f64) -> Duration {
     duration_ms(60_000.0 - now.rem_euclid(60_000.0) + 50.0)
@@ -119,6 +130,13 @@ struct TempsShared {
     generation: AtomicU64,
 }
 
+#[derive(Default)]
+struct WorktreesShared {
+    seeds: Mutex<Vec<PathBuf>>,
+    /// Set when the tab hides, so a walk under way gives up.
+    cancel: AtomicBool,
+}
+
 struct TempsPoller {
     poller: Poller,
     shared: Arc<TempsShared>,
@@ -132,6 +150,8 @@ pub struct Collectors {
     usage: UsageWorker,
     agents: Poller,
     agents_visible: Arc<AtomicBool>,
+    worktrees: Poller,
+    worktrees_shared: Arc<WorktreesShared>,
     interval_ms: Arc<AtomicU64>,
     wants_processes: Arc<AtomicBool>,
 }
@@ -157,6 +177,13 @@ impl Collectors {
         let usage = worker::spawn(env.clone(), tx.clone());
         let agents_visible = Arc::new(AtomicBool::new(agents_visible(state)));
         let agents = agents_poller(env, Arc::clone(&agents_visible), tx.clone())?;
+        let worktrees_shared = Arc::new(WorktreesShared::default());
+        let worktrees = worktrees_poller(
+            env,
+            Arc::clone(&agents_visible),
+            Arc::clone(&worktrees_shared),
+            tx.clone(),
+        )?;
         let temps = match temps {
             Some(reader) => Some(temps_poller(
                 reader,
@@ -174,6 +201,8 @@ impl Collectors {
             usage,
             agents,
             agents_visible,
+            worktrees,
+            worktrees_shared,
             interval_ms,
             wants_processes: wants,
         })
@@ -186,9 +215,22 @@ impl Collectors {
     /// Polls at once when the Agents tab comes on screen.
     pub fn set_agents_visible(&self, visible: bool) {
         let was = self.agents_visible.swap(visible, Ordering::Relaxed);
+        if !visible {
+            self.worktrees_shared.cancel.store(true, Ordering::Relaxed);
+        }
         if visible && !was {
             self.agents.wake();
+            self.worktrees.wake();
         }
+    }
+
+    /// Where the worktrees poller starts looking on its next run.
+    pub fn set_worktree_seeds(&self, seeds: Vec<PathBuf>) {
+        *self
+            .worktrees_shared
+            .seeds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = seeds;
     }
 
     /// Polls at once, so a stopped server leaves the list without waiting out the interval.
@@ -257,6 +299,7 @@ impl Collectors {
         }
         self.usage.stop();
         self.agents.stop();
+        self.worktrees.stop();
     }
 }
 
@@ -299,6 +342,56 @@ fn agents_poller(env: &Env, visible: Arc<AtomicBool>, tx: Sender<Event>) -> io::
         },
     )
 }
+
+/// Hidden, a run only reads what the cache remembers, so sizes show before the tab is first
+/// opened; shown, it asks git and may walk one worktree.
+fn worktrees_poller(
+    env: &Env,
+    visible: Arc<AtomicBool>,
+    shared: Arc<WorktreesShared>,
+    tx: Sender<Event>,
+) -> io::Result<Poller> {
+    let mut collector = WorktreesCollector::new(env.clone());
+    let paced = Arc::clone(&visible);
+    let mut lowered = false;
+    Poller::spawn(
+        "worktrees",
+        move || worktrees_delay(paced.load(Ordering::Relaxed)),
+        move || {
+            if !lowered {
+                lower_thread_priority();
+                lowered = true;
+            }
+            let shown = visible.load(Ordering::Relaxed);
+            shared.cancel.store(!shown, Ordering::Relaxed);
+            let list = if shown {
+                let seeds = shared
+                    .seeds
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                collector.run(&seeds, now_ms(), &shared.cancel)
+            } else {
+                collector.cached()
+            };
+            let _ = tx.send(Event::Worktrees(list));
+            Ok(())
+        },
+    )
+}
+
+/// Background QoS also lowers the thread's disk priority, so a walk never competes with the
+/// user's own work.
+#[cfg(target_os = "macos")]
+fn lower_thread_priority() {
+    // SAFETY: sets the calling thread's own QoS class; no pointers are passed.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_BACKGROUND, 0);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn lower_thread_priority() {}
 
 /// A fetched calendar is shown even when saving it fails; the failure is shown too and counts
 /// against the poller.
@@ -458,6 +551,12 @@ mod tests {
     fn the_delay_is_two_seconds_on_the_tab_and_ten_elsewhere() {
         assert_eq!(agents_delay(true), ms(2_000));
         assert_eq!(agents_delay(false), ms(10_000));
+    }
+
+    #[test]
+    fn worktrees_poll_each_minute_on_the_tab_and_wait_elsewhere() {
+        assert_eq!(worktrees_delay(true), ms(60_000));
+        assert_eq!(worktrees_delay(false), Duration::MAX);
     }
 
     #[test]

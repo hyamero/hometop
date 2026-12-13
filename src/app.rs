@@ -29,7 +29,8 @@ use crate::keys::{Key, from_crossterm, is_quit, matches_shortcut, pasted};
 use crate::providers::detect_tools;
 use crate::state::{
     AgentStep, Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, disarm_stop,
-    handle_key, initial_state, record_agents, record_processes, record_stop, select_agent,
+    handle_key, initial_state, record_agents, record_processes, record_stop, record_worktrees,
+    select_agent, worktree_seeds,
 };
 use crate::ui::render::{Renderer, color_depth};
 use crate::view::wallpaper::{delay_ms, is_idle};
@@ -400,7 +401,13 @@ impl App {
                 };
             }
             Event::Github(Err(error)) => state.github.error = Some(error),
-            Event::Agents(snapshot) => record_agents(state, snapshot),
+            Event::Agents(snapshot) => {
+                if let Some(collectors) = &self.collectors {
+                    collectors.set_worktree_seeds(worktree_seeds(&snapshot));
+                }
+                record_agents(state, snapshot);
+            }
+            Event::Worktrees(list) => record_worktrees(state, list),
         }
         self.dashboard.changed();
         Ok(Turn::Continue)
