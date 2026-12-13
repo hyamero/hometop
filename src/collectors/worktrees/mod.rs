@@ -1,6 +1,7 @@
 //! Linked git worktrees: where they are, how big, and whether they are safe to remove.
 
 pub mod discover;
+pub mod measure;
 #[cfg(test)]
 mod testing;
 
