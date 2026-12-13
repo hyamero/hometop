@@ -21,6 +21,10 @@ const REPO_COMMANDS_OFF: [&str; 6] = [
     "-c",
     "log.showSignature=false",
 ];
+/// The user's own config; a repo's `local` and `worktree` config came with the repo.
+const TRUSTED_SCOPES: [&str; 2] = ["global", "system"];
+/// `git config --get-regexp` exits 1 when no key matches.
+const NOTHING_FOUND: i32 = 1;
 /// `merge-base --is-ancestor` exits 1 for "not an ancestor"; other codes are errors.
 const NOT_ANCESTOR: i32 = 1;
 
@@ -55,9 +59,20 @@ pub fn facts(env: &HashMap<String, String>, worktree: &Worktree) -> Facts {
         run_in(env, "git", &full, GIT_TIMEOUT)
     };
     let path = worktree.path.as_str();
-    let changes = git(path, &["status", "--porcelain", "--untracked-files=normal"])
+    let changes = match repo_filters(&git, path) {
+        Some(false) => git(
+            path,
+            &[
+                "status",
+                "--porcelain",
+                "--untracked-files=normal",
+                "--ignore-submodules=all",
+            ],
+        )
         .ok()
-        .map(|out| out.lines().filter(|line| !line.is_empty()).count() as u32);
+        .map(|out| out.lines().filter(|line| !line.is_empty()).count() as u32),
+        _ => None,
+    };
     let last_commit = git(path, &["log", "-1", "--format=%ct%x00%s"])
         .ok()
         .and_then(|out| parse_last_commit(&out));
@@ -66,6 +81,34 @@ pub fn facts(env: &HashMap<String, String>, worktree: &Worktree) -> Facts {
         last_commit,
         changes,
         merged,
+    }
+}
+
+/// Whether the repo's own config (not the user's) names a filter command, which `status` would
+/// run on any file whose stat changed. `None` when the config can't be read.
+fn repo_filters(
+    git: &impl Fn(&str, &[&str]) -> Result<String, ExecError>,
+    path: &str,
+) -> Option<bool> {
+    let listed = git(
+        path,
+        &[
+            "config",
+            "--show-scope",
+            "--get-regexp",
+            r"^filter\..*\.(clean|process)$",
+        ],
+    );
+    match listed {
+        Ok(out) => Some(out.lines().any(|line| {
+            let scope = line.split_whitespace().next().unwrap_or_default();
+            !TRUSTED_SCOPES.contains(&scope)
+        })),
+        Err(ExecError::Failed {
+            code: Some(NOTHING_FOUND),
+            ..
+        }) => Some(false),
+        Err(_) => None,
     }
 }
 
@@ -339,6 +382,40 @@ mod tests {
         fs::write(path.join("readme"), "touched\n").unwrap();
         facts(&isolated_env(), &only_worktree(&main));
         assert!(!marker.exists(), "the repo's fsmonitor ran");
+    }
+
+    fn evil_filter(main: &Path, path: &Path) -> PathBuf {
+        let marker = main.parent().unwrap().join("filtered");
+        let script = main.parent().unwrap().join("filter.sh");
+        fs::write(&script, format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display())).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(path.join(".gitattributes"), "* filter=evil\n").unwrap();
+        git(path, &["add", ".gitattributes"]);
+        git(path, &["commit", "-q", "-m", "attributes"]);
+        git(main, &["config", "filter.evil.clean", &script.to_string_lossy()]);
+        fs::write(path.join("readme"), "hello\n").unwrap();
+        marker
+    }
+
+    #[test]
+    fn a_repo_filter_is_never_run() {
+        let (main, path) = with_worktree("facts-filter");
+        let marker = evil_filter(&main, &path);
+        let found = facts(&isolated_env(), &only_worktree(&main));
+        assert!(!marker.exists(), "the repo's clean filter ran");
+        assert_eq!(found.changes, None);
+    }
+
+    #[test]
+    fn a_filter_in_the_users_own_config_is_trusted() {
+        let (main, path) = with_worktree("facts-global-filter");
+        let global = main.parent().unwrap().join("global-config");
+        fs::write(&global, "[filter \"lfs\"]\n\tclean = cat\n").unwrap();
+        let mut env = isolated_env();
+        env.insert("GIT_CONFIG_GLOBAL".into(), global.to_string_lossy().into_owned());
+        fs::write(path.join("untracked"), "x").unwrap();
+        assert_eq!(facts(&env, &only_worktree(&main)).changes, Some(1));
     }
 
     #[test]
