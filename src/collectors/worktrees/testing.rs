@@ -53,6 +53,13 @@ pub fn repo(tag: &str) -> (PathBuf, PathBuf) {
 pub fn add_worktree(main: &Path, path: &Path, branch: &str) {
     git(
         main,
-        &["worktree", "add", "-q", "-b", branch, &path.to_string_lossy()],
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            branch,
+            &path.to_string_lossy(),
+        ],
     );
 }
