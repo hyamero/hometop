@@ -199,52 +199,12 @@ mod tests {
         }
     }
 
-    struct Shared(Arc<std::sync::Mutex<Vec<ProcInfo>>>, Arc<AtomicUsize>);
+    /// A fake process table tests change between runs, counting its listings.
+    struct Shared(Arc<std::sync::Mutex<FakeProcesses>>, Arc<AtomicUsize>);
 
     impl ProcessTable for Shared {
         fn list(&self) -> Vec<ProcInfo> {
             self.1.fetch_add(1, Ordering::Relaxed);
-            self.0.lock().unwrap().clone()
-        }
-        fn path(&self, _: u32) -> Option<PathBuf> {
-            None
-        }
-        fn args(&self, _: u32) -> Vec<String> {
-            Vec::new()
-        }
-        fn cwd(&self, _: u32) -> Option<PathBuf> {
-            None
-        }
-        fn open_files(&self, _: u32) -> Vec<PathBuf> {
-            Vec::new()
-        }
-        fn listening(&self, _: u32) -> Vec<Listener> {
-            Vec::new()
-        }
-    }
-
-    fn shared(
-        procs: &[ProcInfo],
-    ) -> (
-        Shared,
-        Arc<std::sync::Mutex<Vec<ProcInfo>>>,
-        Arc<AtomicUsize>,
-    ) {
-        let list = Arc::new(std::sync::Mutex::new(procs.to_vec()));
-        let calls = Arc::new(AtomicUsize::new(0));
-        (Shared(Arc::clone(&list), Arc::clone(&calls)), list, calls)
-    }
-
-    const OWN: Own = Own {
-        pid: 9000,
-        pgid: 9000,
-        uid: 501,
-    };
-
-    struct SharedFake(Arc<std::sync::Mutex<FakeProcesses>>);
-
-    impl ProcessTable for SharedFake {
-        fn list(&self) -> Vec<ProcInfo> {
             self.0.lock().unwrap().list()
         }
         fn path(&self, pid: u32) -> Option<PathBuf> {
@@ -263,6 +223,37 @@ mod tests {
             self.0.lock().unwrap().listening(pid)
         }
     }
+
+    fn shared_fake(
+        fake: FakeProcesses,
+    ) -> (
+        Shared,
+        Arc<std::sync::Mutex<FakeProcesses>>,
+        Arc<AtomicUsize>,
+    ) {
+        let fake = Arc::new(std::sync::Mutex::new(fake));
+        let calls = Arc::new(AtomicUsize::new(0));
+        (Shared(Arc::clone(&fake), Arc::clone(&calls)), fake, calls)
+    }
+
+    fn shared(
+        procs: &[ProcInfo],
+    ) -> (
+        Shared,
+        Arc<std::sync::Mutex<FakeProcesses>>,
+        Arc<AtomicUsize>,
+    ) {
+        shared_fake(FakeProcesses {
+            procs: procs.to_vec(),
+            ..FakeProcesses::default()
+        })
+    }
+
+    const OWN: Own = Own {
+        pid: 9000,
+        pgid: 9000,
+        uid: 501,
+    };
 
     fn node_server(fake: &mut FakeProcesses, pid: u32, ppid: u32) {
         fake.procs.push(ProcInfo {
@@ -301,7 +292,7 @@ mod tests {
         let first = collector.run(PROC_START + 60_000.0);
         assert_eq!(first.sessions.len(), 1);
         assert!(first.finished_today.is_empty());
-        list.lock().unwrap().clear();
+        list.lock().unwrap().procs.clear();
         assert!(
             collector
                 .run(PROC_START + 62_000.0)
@@ -327,14 +318,14 @@ mod tests {
         let (table, list, _) = shared(&[claude_proc(101)]);
         let mut collector = AgentsCollector::new(env, Box::new(table));
         collector.run(PROC_START + 60_000.0);
-        let alive = list.lock().unwrap().clone();
-        list.lock().unwrap().clear();
+        let alive = list.lock().unwrap().procs.clone();
+        list.lock().unwrap().procs.clear();
         collector.run(PROC_START + 62_000.0);
-        *list.lock().unwrap() = alive.clone();
+        list.lock().unwrap().procs = alive.clone();
         let back = collector.run(PROC_START + 64_000.0);
         assert_eq!(back.sessions.len(), 1);
         assert!(back.finished_today.is_empty());
-        list.lock().unwrap().clear();
+        list.lock().unwrap().procs.clear();
         collector.run(PROC_START + 66_000.0);
         assert!(
             collector
@@ -343,9 +334,9 @@ mod tests {
                 .iter()
                 .any(|done| done.id == "claude:s101")
         );
-        *list.lock().unwrap() = alive;
+        list.lock().unwrap().procs = alive;
         collector.run(PROC_START + 70_000.0);
-        list.lock().unwrap().clear();
+        list.lock().unwrap().procs.clear();
         collector.run(PROC_START + 72_000.0);
         let last = collector.run(PROC_START + 74_000.0);
         assert_eq!(last.finished_today.len(), 1);
@@ -361,7 +352,7 @@ mod tests {
         let (table, list, _) = shared(&[claude_proc(101), claude_proc(102), claude_proc(103)]);
         let mut collector = AgentsCollector::new(env, Box::new(table));
         collector.run(PROC_START + 60_000.0);
-        list.lock().unwrap().clear();
+        list.lock().unwrap().procs.clear();
         collector.run(PROC_START + 62_000.0);
         let ids: Vec<String> = collector
             .run(PROC_START + 64_000.0)
@@ -380,7 +371,7 @@ mod tests {
         let (table, list, _) = shared(&[claude_proc(101)]);
         let mut collector = AgentsCollector::new(env, Box::new(table));
         collector.run(PROC_START + 60_000.0);
-        list.lock().unwrap().clear();
+        list.lock().unwrap().procs.clear();
         collector.run(PROC_START + 62_000.0);
         assert_eq!(collector.run(PROC_START + 64_000.0).finished_today.len(), 1);
         assert!(
@@ -453,7 +444,7 @@ mod tests {
         let env = home("agents-servers");
         let mut fake = FakeProcesses::default();
         node_server(&mut fake, 300, 1);
-        let table = SharedFake(Arc::new(std::sync::Mutex::new(fake)));
+        let (table, _, _) = shared_fake(fake);
         let mut collector = AgentsCollector::with_own(env, Box::new(table), OWN);
         let snapshot = collector.run(PROC_START + 60_000.0);
         assert_eq!(snapshot.servers.len(), 1);
@@ -468,9 +459,8 @@ mod tests {
         let mut fake = FakeProcesses::default();
         fake.procs.push(claude_proc(101));
         node_server(&mut fake, 300, 101);
-        let shared = Arc::new(std::sync::Mutex::new(fake));
-        let mut collector =
-            AgentsCollector::with_own(env, Box::new(SharedFake(Arc::clone(&shared))), OWN);
+        let (table, shared, _) = shared_fake(fake);
+        let mut collector = AgentsCollector::with_own(env, Box::new(table), OWN);
         let first = collector.run(PROC_START + 60_000.0);
         assert!(matches!(
             first.servers[0].launched_by,
@@ -497,9 +487,8 @@ mod tests {
         let mut fake = FakeProcesses::default();
         fake.procs.push(claude_proc(101));
         node_server(&mut fake, 300, 101);
-        let shared = Arc::new(std::sync::Mutex::new(fake));
-        let mut collector =
-            AgentsCollector::with_own(env, Box::new(SharedFake(Arc::clone(&shared))), OWN);
+        let (table, shared, _) = shared_fake(fake);
+        let mut collector = AgentsCollector::with_own(env, Box::new(table), OWN);
         collector.run(PROC_START + 60_000.0);
         let agent = shared.lock().unwrap().procs[0].clone();
         {
