@@ -25,6 +25,9 @@ pub struct Cache {
     pub repos: Vec<String>,
     /// By worktree path.
     pub sizes: BTreeMap<String, Measured>,
+    /// When a walk last ran out of time or entries, by worktree path.
+    #[serde(default)]
+    pub failed: BTreeMap<String, f64>,
 }
 
 pub fn load_cache(dir: &Path) -> Cache {
