@@ -20,7 +20,8 @@ const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "nu", "tcsh", "k
 const TERMINAL_HOSTS: [&str; 5] = ["tmux", "screen", "zellij", "sshd", "login"];
 const RUNTIMES: [&str; 5] = ["node", "bun", "deno", "ruby", "php"];
 const APP_MARKER: &str = ".app/Contents/";
-/// Framework Python runs from a `Python.app` inside its `.framework`, which is no app.
+/// Framework Python runs from a `Python.app` inside its `.framework`, which is no app; a
+/// framework inside an app is still that app's.
 const FRAMEWORK_MARKER: &str = ".framework/";
 const DOCKER_MARKER: &str = "/Docker.app/";
 const ELSEWHERE: &str = "its group is led elsewhere";
@@ -113,7 +114,7 @@ pub fn scan(
         }
 
         let chain = ancestors(&table.by_pid, proc);
-        if started_by_app(procs, &chain, &agent_pids) {
+        if started_by_app(procs, &chain, &agent_pids, home) {
             continue;
         }
         let args = procs.args(proc.pid);
@@ -167,7 +168,8 @@ fn is_docker(exe: &Path) -> bool {
 
 fn in_app_bundle(exe: &Path) -> bool {
     let text = exe.to_string_lossy();
-    text.contains(APP_MARKER) && !text.contains(FRAMEWORK_MARKER)
+    text.split_once(APP_MARKER)
+        .is_some_and(|(outside, _)| !outside.contains(FRAMEWORK_MARKER))
 }
 
 fn is_agent_cli(exe: &Path, home: &Path) -> bool {
@@ -195,17 +197,25 @@ fn is_terminal(proc: &ProcInfo) -> bool {
 }
 
 /// An app met above a listener before any shell, terminal host or agent started it itself: the
-/// listener is one of its helpers, not a server someone ran.
+/// listener is one of its helpers, not a server someone ran. An agent CLI counts even while its
+/// session is missing from this run.
 fn started_by_app(
     procs: &dyn ProcessTable,
     chain: &[&ProcInfo],
     agent_pids: &HashSet<u32>,
+    home: &Path,
 ) -> bool {
     for ancestor in chain {
         if agent_pids.contains(&ancestor.pid) || is_terminal(ancestor) {
             return false;
         }
-        if procs.path(ancestor.pid).is_some_and(|exe| is_app(&exe)) {
+        let Some(exe) = procs.path(ancestor.pid) else {
+            continue;
+        };
+        if is_agent_cli(&exe, home) || runs_agent_cli(&exe, &procs.args(ancestor.pid)) {
+            return false;
+        }
+        if is_app(&exe) {
             return true;
         }
     }
