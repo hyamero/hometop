@@ -66,6 +66,20 @@ pub fn compact_bytes(bytes: f64) -> String {
     format!("{}{}", to_fixed(value, digits), BYTE_UNITS[unit])
 }
 
+const DISK_UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+
+/// Disk space in decimal units, as Finder shows it: `684 MB`, `5.9 GB`, `19 GB`.
+pub fn disk_size(bytes: u64) -> String {
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1000.0 && unit < DISK_UNITS.len() - 1 {
+        value /= 1000.0;
+        unit += 1;
+    }
+    let digits = if unit > 0 && value < 10.0 { 1 } else { 0 };
+    format!("{} {}", to_fixed(value, digits), DISK_UNITS[unit])
+}
+
 pub fn age_text(ms: f64) -> String {
     let minutes = (ms / 60_000.0).floor();
     if minutes < 1.0 {
@@ -132,6 +146,17 @@ pub fn uptime_text(seconds: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn disk_sizes_read_in_decimal_units() {
+        assert_eq!(disk_size(0), "0 B");
+        assert_eq!(disk_size(512_000), "512 KB");
+        assert_eq!(disk_size(684_000_000), "684 MB");
+        assert_eq!(disk_size(5_904_000_000), "5.9 GB");
+        assert_eq!(disk_size(19_219_000_000), "19 GB");
+        assert_eq!(disk_size(1_500_000_000_000), "1.5 TB");
+    }
+
     use super::*;
 
     #[test]

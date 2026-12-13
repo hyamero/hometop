@@ -46,10 +46,10 @@ pub const TABS: [TabSpec; 3] = [
         label: "Agents",
         rows: &[
             &["agents", SESSION_BOX],
-            &["servers"],
+            &["servers", "worktrees"],
             &["limits", "history"],
         ],
-        drop: &["history", "servers", "limits"],
+        drop: &["history", "worktrees", "servers", "limits"],
         wallpaper_before: None,
     },
 ];
@@ -83,6 +83,7 @@ mod tests {
                 "agents",
                 "session",
                 "servers",
+                "worktrees",
                 "limits",
                 "history",
                 "wallpaper"

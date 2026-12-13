@@ -520,6 +520,37 @@ pub fn worktree_order(state: &State) -> Vec<&Worktree> {
     shown
 }
 
+/// Something running inside a worktree, which removing it would pull the floor from under.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Use {
+    Agent { tool: ToolId, title: String },
+    Server { port: u16 },
+}
+
+/// The shown sessions and the servers whose folder is inside `worktree`.
+pub fn uses(state: &State, worktree: &Worktree) -> Vec<Use> {
+    let inside = |cwd: &str| {
+        let cwd = std::path::Path::new(cwd);
+        !worktree.path.is_empty()
+            && (cwd.starts_with(&worktree.path) || cwd.starts_with(&worktree.real_path))
+    };
+    let agents = agent_order(state)
+        .into_iter()
+        .filter(|session| inside(&session.cwd))
+        .map(|session| Use::Agent {
+            tool: session.tool,
+            title: session
+                .title
+                .clone()
+                .unwrap_or_else(|| session.project.clone()),
+        });
+    let servers = server_order(state)
+        .into_iter()
+        .filter(|server| inside(&server.cwd))
+        .flat_map(|server| server.ports.iter().map(|&port| Use::Server { port }));
+    agents.chain(servers).collect()
+}
+
 /// The folders the worktrees poller starts from: where every session and server runs.
 pub fn worktree_seeds(snapshot: &AgentsSnapshot) -> Vec<PathBuf> {
     let cwds = snapshot
