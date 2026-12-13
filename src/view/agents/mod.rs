@@ -6,12 +6,15 @@ mod list;
 mod server;
 mod servers;
 mod session;
+mod worktree;
 mod worktrees;
 
 use ratatui::layout::Rect;
 
 use crate::core::types::ToolId;
-use crate::state::{State, selected_server, server_order, visible_tools, worktree_order};
+use crate::state::{
+    State, selected_server, selected_worktree, server_order, visible_tools, worktree_order,
+};
 use crate::view::ai::{ModelRow, model_rows};
 use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
 use crate::view::palette::Inks;
@@ -125,6 +128,9 @@ impl BoxViews for Agents<'_> {
         let (state, look) = (self.state, self.look);
         match id {
             "agents" => list::draw_list(out, rect, number, state, look),
+            "session" if selected_worktree(state).is_some() => {
+                worktree::draw_worktree(out, rect, number, state, look)
+            }
             "session" if selected_server(state).is_some() => {
                 server::draw_server(out, rect, number, state, look)
             }
@@ -210,7 +216,7 @@ mod tests {
     fn selected(app: &App) -> Option<&str> {
         match app.state.agents.selected.as_ref()? {
             Selected::Session(id) => Some(id),
-            Selected::Server { .. } => None,
+            Selected::Server { .. } | Selected::Worktree { .. } => None,
         }
     }
 

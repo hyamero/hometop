@@ -4,10 +4,13 @@ use ratatui::layout::Rect;
 
 use crate::collectors::worktrees::Worktree;
 use crate::core::format::{disk_size, span_text};
-use crate::state::{State, Use, uses, worktree_order};
+use crate::state::{
+    State, Use, agent_order, selected_worktree, server_order, uses, worktree_order,
+};
 use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::Surface;
+use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
 use crate::view::palette::{
     AMBER, DIM, GREEN, Inks, MUTED, PANEL, RAISED, TEAL, TEXT, WHITE, ink, tool_color,
@@ -270,7 +273,11 @@ pub(super) fn draw_worktrees(
             marks: marks_of(worktree, &uses(state, worktree)),
         })
         .collect();
-    let selected_at: Option<usize> = None;
+    let chosen = selected_worktree(state);
+    let selected_at = worktrees
+        .iter()
+        .position(|worktree| chosen.is_some_and(|chosen| std::ptr::eq(*worktree, chosen)));
+    let before = agent_order(state).len() + server_order(state).len();
     let height = usize::from(inner.height);
     let first = scroll(selected_at, height);
     let visible = &rows[first..(first + height).min(rows.len())];
@@ -284,6 +291,13 @@ pub(super) fn draw_worktrees(
             row,
             selected_at == Some(first + offset),
             &columns,
+        );
+        out.clicks.on_cells(
+            i32::from(inner.x) - 1,
+            y,
+            i32::from(inner.width) + 2,
+            1,
+            Action::SelectAgent(before + first + offset),
         );
     }
 }
@@ -408,6 +422,34 @@ mod tests {
         let screen = lines(&buf).join("\n");
         assert!(screen.contains("prune"), "{screen}");
         assert!(screen.contains(" 9h"), "{screen}");
+    }
+
+    #[test]
+    fn the_selected_worktree_is_raised_and_marked() {
+        let mut state = four();
+        state.agents.selected = Some(crate::state::Selected::Worktree {
+            path: "/Users/octo/work/infra".into(),
+        });
+        let buf = worktrees_box(&state, 70, 6);
+        let (x, y) = find(&buf, "684 MB").expect("the row");
+        assert!(lines(&buf)[usize::from(y)].contains('▸'));
+        assert_eq!(rgb_of(buf[(x, y)].bg), Some(crate::view::palette::RAISED));
+    }
+
+    #[test]
+    fn clicking_a_worktree_selects_it() {
+        let mut state = four();
+        state.tab = 2;
+        let mut app = crate::view::testing::App::open(state, 120, 40);
+        let (x, y) = app.find("684 MB").expect("the row");
+        app.click(x, y);
+        assert_eq!(
+            app.state.agents.selected,
+            Some(crate::state::Selected::Worktree {
+                path: "/Users/octo/work/infra".into()
+            })
+        );
+        assert!(app.text().contains("²worktree"), "{}", app.text());
     }
 
     #[test]

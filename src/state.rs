@@ -265,6 +265,9 @@ pub enum Selected {
         pid: u32,
         port: u16,
     },
+    Worktree {
+        path: String,
+    },
 }
 
 /// `Armed` and `Sent` carry the target shown when `x` was first pressed, which a later read may
@@ -427,7 +430,7 @@ fn keep_selection(
                 .map(|session| Selected::Session(session.id.clone()));
             state.agents.selected = successor.or(last_session);
         }
-        None => {}
+        Some(Selected::Worktree { .. }) | None => {}
     }
 }
 
@@ -503,7 +506,30 @@ pub fn server_order(state: &State) -> Vec<&DevServer> {
 }
 
 pub fn record_worktrees(state: &mut State, list: Vec<Worktree>) {
+    let Some(Selected::Worktree { path }) = state.agents.selected.clone() else {
+        state.worktrees = list;
+        return;
+    };
+    let old_row = worktree_order(state)
+        .iter()
+        .position(|worktree| worktree.path == path);
     state.worktrees = list;
+    let order = worktree_order(state);
+    if order.iter().any(|worktree| worktree.path == path) {
+        return;
+    }
+    let successor = old_row
+        .and_then(|row| order.get(row).or(order.last()))
+        .map(|worktree| Selected::Worktree {
+            path: worktree.path.clone(),
+        });
+    let last_server = server_order(state)
+        .last()
+        .map(|server| server_selection(server));
+    let last_session = agent_order(state)
+        .last()
+        .map(|session| Selected::Session(session.id.clone()));
+    state.agents.selected = successor.or(last_server).or(last_session);
 }
 
 /// Worktrees in the order the tab draws them: missing ones (pure clutter), then the biggest,
@@ -569,7 +595,7 @@ pub fn worktree_seeds(snapshot: &AgentsSnapshot) -> Vec<PathBuf> {
 }
 
 pub fn agent_rows(state: &State) -> usize {
-    agent_order(state).len() + server_order(state).len()
+    agent_order(state).len() + server_order(state).len() + worktree_order(state).len()
 }
 
 /// The row the Agents tab marks: the selected one's, or the first while none is selected.
@@ -584,6 +610,10 @@ fn selected_row(state: &State) -> usize {
             selected_server_row(&server_order(state), &state.agents.selected)
                 .map_or(0, |row| sessions.len() + row)
         }
+        Some(Selected::Worktree { path }) => worktree_order(state)
+            .iter()
+            .position(|worktree| &worktree.path == path)
+            .map_or(0, |row| sessions.len() + server_order(state).len() + row),
         None => 0,
     }
 }
@@ -595,6 +625,12 @@ pub fn selected_agent(state: &State) -> Option<&AgentSession> {
 pub fn selected_server(state: &State) -> Option<&DevServer> {
     let row = selected_row(state).checked_sub(agent_order(state).len())?;
     server_order(state).get(row).copied()
+}
+
+pub fn selected_worktree(state: &State) -> Option<&Worktree> {
+    let before = agent_order(state).len() + server_order(state).len();
+    let row = selected_row(state).checked_sub(before)?;
+    worktree_order(state).get(row).copied()
 }
 
 /// Whether the selection moved.
@@ -612,14 +648,21 @@ pub fn select_agent(state: &mut State, step: AgentStep) -> bool {
     select_agent_row(state, target)
 }
 
-/// Selects `row` of the sessions then the servers; whether the selection moved.
+/// Selects `row` of the sessions, then the servers, then the worktrees; whether the selection
+/// moved.
 pub fn select_agent_row(state: &mut State, row: usize) -> bool {
     let sessions = agent_order(state);
+    let servers = server_order(state);
     let selected = match row.checked_sub(sessions.len()) {
         None => Selected::Session(sessions[row].id.clone()),
-        Some(server_row) => match server_order(state).get(server_row) {
+        Some(server_row) => match servers.get(server_row) {
             Some(server) => server_selection(server),
-            None => return false,
+            None => match worktree_order(state).get(server_row - servers.len()) {
+                Some(worktree) => Selected::Worktree {
+                    path: worktree.path.clone(),
+                },
+                None => return false,
+            },
         },
     };
     let moved = state.agents.selected.as_ref() != Some(&selected);
@@ -2140,5 +2183,89 @@ mod tests {
             worktree_seeds(&agents),
             [PathBuf::from("/g"), PathBuf::from("/s")]
         );
+    }
+
+    fn with_worktrees(paths: &[(&str, u64)]) -> State {
+        let mut state = with_servers(vec![server(2, 9000, false, alone())]);
+        let list = paths
+            .iter()
+            .map(|&(path, size)| worktree(path, Some(size), false))
+            .collect();
+        record_worktrees(&mut state, list);
+        state
+    }
+
+    fn worktree_path(state: &State) -> Option<&str> {
+        selected_worktree(state).map(|w| w.path.as_str())
+    }
+
+    #[test]
+    fn the_cursor_runs_from_servers_into_worktrees() {
+        let mut state = with_worktrees(&[("/small", 1), ("/big", 9)]);
+        assert_eq!(agent_rows(&state), 4);
+        assert!(select_agent_row(&mut state, 1));
+        assert!(selected_server(&state).is_some());
+        assert!(select_agent(&mut state, AgentStep::Down));
+        assert_eq!(
+            state.agents.selected,
+            Some(Selected::Worktree {
+                path: "/big".to_string()
+            })
+        );
+        assert!(selected_server(&state).is_none() && selected_agent(&state).is_none());
+        assert!(select_agent(&mut state, AgentStep::Down));
+        assert_eq!(worktree_path(&state), Some("/small"));
+        assert!(select_agent(&mut state, AgentStep::Up));
+        assert!(select_agent(&mut state, AgentStep::Up));
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(2));
+        assert_eq!(worktree_path(&state), None);
+    }
+
+    #[test]
+    fn end_selects_the_last_worktree() {
+        let mut state = with_worktrees(&[("/small", 1), ("/big", 9)]);
+        assert!(select_agent(&mut state, AgentStep::Last));
+        assert_eq!(worktree_path(&state), Some("/small"));
+    }
+
+    #[test]
+    fn a_vanished_worktree_hands_the_cursor_on() {
+        let mut state = with_worktrees(&[("/a", 3), ("/b", 2), ("/c", 1)]);
+        assert!(select_agent_row(&mut state, 3));
+        assert_eq!(worktree_path(&state), Some("/b"));
+        record_worktrees(
+            &mut state,
+            vec![
+                worktree("/a", Some(3), false),
+                worktree("/c", Some(1), false),
+            ],
+        );
+        assert_eq!(worktree_path(&state), Some("/c"));
+        record_worktrees(&mut state, vec![worktree("/a", Some(3), false)]);
+        assert_eq!(worktree_path(&state), Some("/a"));
+        record_worktrees(&mut state, Vec::new());
+        assert_eq!(selected_server(&state).map(|s| s.pid), Some(2));
+    }
+
+    #[test]
+    fn a_selected_worktree_stays_put_as_sizes_reorder() {
+        let mut state = with_worktrees(&[("/a", 3), ("/b", 2)]);
+        assert!(select_agent_row(&mut state, 3));
+        record_worktrees(
+            &mut state,
+            vec![
+                worktree("/a", Some(1), false),
+                worktree("/b", Some(5), false),
+            ],
+        );
+        assert_eq!(worktree_path(&state), Some("/b"));
+    }
+
+    #[test]
+    fn x_on_a_worktree_does_nothing() {
+        let mut state = with_worktrees(&[("/a", 3)]);
+        assert!(select_agent(&mut state, AgentStep::Last));
+        assert!(!press(&mut state, "x"));
+        assert!(state.agents.stop.is_none());
     }
 }
