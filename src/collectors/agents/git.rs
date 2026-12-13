@@ -11,10 +11,29 @@ const FORBIDDEN_IN_REF: &str = "~^:?*[\\";
 /// A relative or empty `cwd` would be read from hometop's own folder, so it has no branch.
 pub fn branch(cwd: &Path) -> Option<String> {
     let (root, dot_git) = find_repo(cwd)?;
+    branch_of(root, &dot_git)
+}
+
+pub struct Repo {
+    /// The folder holding the repository, which is `cwd` itself when it is the top.
+    pub root: PathBuf,
+    pub branch: Option<String>,
+}
+
+/// The repository holding `cwd`, found by the same walk as `branch`.
+pub fn repo(cwd: &Path) -> Option<Repo> {
+    let (root, dot_git) = find_repo(cwd)?;
+    Some(Repo {
+        root: root.to_path_buf(),
+        branch: branch_of(root, &dot_git),
+    })
+}
+
+fn branch_of(root: &Path, dot_git: &Path) -> Option<String> {
     let head = if dot_git.is_dir() {
         dot_git.join("HEAD")
     } else {
-        let pointer = read_small(&dot_git)?;
+        let pointer = read_small(dot_git)?;
         let gitdir = pointer
             .lines()
             .find_map(|line| line.strip_prefix("gitdir:"))?;
@@ -29,11 +48,6 @@ pub fn branch(cwd: &Path) -> Option<String> {
             .filter(|hash| hash.bytes().all(|byte| byte.is_ascii_hexdigit()))?,
     };
     is_showable(shown).then(|| shown.to_string())
-}
-
-/// The folder holding the repository `cwd` is in, or `cwd` itself when it is the top.
-pub fn root(cwd: &Path) -> Option<PathBuf> {
-    find_repo(cwd).map(|(root, _)| root.to_path_buf())
 }
 
 fn find_repo(cwd: &Path) -> Option<(&Path, PathBuf)> {
@@ -145,6 +159,10 @@ mod tests {
         fs::create_dir_all(fifo_head.join(".git")).unwrap();
         make_fifo(&fifo_head.join(".git/HEAD"));
         assert_eq!(branch(&fifo_head), None);
+    }
+
+    fn root(cwd: &Path) -> Option<PathBuf> {
+        repo(cwd).map(|repo| repo.root)
     }
 
     #[test]

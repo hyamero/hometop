@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::common::project_name;
 use super::git;
@@ -71,9 +71,9 @@ pub fn scan(
         if proc.uid != own.uid || proc.pid == own.pid || agent_pids.contains(&proc.pid) {
             continue;
         }
-        let Some(exe) = procs.path(proc.pid) else {
-            continue;
-        };
+        let exe = procs
+            .path(proc.pid)
+            .unwrap_or_else(|| PathBuf::from(&proc.name));
         if is_hidden(&exe, home) {
             continue;
         }
@@ -82,9 +82,9 @@ pub fn scan(
             continue;
         }
         let cwd = procs.cwd(proc.pid).unwrap_or_default();
-        let root = git::root(&cwd);
+        let (root, branch) =
+            git::repo(&cwd).map_or((None, None), |repo| (Some(repo.root), repo.branch));
         let project = project_name(&root.as_deref().unwrap_or(&cwd).to_string_lossy());
-        let branch = git::branch(&cwd);
         let cwd = cwd.to_string_lossy().into_owned();
         let base = DevServer {
             pid: proc.pid,
@@ -406,18 +406,19 @@ fn program(exe: &Path, args: &[String]) -> (String, usize) {
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     let rest = args.get(1..).unwrap_or_default();
     let is_python = file.to_ascii_lowercase().starts_with("python");
-    if is_python && let Some(at) = rest.iter().position(|arg| arg == "-m") {
-        match rest.get(at + 1) {
+    if !is_python && !RUNTIMES.contains(&file.as_str()) {
+        return (file, 0);
+    }
+    let named_at = rest
+        .iter()
+        .position(|arg| !arg.starts_with('-') || (is_python && arg == "-m"));
+    match named_at {
+        Some(at) if rest[at] == "-m" => match rest.get(at + 1) {
             Some(module) => (module.clone(), at + 2),
             None => (file, rest.len()),
-        }
-    } else if is_python || RUNTIMES.contains(&file.as_str()) {
-        match rest.iter().position(|arg| !arg.starts_with('-')) {
-            Some(at) => (script_name(&rest[at]), at + 1),
-            None => (file, rest.len()),
-        }
-    } else {
-        (file, 0)
+        },
+        Some(at) => (script_name(&rest[at]), at + 1),
+        None => (file, rest.len()),
     }
 }
 
