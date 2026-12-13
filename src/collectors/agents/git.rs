@@ -39,7 +39,12 @@ fn branch_of(root: &Path, dot_git: &Path) -> Option<String> {
             .find_map(|line| line.strip_prefix("gitdir:"))?;
         root.join(gitdir.trim()).join("HEAD")
     };
-    let head = read_small(&head)?;
+    head_branch(&head)
+}
+
+/// The branch a `HEAD` file names, or the short hash of a detached head.
+pub(crate) fn head_branch(head: &Path) -> Option<String> {
+    let head = read_small(head)?;
     let head = head.trim();
     let shown = match head.strip_prefix("ref: refs/heads/") {
         Some(name) => name,
@@ -50,7 +55,7 @@ fn branch_of(root: &Path, dot_git: &Path) -> Option<String> {
     is_showable(shown).then(|| shown.to_string())
 }
 
-fn find_repo(cwd: &Path) -> Option<(&Path, PathBuf)> {
+pub(crate) fn find_repo(cwd: &Path) -> Option<(&Path, PathBuf)> {
     if !cwd.is_absolute() {
         return None;
     }
@@ -62,7 +67,7 @@ fn find_repo(cwd: &Path) -> Option<(&Path, PathBuf)> {
 }
 
 /// A regular file of at most `MAX_FILE_BYTES`; anything else could block or be huge.
-fn read_small(path: &Path) -> Option<String> {
+pub(crate) fn read_small(path: &Path) -> Option<String> {
     let meta = fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
         return None;

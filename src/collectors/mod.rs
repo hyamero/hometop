@@ -5,3 +5,4 @@ pub mod github;
 pub mod procs;
 pub mod system;
 pub mod temps;
+pub mod worktrees;
