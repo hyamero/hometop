@@ -57,12 +57,18 @@ pub struct Volume {
     pub mount: String,
     pub used: f64,
     pub size: f64,
+    /// Bytes a second its disk read and wrote, once there are two readings to compare.
+    #[serde(default)]
+    pub io: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Battery {
     pub percent: f64,
     pub charging: bool,
+    #[serde(default)]
+    pub minutes_left: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -88,6 +94,34 @@ pub struct SystemSample {
     pub gpu: Option<f64>,
     pub pressure: Option<Pressure>,
     pub uptime: f64,
+    #[serde(default)]
+    pub cpu_name: Option<String>,
+    /// The 1, 5 and 15 minute load averages.
+    #[serde(default)]
+    pub load: Option<[f64; 3]>,
+    /// Each fan's rpm; empty on a Mac without fans.
+    #[serde(default)]
+    pub fans: Vec<f64>,
+    /// Pages swapped in and out a second.
+    #[serde(default)]
+    pub swap_rate: f64,
+    #[serde(default)]
+    pub gpu_cores: Option<u32>,
+    /// The GPU's clock while busy.
+    #[serde(default)]
+    pub gpu_mhz: Option<f64>,
+    #[serde(default)]
+    pub gpu_watts: Option<f64>,
+    /// Bytes a second read from and written to the volumes' disks.
+    #[serde(default)]
+    pub disk_read: Option<f64>,
+    #[serde(default)]
+    pub disk_write: Option<f64>,
+    /// Bytes received and sent since boot.
+    #[serde(default)]
+    pub net_received: f64,
+    #[serde(default)]
+    pub net_sent: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

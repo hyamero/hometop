@@ -1,6 +1,9 @@
 //! Machine stats for the System tab, read from the kernel instead of
 //! `vm_stat`, `sysctl`, `netstat`, `df`, `pmset` and `ioreg`, with each command's arithmetic kept.
 
+use crate::collectors::disk_io::DiskIoReader;
+use crate::collectors::gpu::{GpuReader, gpu_cores};
+use crate::collectors::smc::Smc;
 use crate::core::num::{js_max, js_round};
 use crate::state::{Battery, Memory, Pressure, SystemSample, Volume};
 use libc::{
@@ -24,7 +27,7 @@ use objc2_core_foundation::{
 use objc2_io_kit::{
     IOPSCopyPowerSourcesInfo, IOPSCopyPowerSourcesList, IOPSGetPowerSourceDescription,
     kIOPSCurrentCapacityKey, kIOPSIsChargedKey, kIOPSIsChargingKey, kIOPSIsFinishingChargeKey,
-    kIOPSMaxCapacityKey, kIOPSNameKey,
+    kIOPSMaxCapacityKey, kIOPSNameKey, kIOPSTimeToEmptyKey,
 };
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
@@ -55,6 +58,25 @@ pub struct VmStats {
     pub compressor: u64,
     /// "File-backed pages"
     pub file_backed: u64,
+    /// "Swapins"
+    pub swapins: u64,
+    /// "Swapouts"
+    pub swapouts: u64,
+}
+
+/// Pages swapped in and out a second between two readings; a counter that went back reads as none.
+pub fn swap_rate(before: &VmStats, after: &VmStats, seconds: f64) -> f64 {
+    if seconds <= 0.0 {
+        return 0.0;
+    }
+    let swaps = |stats: &VmStats| stats.swapins.saturating_add(stats.swapouts);
+    swaps(after).saturating_sub(swaps(before)) as f64 / seconds
+}
+
+/// The chip or processor name without the vendor Apple prefixes it with.
+pub fn cpu_model(brand: &str) -> String {
+    let brand = brand.trim();
+    brand.strip_prefix("Apple ").unwrap_or(brand).to_string()
 }
 
 /// Splits memory into Activity Monitor's categories. Swap comes from its own sysctl,
@@ -210,6 +232,7 @@ pub struct PowerSource {
     pub is_charging: Option<bool>,
     pub is_charged: bool,
     pub is_finishing_charge: bool,
+    pub minutes_to_empty: Option<i32>,
 }
 
 /// The first internal battery with a percentage.
@@ -230,9 +253,14 @@ pub fn battery_from_sources(sources: &[PowerSource]) -> Option<Battery> {
             .unsigned_abs();
         let charging =
             source.is_charging == Some(true) && !source.is_finishing_charge && !source.is_charged;
+        let minutes_left = source
+            .minutes_to_empty
+            .filter(|&minutes| minutes > 0 && !charging)
+            .map(f64::from);
         Some(Battery {
             percent: f64::from(percent),
             charging,
+            minutes_left,
         })
     })
 }
@@ -329,6 +357,8 @@ fn read_vm_stats(page_size: u64) -> VmStats {
         wired: stats.wire_count.into(),
         compressor: stats.compressor_page_count.into(),
         file_backed: stats.external_page_count.into(),
+        swapins: stats.swapins,
+        swapouts: stats.swapouts,
     }
 }
 
@@ -355,6 +385,47 @@ unsafe fn sysctl_value<T>(name: &CStr) -> Option<T> {
 fn read_total_memory() -> f64 {
     // SAFETY: `hw.memsize` is a u64.
     unsafe { sysctl_value::<u64>(c"hw.memsize") }.map_or(0.0, |bytes| bytes as f64)
+}
+
+fn read_cpu_name() -> Option<String> {
+    let name = c"machdep.cpu.brand_string";
+    let mut size = 0;
+    // SAFETY: a null buffer asks only for the size.
+    if unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            ptr::null_mut(),
+            &mut size,
+            ptr::null_mut(),
+            0,
+        )
+    } != 0
+    {
+        return None;
+    }
+    let mut bytes = vec![0u8; size];
+    // SAFETY: `bytes` has `size` writable bytes.
+    let result = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            bytes.as_mut_ptr().cast(),
+            &mut size,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    let brand = CStr::from_bytes_until_nul(&bytes).ok()?.to_str().ok()?;
+    Some(cpu_model(brand)).filter(|model| !model.is_empty())
+}
+
+fn read_load() -> Option<[f64; 3]> {
+    let mut load = [0.0; 3];
+    // SAFETY: `load` has room for the three averages asked for.
+    let filled = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
+    (filled == 3).then_some(load)
 }
 
 fn read_swap() -> Swap {
@@ -556,6 +627,7 @@ fn df_volume(path: &CStr, mount: String, listed: &libc::statfs) -> Option<Volume
         mount,
         used: bytes(used),
         size: bytes(stats.f_blocks),
+        io: None,
     })
 }
 
@@ -610,6 +682,7 @@ fn power_source(description: &CFDictionary) -> PowerSource {
         is_charging: flag(kIOPSIsChargingKey),
         is_charged: flag(kIOPSIsChargedKey).unwrap_or(false),
         is_finishing_charge: flag(kIOPSIsFinishingChargeKey).unwrap_or(false),
+        minutes_to_empty: get(kIOPSTimeToEmptyKey).map(|value| int_value(&value)),
     }
 }
 
@@ -654,10 +727,16 @@ pub struct SystemSampler {
     read_cpus: fn() -> Vec<CpuTicks>,
     previous_cpus: Vec<CpuTicks>,
     previous_net: Option<NetReading>,
+    previous_vm: Option<(VmStats, f64)>,
     gpus: Option<Gpus>,
+    gpu_reader: Option<GpuReader>,
+    smc: Option<Smc>,
+    disk_io: DiskIoReader,
     slow: Option<SlowSources>,
     page_size: u64,
     total_memory: f64,
+    cpu_name: Option<String>,
+    gpu_cores: Option<u32>,
 }
 
 impl Default for SystemSampler {
@@ -679,10 +758,16 @@ impl SystemSampler {
             read_cpus,
             previous_cpus: read_cpus(),
             previous_net: None,
+            previous_vm: None,
             gpus: Gpus::new().ok(),
+            gpu_reader: GpuReader::new(),
+            smc: Smc::open(),
+            disk_io: DiskIoReader::default(),
             slow: None,
             page_size,
             total_memory: read_total_memory(),
+            cpu_name: read_cpu_name(),
+            gpu_cores: gpu_cores(),
         }
     }
 
@@ -733,7 +818,24 @@ impl SystemSampler {
             inbound,
             outbound,
         });
+        let previous_vm = self.previous_vm.replace((vm_stats, at));
+        let swap_rate = previous_vm.map_or(0.0, |(before, then)| {
+            swap_rate(&before, &vm_stats, (at - then) / 1000.0)
+        });
+        let gpu_reading = self
+            .gpu_reader
+            .as_mut()
+            .map(|reader| reader.read(at))
+            .unwrap_or_default();
         let Disks { main, user } = slow.disks;
+        let mut volumes: Vec<Volume> = main.into_iter().chain(user).collect();
+        let mounts: Vec<String> = volumes.iter().map(|volume| volume.mount.clone()).collect();
+        let disk_rates = self.disk_io.read(&mounts, at);
+        if let Some(rates) = &disk_rates {
+            for volume in &mut volumes {
+                volume.io = rates.volumes.get(&volume.mount).copied();
+            }
+        }
         SystemSample {
             at,
             cpu_total,
@@ -743,18 +845,30 @@ impl SystemSampler {
                 swap_total: slow.swap.total,
                 ..memory_from_vm_stats(&vm_stats, self.total_memory)
             },
-            disk: main.clone().unwrap_or(Volume {
+            disk: volumes.first().cloned().unwrap_or(Volume {
                 mount: "/".into(),
                 used: 0.0,
                 size: 0.0,
+                io: None,
             }),
-            volumes: main.into_iter().chain(user).collect(),
+            volumes,
             net_in,
             net_out,
             battery: slow.battery,
             gpu,
             pressure,
             uptime: read_uptime(),
+            cpu_name: self.cpu_name.clone(),
+            load: read_load(),
+            fans: self.smc.as_ref().map(Smc::fans).unwrap_or_default(),
+            swap_rate,
+            gpu_cores: self.gpu_cores,
+            gpu_mhz: gpu_reading.mhz,
+            gpu_watts: gpu_reading.watts,
+            disk_read: disk_rates.as_ref().map(|rates| rates.read),
+            disk_write: disk_rates.as_ref().map(|rates| rates.write),
+            net_received: inbound,
+            net_sent: outbound,
         }
     }
 }
@@ -795,6 +909,8 @@ mod tests {
             wired: count("Pages wired down"),
             compressor: count("Pages occupied by compressor"),
             file_backed: count("File-backed pages"),
+            swapins: count("Swapins"),
+            swapouts: count("Swapouts"),
         }
     }
 
@@ -931,6 +1047,7 @@ mod tests {
             mount: mount.into(),
             used: used_k * 1024.0,
             size: size_k * 1024.0,
+            io: None,
         }
     }
 
@@ -999,14 +1116,16 @@ mod tests {
             battery_from_sources(&[source("InternalBattery-0", 75, Some(false))]),
             Some(Battery {
                 percent: 75.0,
-                charging: false
+                charging: false,
+                minutes_left: None,
             })
         );
         assert_eq!(
             battery_from_sources(&[source("InternalBattery-0", 84, Some(true))]),
             Some(Battery {
                 percent: 84.0,
-                charging: true
+                charging: true,
+                minutes_left: None,
             })
         );
         assert_eq!(battery_from_sources(&[]), None);
@@ -1082,6 +1201,72 @@ mod tests {
         assert_eq!(sample.net_in, 0.0, "no rate before a second reading");
         let second = sampler.sample();
         assert!(second.net_in >= 0.0 && second.net_out >= 0.0);
+    }
+
+    #[test]
+    fn the_cpu_model_drops_the_vendor_prefix() {
+        assert_eq!(cpu_model("Apple M3 Pro"), "M3 Pro");
+        assert_eq!(cpu_model("Apple M4"), "M4");
+        assert_eq!(
+            cpu_model("  Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz "),
+            "Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz"
+        );
+    }
+
+    #[test]
+    fn a_discharging_battery_says_how_long_it_has_left() {
+        let mut draining = source("InternalBattery-0", 84, Some(false));
+        draining.minutes_to_empty = Some(190);
+        let minutes = |source: &PowerSource| {
+            battery_from_sources(std::slice::from_ref(source)).and_then(|b| b.minutes_left)
+        };
+        assert_eq!(minutes(&draining), Some(190.0));
+        draining.minutes_to_empty = Some(-1);
+        assert_eq!(minutes(&draining), None, "still estimating");
+        let mut charging = source("InternalBattery-0", 84, Some(true));
+        charging.minutes_to_empty = Some(190);
+        assert_eq!(minutes(&charging), None);
+    }
+
+    #[test]
+    fn the_swap_rate_counts_swapins_and_swapouts_a_second() {
+        let before = VmStats {
+            swapins: 10,
+            swapouts: 4,
+            ..VmStats::default()
+        };
+        let after = VmStats {
+            swapins: 20,
+            swapouts: 10,
+            ..VmStats::default()
+        };
+        assert_eq!(swap_rate(&before, &after, 2.0), 8.0);
+        assert_eq!(swap_rate(&after, &before, 2.0), 0.0);
+        assert_eq!(swap_rate(&before, &after, 0.0), 0.0);
+    }
+
+    #[test]
+    fn a_sample_has_the_load_the_model_and_totals_since_boot() {
+        let mut sampler = SystemSampler::new();
+        let first = sampler.sample();
+        let load = first.load.expect("load averages");
+        assert!(load.iter().all(|&value| value >= 0.0));
+        assert!(
+            first
+                .cpu_name
+                .as_deref()
+                .is_some_and(|name| !name.is_empty())
+        );
+        assert!(first.net_received >= 0.0 && first.net_sent >= 0.0);
+        assert_eq!(first.disk_read, None, "no rate before a second reading");
+        if cfg!(target_arch = "aarch64") {
+            assert!(first.gpu_cores.is_some_and(|cores| cores > 0));
+        }
+        let second = sampler.sample();
+        assert!(second.disk_read.is_some_and(|rate| rate >= 0.0));
+        assert!(second.volumes[0].io.is_some_and(|rate| rate >= 0.0));
+        assert_eq!(second.volumes.first(), Some(&second.disk));
+        assert!(second.swap_rate >= 0.0);
     }
 
     #[test]

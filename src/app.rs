@@ -347,7 +347,7 @@ impl App {
                     outbound: sample.net_out,
                 };
                 push_history(&mut state.net_history, net);
-                state.system = Some(sample);
+                state.system = Some(*sample);
             }
             Event::Processes(processes) => record_processes(state, processes),
             Event::Temps(reading) => {
