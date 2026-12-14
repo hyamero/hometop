@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod linux_parse;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -144,21 +146,17 @@ mod tests {
     use super::*;
     use std::net::Ipv6Addr;
     use std::process::Command;
-    #[cfg(target_os = "macos")]
     use std::process::Stdio;
-    #[cfg(target_os = "macos")]
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn live() -> Box<dyn ProcessTable + Send> {
         Box::new(LiveProcesses)
     }
 
-    #[cfg(target_os = "macos")]
     fn own_pid() -> u32 {
         std::process::id()
     }
 
-    #[cfg(target_os = "macos")]
     fn binary_name() -> String {
         std::env::current_exe()
             .expect("test binary path")
@@ -168,7 +166,6 @@ mod tests {
             .into_owned()
     }
 
-    #[cfg(target_os = "macos")]
     fn now_ms() -> f64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -176,7 +173,6 @@ mod tests {
             .as_millis() as f64
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn the_test_process_lists_itself_with_its_start_time() {
         let procs = live();
@@ -195,7 +191,6 @@ mod tests {
         assert!(path.ends_with(binary_name()), "{path:?}");
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_spawned_child_is_found_by_its_parent() {
         let mut child = Command::new("sleep")
@@ -210,7 +205,6 @@ mod tests {
         assert!(found, "child {} not listed under {}", child.id(), own_pid());
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn open_files_include_a_file_this_process_holds() {
         let path = crate::core::test_dir("procinfo-open").join("held.txt");
@@ -220,7 +214,6 @@ mod tests {
         assert!(files.contains(&canonical), "{canonical:?} not in {files:?}");
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn cwd_and_args_of_this_process() {
         let procs = live();
@@ -282,7 +275,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn the_list_carries_group_and_user() {
         let me = live()
