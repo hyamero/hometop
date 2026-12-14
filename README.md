@@ -19,7 +19,8 @@ size.
 
 - **Overview**: `¹mac` (CPU, GPU, memory, network and disk, with temperatures),
   `²ai` (each tool's limit meters and resets), `³tokens` (tokens per day), and
-  `⁴github` (the contribution grid and streak).
+  `⁴github` (the contribution grid, with today, the week, streaks and the busiest
+  day beside it when there's room).
 - **System**: `¹cpu` (history and every core), `²mem`, `³net`, `⁴disks`, and
   `⁵proc` (the process list).
 - **Agents**: `¹agents` (every running session, grouped by whether it needs
