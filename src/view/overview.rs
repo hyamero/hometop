@@ -144,10 +144,20 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
     }
 }
 
-fn github_rows(state: &State) -> i32 {
-    match &state.github.calendar {
-        None => 3,
-        Some(_) => FRAME_ROWS + 1 + WEEKDAYS,
+/// The box's height in a box `columns` wide: padded when its figures sit beside the grid.
+fn github_rows(state: &State, columns: i32) -> i32 {
+    let Some(calendar) = &state.github.calendar else {
+        return 3;
+    };
+    let inside = box_inner(Rect::new(
+        0,
+        0,
+        columns.clamp(0, i32::from(u16::MAX)) as u16,
+        1,
+    ));
+    match figures_beside(state, calendar, i32::from(inside.width)) {
+        Some(_) => FRAME_ROWS + PADDED_GRID_ROWS,
+        None => FRAME_ROWS + 1 + WEEKDAYS,
     }
 }
 
@@ -158,6 +168,9 @@ const WEEKDAY_LABELS: [(i32, &str); 3] = [(1, "mon"), (3, "wed"), (5, "fri")];
 const STAT_ROWS: i32 = 3;
 /// The least room kept between the figures and the grid, and between the grid and the border.
 const STATS_GAP: i32 = 3;
+/// The blank rows above and below the grid when the figures sit beside it.
+const GITHUB_PADDING: i32 = 1;
+const PADDED_GRID_ROWS: i32 = 2 * GITHUB_PADDING + 1 + WEEKDAYS;
 
 /// The year's figures, each a value and what it counts.
 fn github_stats(state: &State, calendar: &Calendar) -> Vec<(String, &'static str)> {
@@ -195,6 +208,20 @@ fn github_age(state: &State) -> Option<String> {
     (age > STALE_GITHUB_MS).then(|| format!("updated {}", age_text(age)))
 }
 
+/// Where the grid's weekday labels start, counted from the box's inside, when the figures fit
+/// left of the grid with room to spare on its right too; `None` keeps them in the title.
+fn figures_beside(state: &State, calendar: &Calendar, columns: i32) -> Option<i32> {
+    let layout = grid_layout(calendar, columns - WEEKDAY_COLUMNS);
+    let widest = github_stats(state, calendar)
+        .iter()
+        .map(|(value, label)| i32::from(width_of(value)).max(i32::from(width_of(label))))
+        .max()
+        .unwrap_or(0);
+    let spare = (columns - WEEKDAY_COLUMNS - layout.width).max(0);
+    let left = (spare / 2).max(widest + STATS_GAP);
+    (spare - left >= STATS_GAP).then_some(left)
+}
+
 /// The figures down the left of the box, a value over its label with a row between figures.
 fn draw_github_stats(buf: &mut Buffer, x: i32, y: i32, stats: &[(String, &str)], look: &Inks) {
     for (index, (value, label)) in stats.iter().enumerate() {
@@ -202,6 +229,11 @@ fn draw_github_stats(buf: &mut Buffer, x: i32, y: i32, stats: &[(String, &str)],
         text(buf, x, row, value, &look.bold, None);
         text(buf, x, row + 1, label, &look.faint, None);
     }
+}
+
+fn inset_rows(rect: Rect, rows: i32) -> Rect {
+    let rows = rows.clamp(0, i32::from(rect.height) / 2) as u16;
+    Rect::new(rect.x, rect.y + rows, rect.width, rect.height - 2 * rows)
 }
 
 fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &Inks) {
@@ -225,19 +257,11 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
     let inside = box_inner(rect);
     let (columns, rows) = (i32::from(inside.width), i32::from(inside.height));
     let layout = grid_layout(calendar, columns - WEEKDAY_COLUMNS);
-    let stats = github_stats(state, calendar);
-    let stats_columns = stats
-        .iter()
-        .map(|(value, label)| i32::from(width_of(value)).max(i32::from(width_of(label))))
-        .max()
-        .unwrap_or(0);
     let spare = (columns - WEEKDAY_COLUMNS - layout.width).max(0);
-    let beside_left = (spare / 2).max(stats_columns + STATS_GAP);
-    let beside = spare - beside_left >= STATS_GAP && rows >= stats.len() as i32 * STAT_ROWS - 1;
-    let mut right = if beside {
-        Vec::new()
-    } else {
-        github_title(state, calendar)
+    let beside = figures_beside(state, calendar, columns).filter(|_| rows >= PADDED_GRID_ROWS);
+    let mut right = match beside {
+        Some(_) => Vec::new(),
+        None => github_title(state, calendar),
     };
     right.extend(github_age(state));
     let right = right.join(" · ");
@@ -252,15 +276,21 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let framed = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = match beside {
+        Some(_) => inset_rows(framed, GITHUB_PADDING),
+        None => framed,
+    };
     let (y, rows) = (i32::from(inner.y), i32::from(inner.height));
     let months = rows > WEEKDAYS;
     let grid_y = y + i32::from(months);
-    let x = if beside {
-        draw_github_stats(out.buf, i32::from(inner.x), y, &stats, look);
-        i32::from(inner.x) + beside_left
-    } else {
-        i32::from(inner.x) + spare / 2
+    let x = match beside {
+        Some(left) => {
+            let stats = github_stats(state, calendar);
+            draw_github_stats(out.buf, i32::from(inner.x), y, &stats, look);
+            i32::from(inner.x) + left
+        }
+        None => i32::from(inner.x) + spare / 2,
     };
     let grid_x = x + WEEKDAY_COLUMNS;
     let grid = Rect::new(
@@ -313,7 +343,7 @@ impl BoxViews for Overview<'_> {
                 weight: None,
             },
             "github" => {
-                let rows = github_rows(state);
+                let rows = github_rows(state, columns);
                 BoxSize {
                     min_rows: rows,
                     min_columns: 40,
@@ -481,16 +511,30 @@ mod tests {
             .enumerate()
             .filter(|(_, stat)| !stat.is_empty())
         {
-            let line = &lines[top + 1 + row];
+            let line = &lines[top + 2 + row];
             let left = line.trim_start_matches(['│', ' ']);
             assert!(left.starts_with(stat), "{stat:?} on row {row}: {line}");
             assert_eq!(column_of(line, line.len() - left.len()), 3, "{line}");
         }
-        let mon = &lines[top + 3];
+        let mon = &lines[top + 4];
         let label = column_of(mon, mon.find("mon").expect("mon"));
         assert!(label >= 3 + 23 + 3, "the grid clears the figures: {mon}");
         let right = mon.chars().count() as u16 - 3 - last_square(mon);
         assert!((label - 3).abs_diff(right) <= 1, "still centred: {mon}");
+    }
+
+    #[test]
+    fn a_github_box_with_its_figures_beside_the_grid_keeps_a_blank_row_above_and_below() {
+        let lines = App::open(fixture_state(), 172, 50).screen();
+        let (top, bottom) = github_rows(&lines);
+        let blank = |line: &str| line.trim_matches([' ', '│']).is_empty();
+        assert!(blank(&lines[top + 1]), "{}", lines[top + 1]);
+        assert!(blank(&lines[bottom - 1]), "{}", lines[bottom - 1]);
+        assert_eq!(
+            bottom - top - 1,
+            10,
+            "two padding rows, a month row, seven weekdays"
+        );
     }
 
     #[test]
@@ -536,7 +580,7 @@ mod tests {
     fn a_wide_overview_fits_the_whole_year() {
         let lines = App::open(fixture_state(), 200, 50).screen();
         let (top, _) = github_rows(&lines);
-        let sundays = lines[top + 2].matches('■').count();
+        let sundays = lines[top + 3].matches('■').count();
         assert!(sundays >= 52, "{sundays} weeks shown");
     }
 
