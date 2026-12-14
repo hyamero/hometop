@@ -1,23 +1,84 @@
-//! The menu drawn over a dimmed dashboard: the main page, the options and the help.
+//! The menu drawn over a dimmed dashboard: the title screen, the options and the help.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use crate::VERSION;
+use crate::core::color::mix;
+use crate::core::format::uptime_text;
+use crate::core::greeting::greeting;
 use crate::core::num::{pad_end, pad_start};
 use crate::menu::{MAIN_ITEMS, option_rows};
-use crate::state::{MenuPage, State};
-use crate::ui::draw::Ink;
+use crate::state::{MenuPage, State, tab_spec};
+use crate::ui::color::packed;
+use crate::ui::draw::{color, rgb_of};
 use crate::ui::layout::center;
 use crate::ui::text::{text, truncate, width_of, wrap};
-use crate::view::banner::{draw_logo, logo_size};
+use crate::view::banner::{draw_thin_wordmark, thin_wordmark_size};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::dim::dim_screen;
 use crate::view::frame::{BoxTitle, draw_box_frame};
-use crate::view::palette::{Inks, PANEL};
-use crate::view::pixels::Pixels;
+use crate::view::palette::{BACKGROUND, BORDER, DIM, FAINT, HOTKEY, Inks, MUTED, TEXT, WHITE, ink};
 
 const LOGO_WORD: &str = "hometop";
 const BACKDROP_DIM: f64 = 0.6;
+const TITLE_BACKDROP_DIM: f64 = 0.7;
+/// Below the wordmark: a blank row, the greeting, the version, the rule, a blank row, the items,
+/// their underline, the description, a blank row and the keys.
+const TITLE_ROWS_BELOW_MARK: i32 = 10;
+const WORDMARK_FOOT: u32 = 0xa3a3a3;
+const RULE_COLUMNS: i32 = 40;
+const ITEM_GAP: i32 = 7;
+/// The dark field's half-width and half-height in cells, round-cornered as a superellipse.
+const FIELD_RADII: (f64, f64) = (44.0, 14.0);
+const FIELD_DEPTH: f64 = 0.95;
+const FIELD_EDGE: f64 = 1.05;
+const FIELD_FALLOFF: f64 = 0.45;
+
+fn smooth(share: f64) -> f64 {
+    let share = share.clamp(0.0, 1.0);
+    share * share * (3.0 - 2.0 * share)
+}
+
+/// Blends every cell toward the background, most near (`middle`, `centre`) and not at all past
+/// the field's edge.
+fn sink_toward(buf: &mut Buffer, middle: f64, centre: f64) {
+    let area = buf.area;
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let across = ((f64::from(x) - middle) / FIELD_RADII.0).abs().powi(4);
+            let down = ((f64::from(y) - centre) / FIELD_RADII.1).abs().powi(4);
+            let distance = (across + down).powf(0.25);
+            let share = FIELD_DEPTH * smooth((FIELD_EDGE - distance) / FIELD_FALLOFF);
+            if share <= 0.0 {
+                continue;
+            }
+            let cell = &mut buf[(x, y)];
+            let fg = mix(rgb_of(cell.fg).unwrap_or(TEXT), BACKGROUND, share);
+            let bg = mix(rgb_of(cell.bg).unwrap_or(BACKGROUND), BACKGROUND, share);
+            let sunk = packed(fg, bg, 0.5, 0.5);
+            cell.fg = color(sunk.fg);
+            cell.bg = color(sunk.bg);
+        }
+    }
+}
+
+/// Writes `value` from (`x`, `y`) in `colour`, each cell keeping the background already there.
+fn over(buf: &mut Buffer, x: i32, y: i32, value: &str, colour: u32, bold: bool) -> i32 {
+    let mut x = x;
+    for ch in value.chars() {
+        let mut utf8 = [0; 4];
+        let symbol = ch.encode_utf8(&mut utf8);
+        let bg = u16::try_from(x)
+            .ok()
+            .zip(u16::try_from(y).ok())
+            .and_then(|at| buf.cell(at))
+            .and_then(|cell| rgb_of(cell.bg))
+            .unwrap_or(BACKGROUND);
+        x = text(buf, x, y, symbol, &ink(colour, bg, bold, false), None);
+    }
+    x
+}
 
 pub fn menu_top(screen_rows: i32, box_rows: i32) -> i32 {
     1.max((screen_rows - box_rows).div_euclid(3))
@@ -40,7 +101,6 @@ const HELP_ROWS: [(&str, &str); 14] = [
     ("", "hover charts and contribution days"),
 ];
 
-const MAIN_FOOTER: &str = "↑↓ select   enter open   esc close";
 const OPTIONS_FOOTER: &str = "↑↓ select   enter toggle   ←→ change   esc back";
 const HELP_FOOTER: &str = "esc back";
 
@@ -87,55 +147,127 @@ impl Menu<'_> {
         inner
     }
 
-    fn centered(&mut self, rect: Rect, y: i32, value: &str, ink: &Ink) -> i32 {
-        let spare = i32::from(rect.width) - i32::from(width_of(value));
-        let x = i32::from(rect.x) + spare.div_euclid(2).max(0);
-        text(self.buf, x, y, value, ink, Some(rect));
-        x
+    /// The title screen: the wordmark, who and what is running, a rule, the items in one row, the
+    /// chosen one's description and the keys, centred together three eighths of the way down.
+    fn main(&mut self, state: &State, name: Option<&str>) {
+        let screen = self.buf.area;
+        let (columns, rows) = (i32::from(screen.width), i32::from(screen.height));
+        let (mark_columns, mark_rows) = thin_wordmark_size(LOGO_WORD);
+        let block = mark_rows + TITLE_ROWS_BELOW_MARK;
+        let top = i32::from(screen.y) + 0.max((rows - block) * 3 / 8);
+        let middle = f64::from(screen.x) + f64::from(columns) / 2.0;
+        sink_toward(
+            self.buf,
+            middle,
+            f64::from(top) + f64::from(block - 1) / 2.0,
+        );
+        let left = i32::from(screen.x) + (columns - mark_columns).div_euclid(2);
+        draw_thin_wordmark(
+            self.buf,
+            left,
+            top,
+            LOGO_WORD,
+            |share| mix(WHITE, WORDMARK_FOOT, share),
+            HOTKEY,
+        );
+        let tag_y = top + mark_rows + 1;
+        if let Some(name) = name {
+            self.centred_over(tag_y, &[(&greeting(state.now, name), TEXT, false)]);
+        }
+        let version = format!("v{VERSION}");
+        let running = match &state.system {
+            Some(sample) => format!("{version}  ·  up {}", uptime_text(sample.uptime)),
+            None => version,
+        };
+        self.centred_over(tag_y + 1, &[(&running, FAINT, false)]);
+        self.fading_rule(tag_y + 2);
+        let selected = state.menu.map_or(0, |menu| menu.index);
+        self.items(tag_y + 4, selected);
+        if let Some(item) = MAIN_ITEMS.get(selected) {
+            self.centred_over(tag_y + 6, &[(item.description, MUTED, false)]);
+        }
+        let back = format!("back to {}", tab_spec(state).label);
+        let hints = [("←→", "select"), ("⏎", "open"), ("esc", back.as_str())];
+        let mut pieces = Vec::new();
+        for (index, (key, action)) in hints.iter().enumerate() {
+            if index > 0 {
+                pieces.push(("   ", MUTED, false));
+            }
+            pieces.push((*key, HOTKEY, true));
+            pieces.push((" ", MUTED, false));
+            pieces.push((*action, MUTED, false));
+        }
+        self.centred_over(tag_y + 8, &pieces);
     }
 
-    fn main(&mut self, pixels: &mut Pixels, state: &State) {
-        let (_, logo_rows) = logo_size(LOGO_WORD, 44);
-        let inner = self.overlay(
-            50,
-            logo_rows + MAIN_ITEMS.len() as i32 * 2 + 4,
-            "menu",
-            MAIN_FOOTER,
+    /// The items in one row, `·` between them; the chosen one marked `›`, white and underlined.
+    fn items(&mut self, y: i32, selected: usize) {
+        let gap = ITEM_GAP as usize;
+        let total = MAIN_ITEMS
+            .iter()
+            .map(|item| item.label.len())
+            .sum::<usize>()
+            + gap * (MAIN_ITEMS.len() - 1);
+        let screen = self.buf.area;
+        let mut x = i32::from(screen.x) + (i32::from(screen.width) - total as i32).div_euclid(2);
+        let mark_room = 2;
+        over(
+            self.buf,
+            x - mark_room,
+            y,
+            &" ".repeat(total + mark_room as usize),
+            MUTED,
+            false,
         );
-        let logo = rect_of(
-            i32::from(inner.x),
-            i32::from(inner.y),
-            i32::from(inner.width),
-            logo_rows,
-        );
-        draw_logo(self.buf, pixels, logo, LOGO_WORD, PANEL);
-        let selected = state.menu.map_or(0, |menu| menu.index);
         for (index, item) in MAIN_ITEMS.iter().enumerate() {
-            let y = i32::from(inner.y) + logo_rows + 1 + index as i32 * 2;
-            if y >= i32::from(inner.y) + i32::from(inner.height) {
-                continue;
+            let chosen = index == selected;
+            let width = item.label.len() as i32;
+            let (first, rest) = item.label.split_at(1);
+            let colour = if chosen { WHITE } else { MUTED };
+            over(self.buf, x, y, first, HOTKEY, true);
+            over(self.buf, x + 1, y, rest, colour, chosen);
+            if chosen {
+                over(self.buf, x - 2, y, "›", HOTKEY, true);
+                over(
+                    self.buf,
+                    x,
+                    y + 1,
+                    &"▔".repeat(width as usize),
+                    HOTKEY,
+                    false,
+                );
             }
-            let active = index == selected;
-            let label = if active {
-                format!("▸ {} ◂", item.label)
-            } else {
-                format!("  {}  ", item.label)
-            };
-            let (body, hotkey) = if active {
-                (&self.look.selected, &self.look.selected_hotkey)
-            } else {
-                (&self.look.plain, &self.look.hotkey)
-            };
-            let x = self.centered(inner, y, &label, body);
-            let initial: String = item.label.chars().take(1).collect();
-            text(self.buf, x + 2, y, &initial, hotkey, None);
-            self.clicks.on_cells(
-                x,
-                y,
-                i32::from(width_of(&label)),
-                1,
-                Action::MenuItem(index),
-            );
+            if index + 1 < MAIN_ITEMS.len() {
+                over(self.buf, x + width + (ITEM_GAP - 1) / 2, y, "·", DIM, false);
+            }
+            self.clicks
+                .on_cells(x, y, width, 1, Action::MenuItem(index));
+            x += width + ITEM_GAP;
+        }
+    }
+
+    /// A rule that fades out toward both ends.
+    fn fading_rule(&mut self, y: i32) {
+        let screen = self.buf.area;
+        let left = i32::from(screen.x) + (i32::from(screen.width) - RULE_COLUMNS).div_euclid(2);
+        let half = f64::from(RULE_COLUMNS) / 2.0;
+        for column in 0..RULE_COLUMNS {
+            let off_centre = (f64::from(column) - (half - 0.5)).abs() / half;
+            let colour = mix(BORDER, BACKGROUND, smooth(off_centre));
+            over(self.buf, left + column, y, "─", colour, false);
+        }
+    }
+
+    /// Pieces of one line, centred on the screen, over the backdrop's own background.
+    fn centred_over(&mut self, y: i32, pieces: &[(&str, u32, bool)]) {
+        let width: i32 = pieces
+            .iter()
+            .map(|(value, _, _)| i32::from(width_of(value)))
+            .sum();
+        let screen = self.buf.area;
+        let mut x = i32::from(screen.x) + (i32::from(screen.width) - width).div_euclid(2).max(0);
+        for (value, colour, bold) in pieces {
+            x = over(self.buf, x, y, value, *colour, *bold);
         }
     }
 
@@ -250,21 +382,26 @@ impl Menu<'_> {
     }
 }
 
+/// Draws the open menu over the screen; `name` is who the title screen greets.
 pub fn draw_menu(
     buf: &mut Buffer,
-    pixels: &mut Pixels,
     clicks: &mut Clicks,
     state: &State,
+    name: Option<&str>,
     look: &Inks,
 ) {
     let Some(menu) = state.menu else {
         return;
     };
     clicks.on(buf.area, Action::Swallow);
-    dim_screen(buf, BACKDROP_DIM);
+    let dim = match menu.page {
+        MenuPage::Main => TITLE_BACKDROP_DIM,
+        _ => BACKDROP_DIM,
+    };
+    dim_screen(buf, dim);
     let mut view = Menu { buf, clicks, look };
     match menu.page {
-        MenuPage::Main => view.main(pixels, state),
+        MenuPage::Main => view.main(state, name),
         MenuPage::Options => view.options(state),
         MenuPage::Help => view.help(),
     }
@@ -274,7 +411,7 @@ pub fn draw_menu(
 mod tests {
     use crate::menu::option_rows;
     use crate::state::{MenuPage, fixture_state};
-    use crate::view::testing::App;
+    use crate::view::testing::{App, column_of};
     use crate::wallpaper::mood::MoodSetting;
 
     fn open(columns: u16, rows: u16) -> App {
@@ -370,22 +507,100 @@ mod tests {
         assert!(!app.text().contains("total"));
     }
 
+    fn row_of(lines: &[String], needle: &str) -> usize {
+        lines
+            .iter()
+            .position(|line| line.contains(needle))
+            .unwrap_or_else(|| panic!("{needle:?} on screen"))
+    }
+
+    /// At 120×40 the 53-column wordmark starts at column 33 on row 9.
+    const MARK: (usize, usize) = (33, 9);
+
     #[test]
-    fn the_menu_sits_in_the_upper_third_of_the_screen() {
-        let mut app = open(100, 40);
+    fn the_main_menu_is_a_title_screen_without_a_frame() {
+        let mut app = open(120, 40);
         app.press("m");
         let lines = app.screen();
-        let top = lines
-            .iter()
-            .position(|line| line.find("╭─┤menu├").is_some_and(|at| at > 0))
-            .expect("the menu top");
-        let bottom = lines
-            .iter()
-            .rposition(|line| line.contains("esc close"))
-            .expect("the footer");
-        let box_rows = (bottom - top + 1) as i32;
-        assert!(top as i32 <= (40 - box_rows) / 3, "menu top {top}");
-        assert!(top >= 1);
+        assert!(!app.text().contains("┤menu├"));
+        let items = row_of(&lines, "› Options   ·   Help   ·   Quit");
+        let options = lines[items].find("Options").expect("Options");
+        let under = lines[items + 1].find("▔▔▔▔▔▔▔").expect("the underline");
+        assert_eq!(
+            column_of(&lines[items + 1], under),
+            column_of(&lines[items], options)
+        );
+        assert!(!lines[items + 1].contains("▔▔▔▔▔▔▔▔"));
+        assert!(lines[items + 2].contains("tools, temperatures, refresh, wallpaper"));
+        assert!(lines[items + 4].contains("←→ select   ⏎ open   esc back to Overview"));
+        let greeting = crate::core::greeting::greeting(app.state.now, "octo");
+        assert!(lines[items - 4].contains(&greeting));
+        let running = format!("v{}  ·  up 7d 4h", crate::VERSION);
+        assert!(lines[items - 3].contains(&running));
+        assert!(lines[items - 2].contains(&"─".repeat(40)));
+    }
+
+    #[test]
+    fn the_title_block_sits_three_eighths_of_the_way_down() {
+        let mut app = open(120, 40);
+        app.press("m");
+        let (left, top) = MARK;
+        assert_eq!(row_of(&app.screen(), "esc back to"), top + 15);
+        let (x, y) = (left as u16, top as u16);
+        assert_eq!(app.fg(x, y), Some(0xf2f2f2));
+        assert_ne!(app.fg(x, y - 1), Some(0xf2f2f2));
+    }
+
+    #[test]
+    fn right_moves_the_mark_and_shows_the_next_description() {
+        let mut app = open(120, 40);
+        app.press("m");
+        app.press("right");
+        let lines = app.screen();
+        let items = row_of(&lines, "› Help");
+        assert!(lines[items + 2].contains("every key on one page"));
+    }
+
+    #[test]
+    fn the_hints_name_the_tab_escape_goes_back_to() {
+        let mut state = fixture_state();
+        state.tab = 1;
+        let mut app = App::open(state, 100, 30);
+        app.press("m");
+        assert!(app.text().contains("esc back to System"));
+    }
+
+    #[test]
+    fn the_dashboard_sinks_deepest_behind_the_title() {
+        let mut app = open(120, 40);
+        let brightness = |color: Option<u32>| {
+            let color = color.expect("a colour");
+            f64::from((color >> 16) + ((color >> 8) & 255) + (color & 255))
+        };
+        let (edge, near) = ((2, 21), (30, 21));
+        let before = (
+            brightness(app.fg(edge.0, edge.1)),
+            brightness(app.fg(near.0, near.1)),
+        );
+        app.press("m");
+        let kept_at_edge = brightness(app.fg(edge.0, edge.1)) / before.0;
+        let kept_near = brightness(app.fg(near.0, near.1)) / before.1;
+        assert!(
+            kept_near * 3.0 < kept_at_edge,
+            "edge {kept_at_edge} near {kept_near}"
+        );
+    }
+
+    #[test]
+    fn the_wordmark_shades_from_white_down_to_grey() {
+        let mut app = open(120, 40);
+        app.press("m");
+        let (left, top) = MARK;
+        let (x, y) = (left as u16, top as u16);
+        assert_eq!(app.buf[(x, y)].symbol(), "▀");
+        assert_eq!(app.fg(x, y), Some(0xf2f2f2));
+        let foot = app.fg(x, y + 3).expect("a colour");
+        assert!(foot < 0xf2f2f2 && foot > 0x808080, "{foot:06x}");
     }
 
     #[test]

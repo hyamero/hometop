@@ -15,6 +15,7 @@ pub struct MainItem {
     pub target: MainTarget,
     pub label: &'static str,
     pub hotkey: &'static str,
+    pub description: &'static str,
 }
 
 pub const MAIN_ITEMS: [MainItem; 3] = [
@@ -22,16 +23,19 @@ pub const MAIN_ITEMS: [MainItem; 3] = [
         target: MainTarget::Page(MenuPage::Options),
         label: "Options",
         hotkey: "o",
+        description: "tools, temperatures, refresh, wallpaper",
     },
     MainItem {
         target: MainTarget::Page(MenuPage::Help),
         label: "Help",
         hotkey: "h",
+        description: "every key on one page",
     },
     MainItem {
         target: MainTarget::Quit,
         label: "Quit",
         hotkey: "q",
+        description: "leave hometop",
     },
 ];
 
@@ -234,10 +238,10 @@ pub fn menu_key(state: &mut State, key: &Key) -> bool {
             {
                 choose_main(state, item.target);
             }
-            if matches_shortcut(key, "up") {
+            if matches_shortcut(key, "up") || matches_shortcut(key, "left") {
                 move_index(state, MAIN_ITEMS.len(), -1);
             }
-            if matches_shortcut(key, "down") {
+            if matches_shortcut(key, "down") || matches_shortcut(key, "right") {
                 move_index(state, MAIN_ITEMS.len(), 1);
             }
             if matches_shortcut(key, "enter")
@@ -472,6 +476,17 @@ mod tests {
         assert_eq!(state.menu.as_ref().unwrap().index, 2);
         press(&mut state, &["enter"]);
         assert!(state.quitting);
+    }
+
+    #[test]
+    fn left_and_right_move_along_the_main_menu_and_wrap() {
+        let mut state = fixture_state();
+        press(&mut state, &["m", "right"]);
+        assert_eq!(state.menu.as_ref().unwrap().index, 1);
+        press(&mut state, &["left", "left"]);
+        assert_eq!(state.menu.as_ref().unwrap().index, 2);
+        press(&mut state, &["right", "enter"]);
+        assert_eq!(page(&state), Some(MenuPage::Options));
     }
 
     #[test]
