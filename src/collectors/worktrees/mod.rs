@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::paths::{Env, cache_dir};
 use cache::{Cache, Measured, load_cache, save_cache};
-use discover::{Repo, repo_of, seeds_under, worktrees_of};
+use discover::{Repo, main_checkout, repo_of, seeds_under, worktrees_of};
 use facts::{facts, git_env};
 use measure::{Budget, WALK_ENTRIES, WALK_TIME, disk_usage};
 
@@ -58,6 +58,10 @@ pub struct Worktree {
     pub changes: Option<u32>,
     #[serde(default)]
     pub merged: Option<bool>,
+    /// The repo's main checkout, listed while a session or server works in it. Git cannot
+    /// remove it as a worktree.
+    #[serde(default)]
+    pub main: bool,
 }
 
 /// The worktree to measure next: one never measured, else the largest whose measure is older
@@ -96,6 +100,21 @@ fn index_mtime(worktree: &Worktree) -> Option<f64> {
         .modified()
         .ok()?;
     Some(modified.duration_since(UNIX_EPOCH).ok()?.as_secs_f64() * 1000.0)
+}
+
+/// Whether a seed sits in `repo`'s main checkout and not in one of its linked worktrees, which
+/// may live inside the checkout's folder.
+fn works_in_main(seeds: &[PathBuf], repo: &Repo, linked: &[Worktree]) -> bool {
+    let root = repo.root.to_string_lossy();
+    let in_linked = |seed: &Path| {
+        linked
+            .iter()
+            .filter(|worktree| worktree.repo_root == root)
+            .any(|worktree| seed.starts_with(&worktree.real_path))
+    };
+    seeds
+        .iter()
+        .any(|seed| seed.starts_with(&repo.root) && !in_linked(seed))
 }
 
 pub struct WorktreesCollector {
@@ -137,6 +156,15 @@ impl WorktreesCollector {
             .map(|repo| repo.common.to_string_lossy().into_owned())
             .collect();
         let mut list: Vec<Worktree> = repos.iter().flat_map(worktrees_of).collect();
+        let seeds: Vec<PathBuf> = seeds
+            .iter()
+            .filter_map(|seed| fs::canonicalize(seed).ok())
+            .collect();
+        let worked_in = repos
+            .iter()
+            .filter(|repo| works_in_main(&seeds, repo, &list))
+            .filter_map(main_checkout);
+        list.extend(worked_in.collect::<Vec<_>>());
         for worktree in &mut list {
             let found = facts(&self.git_env, worktree);
             worktree.last_commit = found.last_commit;
@@ -237,6 +265,7 @@ mod tests {
             last_commit: None,
             changes: None,
             merged: None,
+            main: false,
         }
     }
 
@@ -365,10 +394,10 @@ mod tests {
 
     #[test]
     fn a_run_lists_and_measures_one_worktree() {
-        let (dir, main) = two_worktrees("wt-run");
+        let (dir, _) = two_worktrees("wt-run");
         let mut collector = WorktreesCollector::new(test_env(&test_dir("wt-run-home")));
         let cancel = AtomicBool::new(false);
-        let first = collector.run(std::slice::from_ref(&main), NOW, &cancel);
+        let first = collector.run(&[dir.join("wt/a")], NOW, &cancel);
         assert_eq!(first.len(), 2);
         assert_eq!(first.iter().filter(|w| w.size_bytes.is_some()).count(), 1);
         assert_eq!(first[0].changes, Some(0));
@@ -380,9 +409,9 @@ mod tests {
 
     #[test]
     fn a_walk_cut_short_by_hiding_the_tab_is_not_a_failure() {
-        let (dir, main) = two_worktrees("wt-cancel");
+        let (dir, _) = two_worktrees("wt-cancel");
         let mut collector = WorktreesCollector::new(test_env(&test_dir("wt-cancel-home")));
-        collector.run(std::slice::from_ref(&main), NOW, &AtomicBool::new(true));
+        collector.run(&[dir.join("wt/a")], NOW, &AtomicBool::new(true));
         assert!(collector.cache.failed.is_empty());
         assert!(collector.cache.sizes.is_empty());
         drop(dir);
@@ -390,10 +419,10 @@ mod tests {
 
     #[test]
     fn a_repo_seen_once_is_remembered() {
-        let (dir, main) = two_worktrees("wt-remember");
+        let (dir, _) = two_worktrees("wt-remember");
         let env = test_env(&test_dir("wt-remember-home"));
         let cancel = AtomicBool::new(false);
-        WorktreesCollector::new(env.clone()).run(&[main], NOW, &cancel);
+        WorktreesCollector::new(env.clone()).run(&[dir.join("wt/a")], NOW, &cancel);
 
         let mut later = WorktreesCollector::new(env.clone());
         assert_eq!(later.cached().len(), 2);
@@ -414,5 +443,59 @@ mod tests {
         let found = WorktreesCollector::new(test_env(&home)).run(&[], NOW, &cancel);
         assert_eq!(found.len(), 1);
         assert!(found[0].path.ends_with("proj/feat-x"));
+    }
+
+    #[test]
+    fn a_main_checkout_a_session_works_in_is_listed_with_its_facts() {
+        let (dir, main) = two_worktrees("wt-main-seed");
+        fs::create_dir_all(main.join("src")).unwrap();
+        fs::write(main.join("readme"), "changed\n").unwrap();
+        let mut collector = WorktreesCollector::new(test_env(&test_dir("wt-main-seed-home")));
+        let cancel = AtomicBool::new(false);
+        let found = collector.run(&[main.join("src")], NOW, &cancel);
+        assert_eq!(found.len(), 3, "{found:#?}");
+        let checkout = found
+            .iter()
+            .find(|worktree| worktree.main)
+            .expect("the main checkout");
+        assert_eq!(Path::new(&checkout.path), main);
+        assert_eq!(checkout.branch.as_deref(), Some("main"));
+        assert_eq!(checkout.changes, Some(1));
+        assert_eq!(
+            checkout
+                .last_commit
+                .as_ref()
+                .map(|commit| commit.subject.as_str()),
+            Some("first")
+        );
+        assert_eq!(checkout.merged, None);
+        assert!(
+            found
+                .iter()
+                .filter(|worktree| !worktree.main)
+                .all(|w| !w.missing)
+        );
+        drop(dir);
+    }
+
+    #[test]
+    fn a_main_checkout_no_one_works_in_is_left_out() {
+        let (dir, _) = two_worktrees("wt-main-unseeded");
+        let mut collector = WorktreesCollector::new(test_env(&test_dir("wt-main-unseeded-home")));
+        let found = collector.run(&[dir.join("wt/a")], NOW, &AtomicBool::new(false));
+        assert!(found.iter().all(|worktree| !worktree.main), "{found:#?}");
+        assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn a_worktree_inside_the_main_checkout_does_not_list_the_checkout() {
+        let (dir, main) = repo("wt-main-nested");
+        let nested = main.join(".claude/worktrees/x");
+        add_worktree(&main, &nested, "x");
+        let mut collector = WorktreesCollector::new(test_env(&test_dir("wt-main-nested-home")));
+        let found = collector.run(&[nested], NOW, &AtomicBool::new(false));
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(!found[0].main);
+        drop(dir);
     }
 }

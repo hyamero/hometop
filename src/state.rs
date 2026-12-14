@@ -2259,6 +2259,7 @@ mod tests {
             last_commit: None,
             changes: None,
             merged: None,
+            main: false,
         }
     }
 

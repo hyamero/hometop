@@ -90,11 +90,37 @@ pub fn worktrees_of(repo: &Repo) -> Vec<Worktree> {
                 last_commit: None,
                 changes: None,
                 merged: None,
+                main: false,
             })
         })
         .collect();
     found.sort_by(|a, b| a.path.cmp(&b.path));
     found
+}
+
+/// The checkout the repo was cloned into, which a bare repo has none of; facts and size unknown.
+pub fn main_checkout(repo: &Repo) -> Option<Worktree> {
+    if repo.root == repo.common {
+        return None;
+    }
+    let root = repo.root.to_string_lossy().into_owned();
+    Some(Worktree {
+        path: root.clone(),
+        real_path: root.clone(),
+        repo: repo_name(&repo.root),
+        repo_root: root,
+        admin: repo.common.to_string_lossy().into_owned(),
+        branch: head_branch(&repo.common.join("HEAD")),
+        default_branch: default_branch(&repo.common),
+        locked: false,
+        missing: !repo.root.exists(),
+        size_bytes: None,
+        measured_at: None,
+        last_commit: None,
+        changes: None,
+        merged: None,
+        main: true,
+    })
 }
 
 fn repo_name(root: &Path) -> String {
