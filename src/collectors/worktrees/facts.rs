@@ -109,7 +109,7 @@ pub fn facts(env: &HashMap<String, String>, worktree: &Worktree) -> Facts {
 
 /// Whether the repo's own config (not the user's) names a filter command, which `status` would
 /// run on any file whose stat changed. `None` when the config can't be read.
-fn repo_filters(
+pub fn repo_filters(
     git: &impl Fn(&str, &[&str]) -> Result<String, ExecError>,
     path: &str,
 ) -> Option<bool> {

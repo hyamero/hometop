@@ -99,6 +99,9 @@ fn kept_because(worktree: &Worktree, used: &[Use]) -> Option<String> {
         return Some(format!("in use · stop {} first", users(used)));
     }
     match worktree.changes {
+        None if !worktree.missing => {
+            Some("its changes couldn't be read · remove it with git".to_string())
+        }
         Some(1) => Some("1 uncommitted change · commit or stash it first".to_string()),
         Some(count) if count > 1 => Some(format!(
             "{count} uncommitted changes · commit or stash them first"
@@ -450,6 +453,17 @@ mod tests {
         assert_eq!(row_keys(&state), [("f", "open"), ("c", "copy path")]);
         assert!(press(&mut state, "x"));
         assert!(action_line(&state).is_some());
+    }
+
+    #[test]
+    fn a_worktree_whose_changes_were_not_read_is_kept() {
+        let mut state = agents_tab();
+        state.worktrees[2].changes = None;
+        let chore = worktree(&state, "chore/v5");
+        pick(&mut state, chore);
+        assert!(!offers_remove(&state));
+        press(&mut state, "x");
+        assert_eq!(state.agents.remove, None);
     }
 
     #[test]

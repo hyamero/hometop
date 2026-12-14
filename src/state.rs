@@ -2401,6 +2401,7 @@ mod tests {
     #[test]
     fn x_on_a_worktree_arms_its_removal_not_a_stop() {
         let mut state = with_worktrees(&[("/a", 3)]);
+        state.worktrees[0].changes = Some(0);
         assert!(select_agent(&mut state, AgentStep::Last));
         assert!(press(&mut state, "x"));
         assert!(state.agents.stop.is_none());
