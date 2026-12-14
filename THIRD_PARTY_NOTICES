@@ -240,6 +240,7 @@ Used by:
 Apache License 2.0
 
 Used by:
+  * linux-raw-sys 0.12.1 (https://github.com/sunfishcode/linux-raw-sys)
   * rustix 1.1.6 (https://github.com/bytecodealliance/rustix)
 
                                  Apache License
@@ -1312,6 +1313,7 @@ Used by:
   * heck 0.5.0 (https://github.com/withoutboats/heck)
   * indexmap 2.14.2 (https://github.com/indexmap-rs/indexmap)
   * itertools 0.14.0 (https://github.com/rust-itertools/itertools)
+  * linux-raw-sys 0.12.1 (https://github.com/sunfishcode/linux-raw-sys)
   * lock_api 0.4.14 (https://github.com/Amanieu/parking_lot)
   * log 0.4.35 (https://github.com/rust-lang/log)
   * num-traits 0.2.19 (https://github.com/rust-num/num-traits)
