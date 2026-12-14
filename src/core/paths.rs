@@ -59,7 +59,12 @@ fn is_executable_file(path: &Path) -> bool {
 
 /// The first executable `command` on `PATH`, like a shell would run.
 pub fn which(env: &Env, command: &str) -> Option<PathBuf> {
-    env.path
+    which_on(&env.path, command)
+}
+
+/// The first executable `command` in the `:`-separated directories of `search`.
+pub fn which_on(search: &str, command: &str) -> Option<PathBuf> {
+    search
         .split(':')
         .filter(|dir| !dir.is_empty())
         .map(|dir| Path::new(dir).join(command))
