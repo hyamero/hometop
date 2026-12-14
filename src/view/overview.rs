@@ -166,7 +166,7 @@ const WEEKDAY_COLUMNS: i32 = 5;
 const WEEKDAY_LABELS: [(i32, &str); 3] = [(1, "mon"), (3, "wed"), (5, "fri")];
 /// A figure's value, its label and the blank row before the next figure.
 const STAT_ROWS: i32 = 3;
-/// The least room kept between the figures and the grid, and between the grid and the border.
+/// The least room kept between the figures and the grid.
 const STATS_GAP: i32 = 3;
 /// The blank rows above and below the grid when the figures sit beside it.
 const GITHUB_PADDING: i32 = 1;
@@ -209,7 +209,7 @@ fn github_age(state: &State) -> Option<String> {
 }
 
 /// Where the grid's weekday labels start, counted from the box's inside, when the figures fit
-/// left of the grid with room to spare on its right too; `None` keeps them in the title.
+/// left of a grid set against the right edge; `None` keeps them in the title.
 fn figures_beside(state: &State, calendar: &Calendar, columns: i32) -> Option<i32> {
     let layout = grid_layout(calendar, columns - WEEKDAY_COLUMNS);
     let widest = github_stats(state, calendar)
@@ -218,8 +218,7 @@ fn figures_beside(state: &State, calendar: &Calendar, columns: i32) -> Option<i3
         .max()
         .unwrap_or(0);
     let spare = (columns - WEEKDAY_COLUMNS - layout.width).max(0);
-    let left = (spare / 2).max(widest + STATS_GAP);
-    (spare - left >= STATS_GAP).then_some(left)
+    (spare >= widest + STATS_GAP).then_some(spare)
 }
 
 /// The figures down the left of the box, a value over its label with a row between figures.
@@ -492,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_github_box_lists_its_stats_left_of_its_centred_grid_instead_of_in_its_title() {
+    fn a_wide_github_box_lists_its_stats_left_and_sets_its_grid_against_the_right_edge() {
         let lines = App::open(fixture_state(), 172, 50).screen();
         let (top, _) = github_rows(&lines);
         assert!(!lines[top].contains("this year"), "{}", lines[top]);
@@ -520,7 +519,7 @@ mod tests {
         let label = column_of(mon, mon.find("mon").expect("mon"));
         assert!(label >= 3 + 23 + 3, "the grid clears the figures: {mon}");
         let right = mon.chars().count() as u16 - 3 - last_square(mon);
-        assert!((label - 3).abs_diff(right) <= 1, "still centred: {mon}");
+        assert_eq!(right, 0, "against the right edge: {mon}");
     }
 
     #[test]
