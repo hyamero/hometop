@@ -15,7 +15,7 @@ use crossterm::event::{Event as Input, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::actions::run::run_job;
+use crate::actions::run::{run_job, terminal_copy};
 use crate::actions::{Job, Request, disarm_remove, record_action};
 use crate::collectors::agents::servers::Own;
 use crate::collectors::agents::stop::{StopRequest, Stopper};
@@ -441,6 +441,19 @@ impl App {
 
     /// Runs `job` on its own thread, as opening, jumping and removing all wait on other programs.
     fn start_job(&mut self, job: Job) {
+        let home = &self.dashboard.state.agents.home;
+        if let Some((escape, said)) = terminal_copy(&job, home) {
+            let written = self
+                .out
+                .write_all(escape.as_bytes())
+                .and_then(|()| self.out.flush());
+            let result = written
+                .map(|()| said)
+                .map_err(|_| "couldn't copy it".to_string());
+            record_action(&mut self.dashboard.state, job, result);
+            self.dashboard.changed();
+            return;
+        }
         let events = self.events.clone();
         let vars = self.env.vars.clone();
         let home = self.dashboard.state.agents.home.clone();

@@ -6,17 +6,31 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::jump::{ancestors, bring_forward, host_of};
+use super::clipboard::osc52;
 use super::{Job, Request};
 use crate::collectors::worktrees::facts::{git_env, git_in, repo_filters};
 use crate::core::exec::{ExecError, run_in};
-use crate::core::procinfo::{LiveProcesses, tty_of};
+use crate::core::paths::which_on;
 use crate::view::agents::runs::home_path;
 
 const QUICK: Duration = Duration::from_secs(10);
 /// Removing a worktree deletes its folder, which for a big one takes a while; cut short, git
 /// would leave it half deleted.
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// Linux has no one clipboard program, so copying there asks the terminal (OSC 52).
+const COPIES_THROUGH_TERMINAL: bool = cfg!(target_os = "linux");
+
+/// A copy that goes through the terminal, which only the main thread writes to: the escape to
+/// write and what to say once it is written. `None` for every other job.
+pub fn terminal_copy(job: &Job, home: &str) -> Option<(String, String)> {
+    match &job.request {
+        Request::Copy { path } if COPIES_THROUGH_TERMINAL => {
+            Some((osc52(path), format!("copied {}", home_path(path, home))))
+        }
+        _ => None,
+    }
+}
 
 pub fn run_job(job: &Job, vars: &HashMap<String, String>, home: &str) -> Result<String, String> {
     match &job.request {
@@ -29,6 +43,7 @@ pub fn run_job(job: &Job, vars: &HashMap<String, String>, home: &str) -> Result<
 
 /// Opening a folder named like a bundle (`Foo.app`) would launch it, so one with an extension is
 /// only revealed in Finder.
+#[cfg(target_os = "macos")]
 fn open_args(path: &str) -> Vec<&str> {
     match Path::new(path).extension() {
         Some(_) => vec!["-R", path],
@@ -36,12 +51,27 @@ fn open_args(path: &str) -> Vec<&str> {
     }
 }
 
+#[cfg(target_os = "macos")]
+const OPENER: &str = "open";
+
+#[cfg(target_os = "linux")]
+fn open_args(path: &str) -> Vec<&str> {
+    vec![path]
+}
+
+#[cfg(target_os = "linux")]
+const OPENER: &str = "xdg-open";
+
 fn open(vars: &HashMap<String, String>, path: &str, home: &str) -> Result<String, String> {
     let folder = Path::new(path);
     if !folder.is_absolute() || !folder.is_dir() {
         return Err("the folder is gone".to_string());
     }
-    run_in(vars, "open", &open_args(path), QUICK)
+    let search = vars.get("PATH").map_or("", String::as_str);
+    if cfg!(target_os = "linux") && which_on(search, OPENER).is_none() {
+        return Err(format!("{OPENER} isn't installed"));
+    }
+    run_in(vars, OPENER, &open_args(path), QUICK)
         .map(|_| format!("opened {}", home_path(path, home)))
         .map_err(|_| "couldn't open it".to_string())
 }
@@ -105,7 +135,16 @@ fn why(error: &ExecError) -> String {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn jump(_vars: &HashMap<String, String>, _pid: u32) -> Result<String, String> {
+    Err("jumping to a terminal isn't available on Linux".to_string())
+}
+
+#[cfg(target_os = "macos")]
 fn jump(vars: &HashMap<String, String>, pid: u32) -> Result<String, String> {
+    use super::jump::{ancestors, bring_forward, host_of};
+    use crate::core::procinfo::{LiveProcesses, tty_of};
+
     let chain = ancestors(&LiveProcesses, pid);
     if chain.is_empty() {
         return Err("it has exited".to_string());
@@ -188,6 +227,7 @@ mod tests {
         assert!(!ran.exists());
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_folder_named_like_a_bundle_is_revealed_not_opened() {
         assert_eq!(open_args("/Users/u/Foo.app"), ["-R", "/Users/u/Foo.app"]);
@@ -202,6 +242,44 @@ mod tests {
         );
     }
 
+    #[test]
+    fn only_linux_copies_through_the_terminal() {
+        let job = Job {
+            about: crate::state::Selected::Worktree {
+                path: "/h/work".into(),
+            },
+            request: Request::Copy {
+                path: "/h/work".into(),
+            },
+        };
+        let copy = terminal_copy(&job, "/h");
+        if cfg!(target_os = "linux") {
+            assert_eq!(copy, Some((osc52("/h/work"), "copied ~/work".to_string())));
+        } else {
+            assert_eq!(copy, None);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_says_jumping_is_not_available() {
+        assert_eq!(
+            jump(&HashMap::new(), std::process::id()),
+            Err("jumping to a terminal isn't available on Linux".to_string())
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn opening_without_xdg_open_says_so() {
+        let vars = HashMap::from([("PATH".to_string(), "/nowhere".to_string())]);
+        assert_eq!(
+            open(&vars, "/", "/"),
+            Err("xdg-open isn't installed".to_string())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn an_exited_process_has_nothing_to_jump_to() {
         assert_eq!(

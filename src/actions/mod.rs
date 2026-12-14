@@ -2,6 +2,7 @@
 //! open or copy its folder, and remove a worktree. A key only files a job; the loop runs it off
 //! the main thread and its result comes back as a notice on that row.
 
+pub mod clipboard;
 pub mod jump;
 pub mod run;
 
