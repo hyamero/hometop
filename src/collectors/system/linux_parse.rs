@@ -176,12 +176,14 @@ fn is_system_mount(mount: &str) -> bool {
     mount == "/boot" || mount.starts_with("/boot/") || mount.starts_with("/snap/")
 }
 
-/// The mount points worth a row: one per block device, `/` first, leaving out boot partitions
-/// and snap images.
+/// The mount points worth a row: one per block device, `/` first whatever it is mounted from
+/// (a ZFS pool, a container's overlay), leaving out boot partitions and snap images.
 pub fn pick_mounts(mounts: &[(String, String)]) -> Vec<String> {
     let real: Vec<&(String, String)> = mounts
         .iter()
-        .filter(|(source, mount)| source.starts_with("/dev/") && !is_system_mount(mount))
+        .filter(|(source, mount)| {
+            (source.starts_with("/dev/") || mount == "/") && !is_system_mount(mount)
+        })
         .collect();
     let mut seen = HashSet::new();
     let mut picked: Vec<String> = real
@@ -507,6 +509,16 @@ mod tests {
             std::fs::write(bat.join(file), text).unwrap();
         }
         assert_eq!(read_power_supplies(&dir), [battery("Discharging")]);
+    }
+
+    #[test]
+    fn a_root_from_a_pool_is_the_main_volume() {
+        let mounts = [
+            ("rpool/ROOT/ubuntu".to_string(), "/".to_string()),
+            ("rpool/USERDATA/me".to_string(), "/home/me".to_string()),
+            ("/dev/sdb1".to_string(), "/media/usb".to_string()),
+        ];
+        assert_eq!(pick_mounts(&mounts), ["/", "/media/usb"]);
     }
 
     #[test]

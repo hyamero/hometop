@@ -146,7 +146,10 @@ impl Readers {
     }
 
     pub fn fans(&self) -> Vec<f64> {
-        hwmon::fans_from_chips(&hwmon::read_hwmon(Path::new("/sys/class/hwmon")))
+        hwmon::fans_from_chips(&hwmon::read_hwmon(
+            Path::new("/sys/class/hwmon"),
+            hwmon::Sensors::Fans,
+        ))
     }
 
     pub fn disk_io(&mut self, mounts: &[String], at: f64) -> Option<DiskRates> {

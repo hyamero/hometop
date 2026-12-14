@@ -29,7 +29,11 @@ fn inputs(files: &[String], prefix: &str) -> Vec<u32> {
     numbers
 }
 
-fn read_chip(dir: &Path) -> HwmonChip {
+/// The chips a figure is read from; reading others' temperatures can be slow, and drivetemp's
+/// asks each disk over SATA, which can wake a sleeping one.
+const TEMP_CHIPS: &[&str] = &["coretemp", "k10temp", "zenpower", "cpu_thermal", "nvme"];
+
+fn read_chip(dir: &Path, sensors: Sensors) -> HwmonChip {
     let text = |file: &str| {
         std::fs::read_to_string(dir.join(file))
             .ok()
@@ -42,9 +46,19 @@ fn read_chip(dir: &Path) -> HwmonChip {
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
+    let name = text("name").unwrap_or_default();
+    let wanted = |kind: Sensors| sensors == kind;
+    let temps = match wanted(Sensors::Temps) && TEMP_CHIPS.contains(&name.as_str()) {
+        true => inputs(&files, "temp"),
+        false => vec![],
+    };
+    let fans = match wanted(Sensors::Fans) {
+        true => inputs(&files, "fan"),
+        false => vec![],
+    };
     HwmonChip {
-        name: text("name").unwrap_or_default(),
-        temps: inputs(&files, "temp")
+        name,
+        temps: temps
             .into_iter()
             .filter_map(|n| {
                 let millidegrees = number(&format!("temp{n}_input"))?;
@@ -52,15 +66,22 @@ fn read_chip(dir: &Path) -> HwmonChip {
                 Some((label, millidegrees / 1000.0))
             })
             .collect(),
-        fans: inputs(&files, "fan")
+        fans: fans
             .into_iter()
             .filter_map(|n| number(&format!("fan{n}_input")))
             .collect(),
     }
 }
 
+/// Which of a chip's sensors to read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sensors {
+    Temps,
+    Fans,
+}
+
 /// Every chip under `/sys/class/hwmon`, in name order.
-pub fn read_hwmon(dir: &Path) -> Vec<HwmonChip> {
+pub fn read_hwmon(dir: &Path, sensors: Sensors) -> Vec<HwmonChip> {
     let mut chips: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -68,7 +89,7 @@ pub fn read_hwmon(dir: &Path) -> Vec<HwmonChip> {
         .map(|entry| entry.path())
         .collect();
     chips.sort();
-    chips.iter().map(|chip| read_chip(chip)).collect()
+    chips.iter().map(|chip| read_chip(chip, sensors)).collect()
 }
 
 fn labelled(chip: &HwmonChip, keep: impl Fn(&str) -> bool) -> Vec<f64> {
@@ -260,7 +281,7 @@ mod tests {
             std::fs::write(chip_dir.join(file), text).unwrap();
         }
         assert_eq!(
-            read_hwmon(&dir),
+            read_hwmon(&dir, Sensors::Temps),
             [HwmonChip {
                 name: "coretemp".into(),
                 temps: vec![
@@ -268,8 +289,26 @@ mod tests {
                     ("temp2".into(), 45.5),
                     ("temp10".into(), 47.0)
                 ],
-                fans: vec![2400.0, 1800.0],
+                fans: vec![],
             }]
         );
+        assert_eq!(read_hwmon(&dir, Sensors::Fans)[0].fans, [2400.0, 1800.0]);
+        assert!(read_hwmon(&dir, Sensors::Fans)[0].temps.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod unused_chips {
+    use super::*;
+
+    #[test]
+    fn chips_no_figure_uses_are_not_asked_for_temperatures() {
+        let dir = crate::core::test_dir("hwmon-unused");
+        let chip_dir = dir.join("hwmon0");
+        std::fs::create_dir_all(&chip_dir).unwrap();
+        for (file, text) in [("name", "drivetemp\n"), ("temp1_input", "38000\n")] {
+            std::fs::write(chip_dir.join(file), text).unwrap();
+        }
+        assert!(read_hwmon(&dir, Sensors::Temps)[0].temps.is_empty());
     }
 }
