@@ -51,7 +51,7 @@ const PORTED: &[&str] = &[
     "agents-worktree-selected-120x40",
     "overview-badge-120x40",
     "overview-window-120x40",
-    "wallpaper-harbor-day-200x50",
+    "wallpaper-red-day-200x50",
     "wallpaper-koi-night-110x30",
 ];
 

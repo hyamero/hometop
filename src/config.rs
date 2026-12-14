@@ -91,14 +91,15 @@ pub fn default_config() -> Config {
         temps: None,
         interval_ms: Interval::Ms2000,
         wallpaper: WallpaperConfig {
-            scene: "lighthouse".to_string(),
+            scene: "koi".to_string(),
             mood: MoodSetting::Auto,
         },
     }
 }
 
-/// The 0.1 scenes, taken out with the day and night set; their users move to the default scene.
-const RETIRED_SCENES: [&str; 10] = [
+/// Scenes taken out of the built-in set: the 0.1 scenes, then those the planet set replaced. Their
+/// users move to the default scene.
+const RETIRED_SCENES: [&str; 18] = [
     "nebula",
     "ridgeline",
     "meadow",
@@ -109,6 +110,14 @@ const RETIRED_SCENES: [&str; 10] = [
     "frozen",
     "stream",
     "zen",
+    "lighthouse",
+    "dunes",
+    "pines",
+    "viaduct",
+    "harbor",
+    "summit",
+    "garden",
+    "observatory",
 ];
 
 /// The Agents tab's box for an id the AI tab used: its models and chart boxes became history.
@@ -292,7 +301,7 @@ mod tests {
 
     const SAVED: &str = "{\n  \"hidden\": {\n    \"overview\": [\n      \"github\",\n      \"tokens\"\n    ],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [\n    \"copilot\",\n    \"gemini\"\n  ],\n  \"temps\": true,\n  \"intervalMs\": 5000,\n  \"wallpaper\": {\n    \"scene\": \"custom:lava\",\n    \"mood\": \"night\"\n  }\n}\n";
 
-    const DEFAULT: &str = "{\n  \"hidden\": {\n    \"overview\": [],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [],\n  \"temps\": null,\n  \"intervalMs\": 2000,\n  \"wallpaper\": {\n    \"scene\": \"lighthouse\",\n    \"mood\": \"auto\"\n  }\n}\n";
+    const DEFAULT: &str = "{\n  \"hidden\": {\n    \"overview\": [],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [],\n  \"temps\": null,\n  \"intervalMs\": 2000,\n  \"wallpaper\": {\n    \"scene\": \"koi\",\n    \"mood\": \"auto\"\n  }\n}\n";
 
     #[test]
     fn a_saved_config_loads_back_the_same() {
@@ -367,38 +376,61 @@ mod tests {
     }
 
     #[test]
-    fn the_wallpaper_defaults_to_the_lighthouse_following_the_clock() {
-        let lighthouse = wallpaper("lighthouse", MoodSetting::Auto);
-        assert_eq!(default_config().wallpaper, lighthouse);
-        assert_eq!(parse_config("{}", defaults()).wallpaper, lighthouse);
+    fn the_wallpaper_defaults_to_the_koi_pond_following_the_clock() {
+        let koi = wallpaper("koi", MoodSetting::Auto);
+        assert_eq!(default_config().wallpaper, koi);
+        assert_eq!(parse_config("{}", defaults()).wallpaper, koi);
         assert_eq!(
             parse_config(r#"{"wallpaper":{"scene":"","mood":"stormy"}}"#, defaults()).wallpaper,
-            lighthouse
+            koi
         );
         assert_eq!(
             parse_config(
-                r#"{"wallpaper":{"scene":"harbor","fish":"ducks","mood":"night"}}"#,
+                r#"{"wallpaper":{"scene":"storm","fish":"ducks","mood":"night"}}"#,
                 defaults()
             )
             .wallpaper,
-            wallpaper("harbor", MoodSetting::Night)
+            wallpaper("storm", MoodSetting::Night)
         );
     }
 
     #[test]
-    fn a_0_1_scene_moves_to_the_lighthouse_and_rain_to_auto() {
+    fn a_0_1_scene_moves_to_the_koi_pond_and_rain_to_auto() {
         for scene in ["nebula", "lily", "maple", "zen"] {
             let text = format!(r#"{{"wallpaper":{{"scene":"{scene}","mood":"rain"}}}}"#);
             assert_eq!(
                 parse_config(&text, defaults()).wallpaper,
-                wallpaper("lighthouse", MoodSetting::Auto)
+                wallpaper("koi", MoodSetting::Auto)
             );
         }
-        let garden = r#"{"wallpaper":{"scene":"garden","mood":"day"}}"#;
-        assert_eq!(
-            parse_config(garden, defaults()).wallpaper,
-            wallpaper("garden", MoodSetting::Day)
-        );
+    }
+
+    #[test]
+    fn a_scene_the_planet_set_replaced_moves_to_the_koi_pond_keeping_its_mood() {
+        for scene in [
+            "lighthouse",
+            "dunes",
+            "pines",
+            "viaduct",
+            "harbor",
+            "summit",
+            "garden",
+            "observatory",
+        ] {
+            let text = format!(r#"{{"wallpaper":{{"scene":"{scene}","mood":"night"}}}}"#);
+            assert_eq!(
+                parse_config(&text, defaults()).wallpaper,
+                wallpaper("koi", MoodSetting::Night),
+                "{scene}"
+            );
+        }
+        for kept in ["koi", "orbit"] {
+            let text = format!(r#"{{"wallpaper":{{"scene":"{kept}","mood":"day"}}}}"#);
+            assert_eq!(
+                parse_config(&text, defaults()).wallpaper,
+                wallpaper(kept, MoodSetting::Day)
+            );
+        }
     }
 
     #[test]

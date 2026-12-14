@@ -57,29 +57,20 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "lighthouse",
-                "dunes",
-                "pines",
-                "viaduct",
-                "harbor",
-                "summit",
-                "garden",
-                "koi",
-                "observatory",
-                "orbit"
+                "koi", "orbit", "ringed", "red", "ice", "lava", "spore", "twin", "storm"
             ]
         );
         let choices = scene_choices(&builtin_scenes());
         assert_eq!(choices.last(), Some(&no_scene()));
-        assert_eq!(choices.len(), 11);
+        assert_eq!(choices.len(), 10);
     }
 
     #[test]
     fn a_retired_scene_falls_back_on_the_first() {
         let scenes = builtin_scenes();
         assert_eq!(
-            find_scene("lily", &scenes).map(|scene| scene.id.as_str()),
-            Some("lighthouse")
+            find_scene("lighthouse", &scenes).map(|scene| scene.id.as_str()),
+            Some("koi")
         );
         assert_eq!(find_scene("none", &scenes), None);
     }

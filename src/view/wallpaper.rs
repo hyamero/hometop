@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn the_scene_fills_the_mac_window_beside_the_meters() {
-        let app = open_scene("harbor", MoodSetting::Day);
+        let app = open_scene("ice", MoodSetting::Day);
         let frame = set::paint(4, false, 0.0);
         assert_eq!(symbol(&app, LEFT, TOP + 7), "▀");
         assert_eq!(app.fg(LEFT, TOP + 7), Some(frame[14 * set::WIDTH]));
@@ -502,7 +502,7 @@ mod tests {
 
     #[test]
     fn the_greeting_and_date_sit_over_the_scene_and_leave_the_header() {
-        let app = open_scene("harbor", MoodSetting::Night);
+        let app = open_scene("ice", MoodSetting::Night);
         let screen = app.screen();
         let greeting = greeting(app.state.now, "octo");
         let line = &screen[usize::from(TOP) + 1];
@@ -522,8 +522,8 @@ mod tests {
 
     #[test]
     fn night_follows_the_mood_setting() {
-        let day = open_scene("pines", MoodSetting::Day);
-        let night = open_scene("pines", MoodSetting::Night);
+        let day = open_scene("ringed", MoodSetting::Day);
+        let night = open_scene("ringed", MoodSetting::Night);
         let frame = set::paint(2, true, 0.0);
         assert_eq!(night.fg(LEFT, TOP + 7), Some(frame[14 * set::WIDTH]));
         assert_ne!(window_colors(&day), window_colors(&night));
@@ -553,7 +553,7 @@ mod tests {
         assert_ne!(symbol(&app, LEFT, TOP), "▀");
         app.press("5");
         assert_eq!(symbol(&app, LEFT, TOP), "▀");
-        assert_eq!(app.state.config.wallpaper.scene, "lighthouse");
+        assert_eq!(app.state.config.wallpaper.scene, "koi");
     }
 
     #[test]
@@ -594,7 +594,7 @@ mod tests {
     fn c_steps_the_scene_and_d_the_mood() {
         let mut app = App::open(fixture_state(), 120, 40);
         app.press("c");
-        assert_eq!(app.state.config.wallpaper.scene, "dunes");
+        assert_eq!(app.state.config.wallpaper.scene, "orbit");
         app.press("d");
         assert_eq!(app.state.config.wallpaper.mood, MoodSetting::Day);
     }
@@ -607,7 +607,7 @@ mod tests {
             Some(Action::NextScene)
         );
         assert!(app.ui.click(LEFT + 20, TOP + 5, &mut app.state));
-        assert_eq!(app.state.config.wallpaper.scene, "dunes");
+        assert_eq!(app.state.config.wallpaper.scene, "orbit");
     }
 
     #[test]

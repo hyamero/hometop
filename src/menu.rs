@@ -420,7 +420,7 @@ mod tests {
     #[test]
     fn the_options_list_the_wallpaper_scene_and_mood() {
         let state = fixture_state();
-        assert_eq!(value_of(&state, "Scene"), "◂ Lighthouse ▸");
+        assert_eq!(value_of(&state, "Scene"), "◂ Koi pond ▸");
         assert_eq!(value_of(&state, "Mood"), "◂ Auto ▸");
         let sections: Vec<&str> = option_rows(&state).iter().map(|row| row.section).collect();
         assert_eq!(&sections[sections.len() - 2..], ["Wallpaper"; 2]);
@@ -432,12 +432,12 @@ mod tests {
         let mut state = fixture_state();
         open_row(&mut state, "Scene");
         press(&mut state, &["right"]);
-        assert_eq!(state.config.wallpaper.scene, "dunes");
+        assert_eq!(state.config.wallpaper.scene, "orbit");
         press(&mut state, &["left", "left"]);
         assert_eq!(state.config.wallpaper.scene, "none");
         assert_eq!(value_of(&state, "Scene"), "◂ None ▸");
         press(&mut state, &["left"]);
-        assert_eq!(state.config.wallpaper.scene, "orbit");
+        assert_eq!(state.config.wallpaper.scene, "storm");
     }
 
     #[test]

@@ -12,7 +12,7 @@
   { "name": "agents-worktrees-200x50", "columns": 200, "rows": 50, "patch": { "tab": 2, "scene": "none", "agents": "six", "worktrees": "four" } },
   { "name": "agents-worktree-selected-120x40", "columns": 120, "rows": 40, "patch": { "tab": 2, "scene": "none", "agents": "six", "worktrees": "four" }, "keys": ["end", "k"] },
   { "name": "overview-badge-120x40", "columns": 120, "rows": 40, "patch": { "tab": 0, "scene": "none", "agents": "six" } },
-  { "name": "overview-window-120x40", "columns": 120, "rows": 40, "patch": { "tab": 0, "scene": "lighthouse", "mood": "night", "agents": "six" } },
-  { "name": "wallpaper-harbor-day-200x50", "columns": 200, "rows": 50, "patch": { "tab": 0, "scene": "harbor", "mood": "day" }, "frames": 3 },
+  { "name": "overview-window-120x40", "columns": 120, "rows": 40, "patch": { "tab": 0, "scene": "orbit", "mood": "night", "agents": "six" } },
+  { "name": "wallpaper-red-day-200x50", "columns": 200, "rows": 50, "patch": { "tab": 0, "scene": "red", "mood": "day" }, "frames": 3 },
   { "name": "wallpaper-koi-night-110x30", "columns": 110, "rows": 30, "patch": { "tab": 0, "scene": "koi", "mood": "night" }, "frames": 2 }
 ]

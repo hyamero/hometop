@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::jsmath::{atan2, cos, exp};
+use crate::core::jsmath::{cos, exp, hypot};
 
 const SPACE: &str = "#0b0a12";
 const SKY: [&str; 7] = [
@@ -9,42 +9,7 @@ const RIM: [&str; 6] = [
     "#0c0b10", "#1c100d", "#3d1d12", "#73391b", "#b86a3a", "#e9c4a0",
 ];
 const RAYS: [&str; 5] = ["#3a1a10", "#6b3518", "#a8622f", "#d9a070", "#f6e2c8"];
-const BAYER: [f64; 16] = [
-    0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0,
-];
 const REACH: f64 = 9.5;
-
-fn hash1(seed: f64) -> f64 {
-    let value = sin(seed * 12.9898 + 78.233) * 43758.5453;
-    value - value.floor()
-}
-
-fn smooth(v: f64) -> f64 {
-    let q = clamp(v);
-    q * q * (3.0 - 2.0 * q)
-}
-
-fn noise(x: f64, y: f64, seed: f64) -> f64 {
-    let (ix, iy) = (x.floor(), y.floor());
-    let (sx, sy) = (smooth(x - ix), smooth(y - iy));
-    let at = |cx: f64, cy: f64| hash1(cx * 157.1 + cy * 311.7 + seed * 74.7);
-    let (a, b, c, d) = (
-        at(ix, iy),
-        at(ix + 1.0, iy),
-        at(ix, iy + 1.0),
-        at(ix + 1.0, iy + 1.0),
-    );
-    a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
-}
-
-/// Picks a tone for `v` with ordered dithering, so neighbouring tones interleave.
-fn band(tones: &[&'static str], v: f64, x: f64, y: f64, spread: f64) -> &'static str {
-    let at = ((y as i32 & 3) * 4 + (x as i32 & 3)) as usize;
-    let threshold = (BAYER[at] + 0.5) / 16.0 - 0.5;
-    let last = (tones.len() - 1) as f64;
-    let index = js_round(clamp(v) * last + threshold * spread).clamp(0.0, last);
-    tones[index as usize]
-}
 
 struct Planet {
     radius: f64,
