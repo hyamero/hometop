@@ -10,7 +10,7 @@
  │ looking for agents…                │ │ 5.0M   · · · · ▀ · · · · · · · · ·  │
  │ ● Claude    5h   ■■■■■■■■■■■■   5% │ │ 2.5M   ⢠⣷⣆⢀⣠⣶⣤⡀⢠⣾⣆ ⣰⣷⣄⢀⣴⣶⣤⡀⣰⣾⣄ ⣼⣷⡄⣀ │
  │ ● Codex     5h   ■■■■■■■■■■■■ evening, octo  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
- │ ● Copilot   chat ■■■■■■■■■■v0.4.0  ·  up 7d 4h0 Nov      25 Nov      today │
+ │ ● Copilot   chat ■■■■■■■■■■v0.4.1  ·  up 7d 4h0 Nov      25 Nov      today │
  ╰────────────────────────────────────────────────────────────────────────────╯
  ╭─┤⁴github├──────────────┤932 this year · longest streak 2 · busiest 27 Dec├─╮
  │       Apr May       › Options   ·   Help   ·   Quit   Oct     Nov          │
