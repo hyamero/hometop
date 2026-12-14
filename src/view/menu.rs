@@ -18,7 +18,7 @@ use crate::view::banner::{draw_thin_wordmark, thin_wordmark_size};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::dim::dim_screen;
 use crate::view::frame::{BoxTitle, draw_box_frame};
-use crate::view::palette::{BACKGROUND, BORDER, DIM, FAINT, HOTKEY, Inks, MUTED, TEXT, WHITE, ink};
+use crate::view::palette::{BACKGROUND, DIM, FAINT, HOTKEY, Inks, MUTED, TEXT, WHITE, ink};
 
 const LOGO_WORD: &str = "hometop";
 const BACKDROP_DIM: f64 = 0.6;
@@ -40,8 +40,18 @@ fn smooth(share: f64) -> f64 {
     share * share * (3.0 - 2.0 * share)
 }
 
+/// Terminals that enforce a minimum contrast lift ink this dark back into view, so a glyph sunk
+/// this far is erased rather than left for them to brighten.
+const FAINTEST_INK: u32 = 0x30;
+
+fn below_reading(ink: u32) -> bool {
+    [ink >> 16, (ink >> 8) & 255, ink & 255]
+        .iter()
+        .all(|&channel| channel < FAINTEST_INK)
+}
+
 /// Blends every cell toward the background, most near (`middle`, `centre`) and not at all past
-/// the field's edge.
+/// the field's edge; a glyph left too dark to read is blanked.
 fn sink_toward(buf: &mut Buffer, middle: f64, centre: f64) {
     let area = buf.area;
     for y in area.top()..area.bottom() {
@@ -57,6 +67,9 @@ fn sink_toward(buf: &mut Buffer, middle: f64, centre: f64) {
             let fg = mix(rgb_of(cell.fg).unwrap_or(TEXT), BACKGROUND, share);
             let bg = mix(rgb_of(cell.bg).unwrap_or(BACKGROUND), BACKGROUND, share);
             let sunk = packed(fg, bg, 0.5, 0.5);
+            if [fg, bg].iter().all(|&ink| below_reading(ink)) {
+                cell.set_symbol(" ");
+            }
             cell.fg = color(sunk.fg);
             cell.bg = color(sunk.bg);
         }
@@ -253,8 +266,10 @@ impl Menu<'_> {
         let half = f64::from(RULE_COLUMNS) / 2.0;
         for column in 0..RULE_COLUMNS {
             let off_centre = (f64::from(column) - (half - 0.5)).abs() / half;
-            let colour = mix(BORDER, BACKGROUND, smooth(off_centre));
-            over(self.buf, left + column, y, "─", colour, false);
+            let colour = mix(DIM, BACKGROUND, smooth(off_centre));
+            if !below_reading(colour) {
+                over(self.buf, left + column, y, "─", colour, false);
+            }
         }
     }
 
@@ -537,7 +552,8 @@ mod tests {
         assert!(lines[items - 4].contains(&greeting));
         let running = format!("v{}  ·  up 7d 4h", crate::VERSION);
         assert!(lines[items - 3].contains(&running));
-        assert!(lines[items - 2].contains(&"─".repeat(40)));
+        let rule = lines[items - 2].matches("─").count();
+        assert!((12..40).contains(&rule), "{rule}");
     }
 
     #[test]
@@ -589,6 +605,27 @@ mod tests {
             kept_near * 3.0 < kept_at_edge,
             "edge {kept_at_edge} near {kept_near}"
         );
+    }
+
+    #[test]
+    fn no_dashboard_glyph_is_left_behind_the_title_for_a_terminal_to_brighten() {
+        let mut app = open(120, 40);
+        app.press("m");
+        let (left, top) = MARK;
+        for y in top..top + 16 {
+            for x in left..left + 53 {
+                let (x, y) = (x as u16, y as u16);
+                let symbol = app.buf[(x, y)].symbol();
+                let inks = [app.fg(x, y), app.bg(x, y)];
+                let brightest = inks
+                    .iter()
+                    .flatten()
+                    .flat_map(|ink| [ink >> 16, (ink >> 8) & 255, ink & 255])
+                    .max()
+                    .unwrap_or(0);
+                assert!(symbol == " " || brightest >= 0x30, "{symbol:?} at {x},{y}");
+            }
+        }
     }
 
     #[test]
