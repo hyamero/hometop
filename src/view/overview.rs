@@ -126,7 +126,7 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
     let right = machine_title(state.system.as_ref());
     let title = BoxTitle {
         number: Some(number),
-        name: "mac",
+        name: state.os_name,
         right: right.as_deref().map(Segment::muted).into_iter().collect(),
         accent: Some(GREEN),
         ..BoxTitle::default()
@@ -550,6 +550,19 @@ mod tests {
     fn followed_by(text: &str, from: &str, next: &str) -> bool {
         text.match_indices(from)
             .any(|(at, _)| text[at + from.len()..].trim_start().starts_with(next))
+    }
+
+    #[test]
+    fn the_machine_box_is_named_after_the_os() {
+        let mut state = fixture_state();
+        state.os_name = "linux";
+        let screen = screen_of(state, 120, 40);
+        let title = screen
+            .lines()
+            .find(|line| line.contains('¹'))
+            .expect("first box title");
+        assert!(title.contains("¹linux├"), "{title}");
+        assert!(!title.contains("mac"), "{title}");
     }
 
     #[test]

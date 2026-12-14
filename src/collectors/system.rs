@@ -7,6 +7,11 @@ use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "linux")]
+pub const OS_NAME: &str = "linux";
+#[cfg(target_os = "macos")]
+pub const OS_NAME: &str = "mac";
+
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod linux_parse;

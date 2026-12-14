@@ -20,6 +20,7 @@ use crate::actions::{Job, Request, disarm_remove, record_action};
 use crate::collectors::agents::servers::Own;
 use crate::collectors::agents::stop::{StopRequest, Stopper};
 use crate::collectors::github::load_calendar_cache;
+use crate::collectors::system;
 use crate::collectors::temps::TempsReader;
 use crate::config::{Config, config_path, load_config, save_config, wallpapers_dir};
 use crate::core::greeting::Owner;
@@ -546,6 +547,7 @@ pub fn run() -> io::Result<u8> {
     let temps = TempsReader::new();
     let mut state = initial_state(now_ms(), owner, load_config(&settings));
     state.temps_readable = temps.is_some();
+    state.os_name = system::OS_NAME;
     state.agents.home = env.home.to_string_lossy().into_owned();
     state.detected = detect_tools(&env);
     let no_color = env_var(&env, "NO_COLOR").is_some_and(|value| !value.is_empty());

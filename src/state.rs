@@ -235,6 +235,10 @@ fn config_from_json<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Config
     ))
 }
 
+fn default_os_name() -> &'static str {
+    "mac"
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
@@ -277,6 +281,9 @@ pub struct State {
     pub quitting: bool,
     pub temps: Option<Temps>,
     pub temps_readable: bool,
+    /// The machine box's title; the app sets it from the OS it runs on.
+    #[serde(skip, default = "default_os_name")]
+    pub os_name: &'static str,
     /// The built-in scenes; the app appends the custom ones it finds.
     #[serde(skip, default = "builtin_scenes")]
     pub scenes: Vec<SceneInfo>,
@@ -460,6 +467,7 @@ pub fn initial_state(now: f64, owner: Owner, config: Config) -> State {
         quitting: false,
         temps: None,
         temps_readable: false,
+        os_name: default_os_name(),
         scenes: builtin_scenes(),
         agents: Agents::default(),
         worktrees: Vec::new(),
