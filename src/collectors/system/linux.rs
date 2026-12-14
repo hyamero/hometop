@@ -7,6 +7,7 @@ use std::path::Path;
 use super::linux_parse;
 use super::{CpuTicks, Disks, GpuReading, Swap};
 use crate::collectors::disk_io::{DiskIoReader, DiskRates};
+use crate::collectors::temps::hwmon;
 use crate::state::{Battery, Memory, Pressure, Volume};
 
 fn read_text(path: impl AsRef<Path>) -> String {
@@ -145,7 +146,7 @@ impl Readers {
     }
 
     pub fn fans(&self) -> Vec<f64> {
-        Vec::new()
+        hwmon::fans_from_chips(&hwmon::read_hwmon(Path::new("/sys/class/hwmon")))
     }
 
     pub fn disk_io(&mut self, mounts: &[String], at: f64) -> Option<DiskRates> {

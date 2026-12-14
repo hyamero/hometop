@@ -211,6 +211,8 @@ pub struct PowerSupply {
     pub power_now: Option<f64>,
     pub charge_now: Option<f64>,
     pub current_now: Option<f64>,
+    /// Tenths of a degree Celsius.
+    pub temp: Option<f64>,
 }
 
 pub fn read_power_supplies(dir: &Path) -> Vec<PowerSupply> {
@@ -239,18 +241,23 @@ pub fn read_power_supplies(dir: &Path) -> Vec<PowerSupply> {
                 power_now: number("power_now"),
                 charge_now: number("charge_now"),
                 current_now: number("current_now"),
+                temp: number("temp"),
             }
         })
         .collect()
 }
 
-/// The machine's own battery: peripherals report theirs with `scope=Device`. Some batteries give
-/// energy and power, others charge and current; either pair gives the time left.
+/// The machine's own battery: peripherals report theirs with `scope=Device`.
+pub fn system_battery(supplies: &[PowerSupply]) -> Option<&PowerSupply> {
+    supplies
+        .iter()
+        .find(|supply| supply.kind == "Battery" && supply.scope.as_deref() != Some("Device"))
+}
+
+/// Some batteries give energy and power, others charge and current; either pair gives the time
+/// left.
 pub fn battery_from_supplies(supplies: &[PowerSupply]) -> Option<Battery> {
-    supplies.iter().find_map(|supply| {
-        if supply.kind != "Battery" || supply.scope.as_deref() == Some("Device") {
-            return None;
-        }
+    system_battery(supplies).and_then(|supply| {
         let percent = supply.capacity?;
         let status = supply.status.as_deref();
         let left = supply

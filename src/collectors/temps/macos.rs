@@ -4,8 +4,8 @@
 //! a name (such as "gas gauge battery") which the helper averaged, so they are read here the way
 //! the helper read them.
 
-use crate::core::num::js_max;
-use crate::state::{CpuTemps, Temps};
+use super::temps_from_values;
+use crate::state::Temps;
 use objc2_core_foundation::{
     CFAllocator, CFDictionary, CFNumber, CFRetained, CFString, CFType, cf_type,
 };
@@ -43,25 +43,6 @@ unsafe extern "C" {
     fn IOHIDEventGetFloatValue(event: &IOHIDEvent, field: u32) -> f64;
 }
 
-/// A reading outside (0, 130] °C is not a real temperature.
-fn plausible(value: f64) -> Option<f64> {
-    (value.is_finite() && value > 0.0 && value <= 130.0).then_some(value)
-}
-
-/// One decimal, rounded through text as `%.1f` prints it, so a reading carries no float noise past
-/// the tenths.
-fn printed(value: f64) -> f64 {
-    format!("{value:.1}").parse().unwrap_or(f64::NAN)
-}
-
-fn mean(values: &[f64]) -> Option<f64> {
-    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
-}
-
-fn max(values: &[f64]) -> Option<f64> {
-    values.iter().copied().reduce(js_max)
-}
-
 fn is_cpu(name: &str) -> bool {
     name.contains("tdie") || name.contains("MTR Temp")
 }
@@ -81,28 +62,14 @@ fn is_used(name: &str) -> bool {
 
 /// What one helper line became, from (sensor name, °C) pairs in the order the event system lists them.
 pub fn temps_from_readings(readings: &[(String, f64)]) -> Temps {
-    let valid: Vec<&(String, f64)> = readings
-        .iter()
-        .filter(|(_, value)| *value > 0.0 && *value < 130.0)
-        .collect();
     let values = |keep: &dyn Fn(&str) -> bool| -> Vec<f64> {
-        valid
+        readings
             .iter()
             .filter(|(name, _)| keep(name))
             .map(|(_, value)| *value)
             .collect()
     };
-    let cpu = values(&is_cpu);
-    let ssd = values(&is_ssd);
-    let battery = values(&is_battery);
-    let figure = |value: Option<f64>| value.map(printed).and_then(plausible);
-    Temps {
-        cpu: figure(mean(&cpu))
-            .zip(figure(max(&cpu)))
-            .map(|(mean, max)| CpuTemps { mean, max }),
-        ssd: figure(max(&ssd)),
-        battery: figure(mean(&battery)),
-    }
+    temps_from_values(&values(&is_cpu), &values(&is_ssd), &values(&is_battery))
 }
 
 /// A sensor and its name, kept so the name is asked for once per sensor rather than once per read.
@@ -206,6 +173,7 @@ impl TempsReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::CpuTemps;
 
     fn readings(list: &[(&str, f64)]) -> Vec<(String, f64)> {
         list.iter()
