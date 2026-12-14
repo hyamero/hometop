@@ -34,6 +34,10 @@ const FRAME_COLUMNS: i32 = 1;
 const TEXT_INDENT: i32 = 1;
 const WINDOW_GAP: i32 = 2;
 const METERS_BESIDE_WINDOW: i32 = 40;
+/// The blank row between a window above the meters and the meters.
+const WINDOW_GAP_ROWS: i32 = 1;
+/// The shortest window worth drawing above the meters; with fewer rows the meters keep the box.
+const WINDOW_ROWS_LEAST: i32 = 4;
 const MACHINE_COLUMNS_LEAST: i32 = 56;
 const MACHINE_COLUMNS_MOST: i32 = 72;
 const STALE_GITHUB_MS: f64 = 15.0 * 60_000.0;
@@ -85,16 +89,30 @@ fn window_beside(state: &State, columns: i32) -> bool {
         && meters >= METERS_BESIDE_WINDOW
 }
 
+/// Whether the wallpaper's window goes above the meters, across a mac box too narrow to hold it
+/// beside them.
+fn window_above(state: &State, columns: i32) -> bool {
+    wants_wallpaper(state)
+        && !hidden_boxes(state).contains(WALLPAPER_BOX)
+        && !window_beside(state, columns)
+}
+
 fn mac_size(state: &State, columns: i32) -> BoxSize {
     let rows = machine_row_count(state);
     let beside = if window_beside(state, columns) {
         window_rows(window_columns(columns))
+    } else if window_above(state, columns) {
+        window_rows(columns - 2 * FRAME_COLUMNS) + WINDOW_GAP_ROWS
     } else if banner_beside(state, columns - 4) {
         BANNER_ROWS
     } else {
         0
     };
-    let tallest = rows.max(beside);
+    let tallest = if window_above(state, columns) {
+        rows + beside
+    } else {
+        rows.max(beside)
+    };
     BoxSize {
         min_rows: FRAME_ROWS + rows.min(MACHINE_ROWS_LEAST),
         min_columns: 40,
@@ -127,6 +145,22 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
             inner.y,
             inner.right().saturating_sub(meters_x),
             inner.height,
+        );
+        draw_machine_rows(out.buf, meters, state, look);
+        return;
+    }
+    let room = i32::from(inner.height) - machine_row_count(state) - WINDOW_GAP_ROWS;
+    if window_above(state, columns) && room >= WINDOW_ROWS_LEAST {
+        let width = rect.width.saturating_sub(2 * FRAME_COLUMNS as u16);
+        let rows = room.min(window_rows(i32::from(width))) as u16;
+        let window = Rect::new(rect.x + FRAME_COLUMNS as u16, inner.y, width, rows);
+        out.window = Some(window);
+        let below = window.bottom() + WINDOW_GAP_ROWS as u16;
+        let meters = Rect::new(
+            inner.x,
+            below,
+            inner.width,
+            inner.bottom().saturating_sub(below),
         );
         draw_machine_rows(out.buf, meters, state, look);
         return;
@@ -581,6 +615,29 @@ mod tests {
         assert_eq!(size(120, 40), (58, 8));
         assert_eq!(size(154, 59), (75, 10));
         assert_eq!(size(200, 50), (98, 13));
+    }
+
+    #[test]
+    fn a_mac_box_too_narrow_for_the_window_beside_its_meters_stacks_the_window_above_them() {
+        let lines = App::open(fixture_state(), 100, 50).screen();
+        let (columns, rows) = window_size(&lines);
+        assert_eq!(columns, 96, "border to border");
+        assert!(rows >= 4, "{rows} rows of window");
+        let top = position(&lines, 0, |line| line.contains("┤¹mac├"));
+        let window_row = |line: &String| line.chars().nth(2) == Some('▀');
+        assert!(window_row(&lines[top + 1]), "{}", lines[top + 1]);
+        let last = top + rows;
+        assert!(window_row(&lines[last]) && !window_row(&lines[last + 1]));
+        let cpu = position(&lines, top, |line| line.contains(" cpu "));
+        assert_eq!(cpu, last + 2, "one blank row under the window");
+        assert!(lines[cpu].starts_with(" │ cpu"), "{}", lines[cpu]);
+    }
+
+    #[test]
+    fn a_short_narrow_mac_box_leaves_the_window_out_for_its_meters() {
+        let lines = App::open(fixture_state(), 100, 40).screen();
+        assert_eq!(window_size(&lines), (0, 0));
+        assert!(lines.iter().any(|line| line.contains(" cpu ")));
     }
 
     /// The column of the last `■` on `line`, which ends in a border.

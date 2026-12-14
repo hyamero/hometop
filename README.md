@@ -100,8 +100,9 @@ On the Overview, an animated pixel scene fills a window on the left of the mac
 box, beside the meters, with your greeting and the date over it. It fades into
 the box on its right edge. The meters start on the tokens box's column, and on
 a wider terminal the window widens to meet them, scaling the scene up and
-growing taller to keep its shape. Box 5 hides it, and it steps aside when the
-terminal is too narrow for it and the meters. Pick it under
+growing taller to keep its shape. On a terminal too narrow for both side by
+side, the window moves above the meters and spans the box, when the terminal is
+tall enough for it; otherwise it steps aside. Box 5 hides it. Pick it under
 Options → Wallpaper:
 
 - **Scene:** Lighthouse, Dunes, Northern pines, Viaduct, Harbor, Summit, Stone
