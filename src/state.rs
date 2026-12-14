@@ -1855,24 +1855,24 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_server_disarms() {
-        let mut state = on_server(vec![server(2, 3000, false, alone())]);
-        press(&mut state, "x");
-        let mut agents = state.agents.snapshot.clone().expect("snapshot");
-        agents.servers[0].start_ms = 999.0;
-        record_agents(&mut state, agents);
-        assert_eq!(flow(&state), None);
-    }
-
-    #[test]
-    fn a_note_is_dropped_when_its_pid_is_reused() {
-        let mut state = on_server(vec![server(2, 3000, false, StopTarget::Never)]);
-        press(&mut state, "x");
-        assert!(matches!(flow(&state), Some(StopFlow::Note { .. })));
-        let mut agents = state.agents.snapshot.clone().expect("snapshot");
-        agents.servers[0].start_ms = 999.0;
-        record_agents(&mut state, agents);
-        assert_eq!(flow(&state), None);
+    fn a_replaced_server_disarms_and_drops_its_note() {
+        for (case, target, has_note) in [
+            ("an armed stop", alone(), false),
+            ("a note when its pid is reused", StopTarget::Never, true),
+        ] {
+            let mut state = on_server(vec![server(2, 3000, false, target)]);
+            press(&mut state, "x");
+            if has_note {
+                assert!(
+                    matches!(flow(&state), Some(StopFlow::Note { .. })),
+                    "{case}"
+                );
+            }
+            let mut agents = state.agents.snapshot.clone().expect("snapshot");
+            agents.servers[0].start_ms = 999.0;
+            record_agents(&mut state, agents);
+            assert_eq!(flow(&state), None, "{case}");
+        }
     }
 
     #[test]
@@ -2048,7 +2048,7 @@ mod tests {
     }
 
     #[test]
-    fn force_is_offered_after_three_seconds() {
+    fn force_is_offered_after_three_seconds_and_waits_for_a_run_that_saw_it() {
         let (mut state, sent) = sent_server();
         state.now = sent + FORCE_AFTER_MS;
         snapshot_taken_at(&mut state, sent + FORCE_AFTER_MS - 1.0);
@@ -2073,10 +2073,7 @@ mod tests {
             state.agents.stop_request.map(|request| request.signal),
             Some(Signal::Kill)
         );
-    }
 
-    #[test]
-    fn force_waits_for_a_run_after_three_seconds() {
         let (mut state, sent) = sent_server();
         state.now = sent + 5_000.0;
         snapshot_taken_at(&mut state, sent + 2_000.0);

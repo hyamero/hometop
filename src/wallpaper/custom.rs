@@ -668,13 +668,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn missing_draw_is_left_out() {
+    fn a_script_without_a_draw_or_a_missing_folder_gives_no_scenes() {
         let dir = crate::core::test_dir("wallpaper");
         std::fs::copy(fixtures().join("nodraw.luau"), dir.join("nodraw.luau")).unwrap();
         std::fs::copy(fixtures().join("broken.luau"), dir.join("broken.luau")).unwrap();
         script(&dir, "number.luau", "return 7\n");
         script(&dir, "throws.luau", "error('no')\n");
         assert!(Library::default().scan(&dir).is_empty());
+        let missing = std::env::temp_dir().join("hometop-no-such-folder");
+        assert!(Library::default().scan(&missing).is_empty());
     }
 
     #[test]
@@ -684,12 +686,6 @@ pub(crate) mod tests {
             .compile("return { draw = function() end }")
             .expect("compile");
         write(dir.join("compiled.luau"), bytecode).expect("write bytecode");
-        assert!(Library::default().scan(&dir).is_empty());
-    }
-
-    #[test]
-    fn a_missing_wallpapers_folder_gives_no_scenes() {
-        let dir = std::env::temp_dir().join("hometop-no-such-folder");
         assert!(Library::default().scan(&dir).is_empty());
     }
 
@@ -777,7 +773,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn calling_what_the_canvas_lacks_says_so() {
+    fn a_wrong_canvas_call_says_so_and_calls_the_canvas_canvas_never_the_internal_type() {
         let dir = crate::core::test_dir("wallpaper");
         script(
             &dir,
@@ -790,10 +786,7 @@ pub(crate) mod tests {
         assert!(failure.starts_with("paint stopped: "), "{failure}");
         assert!(failure.contains("paint"), "{failure}");
         assert!(!failure.contains('\n'), "{failure}");
-    }
 
-    #[test]
-    fn a_wrong_canvas_call_never_names_the_internal_type() {
         let dir = crate::core::test_dir("wallpaper");
         for (file, call) in [
             ("dot.luau", "canvas.set(0, 0, 1)"),
@@ -822,10 +815,7 @@ pub(crate) mod tests {
                 "nothing stopped: call get with a colon: canvas:get(...)",
             ]
         );
-    }
 
-    #[test]
-    fn a_type_error_on_the_canvas_calls_it_canvas() {
         let dir = crate::core::test_dir("wallpaper");
         script(
             &dir,
@@ -855,35 +845,35 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_scene_that_averages_over_25_ms_a_frame_is_turned_off() {
-        let mut guard = Guard::default();
-        let verdicts: Vec<_> = (0..30).map(|_| guard.judge(40.0)).collect();
-        assert!(verdicts[..29].iter().all(Option::is_none));
-        assert_eq!(verdicts[29].as_deref(), Some("too slow (40 ms a frame)"));
-    }
-
-    #[test]
-    fn the_average_is_over_the_last_30_frames() {
-        let mut guard = Guard::default();
-        for _ in 0..30 {
-            assert_eq!(guard.judge(20.0), None);
+    fn the_guard_turns_off_a_slow_average_or_one_very_slow_frame() {
+        for (case, runs, expected) in [
+            (
+                "averaging over 25 ms a frame",
+                vec![(40.0, 30)],
+                Some("too slow (40 ms a frame)"),
+            ),
+            (
+                "the average is over the last 30 frames",
+                vec![(20.0, 30), (30.0, 14), (30.4, 1)],
+                Some("too slow (25 ms a frame)"),
+            ),
+            (
+                "one frame over a quarter second",
+                vec![(400.0, 1)],
+                Some("too slow (400 ms a frame)"),
+            ),
+            ("a quarter second exactly", vec![(250.0, 1)], None),
+        ] {
+            let mut guard = Guard::default();
+            let verdicts: Vec<_> = runs
+                .iter()
+                .flat_map(|&(ms, frames)| std::iter::repeat_n(ms, frames))
+                .map(|ms| guard.judge(ms))
+                .collect();
+            let (last, earlier) = verdicts.split_last().expect("a frame");
+            assert!(earlier.iter().all(Option::is_none), "{case}");
+            assert_eq!(last.as_deref(), expected, "{case}");
         }
-        for _ in 0..14 {
-            assert_eq!(guard.judge(30.0), None);
-        }
-        assert_eq!(
-            guard.judge(30.4).as_deref(),
-            Some("too slow (25 ms a frame)")
-        );
-    }
-
-    #[test]
-    fn one_frame_over_a_quarter_second_turns_a_scene_off_at_once() {
-        assert_eq!(
-            Guard::default().judge(400.0).as_deref(),
-            Some("too slow (400 ms a frame)")
-        );
-        assert_eq!(Guard::default().judge(250.0), None);
     }
 
     /// A loaded machine can deschedule the watchdog for a while, so the upper bounds only tell a

@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picked_sessions_worktree_is_raised_and_marked() {
+    fn the_picked_sessions_and_the_selected_worktree_are_raised_and_marked() {
         let mut state = four();
         state.agents.selected = Some(Selected::Session("claude:e5".to_string()));
         let buf = worktrees_box(&state, 38, 6);
@@ -384,10 +384,7 @@ mod tests {
         assert!(lines(&buf)[usize::from(y)].contains('▸'));
         assert_eq!(rgb_of(buf[(x, y)].bg), Some(RAISED));
         assert_eq!(rgb_of(buf[(x, y)].fg), Some(WHITE));
-    }
 
-    #[test]
-    fn the_selected_worktree_is_raised_and_marked() {
         let mut state = four();
         state.agents.selected = Some(Selected::Worktree {
             path: "/Users/octo/.worktrees/referenta/chore-v5".into(),

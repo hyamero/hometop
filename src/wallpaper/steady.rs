@@ -40,21 +40,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_colour_that_moves_by_a_few_steps_keeps_showing_the_old_one() {
-        let mut steady = Steady::default();
-        steady.settle(&[0x405060]);
-        assert_eq!(steady.settle(&[0x445262]), [0x405060]);
-    }
+    fn a_colour_shows_only_once_it_has_moved_visibly_or_drifted_far_enough() {
+        for (case, next, shown) in [
+            ("a few steps keeps the old one", 0x445262, 0x405060),
+            ("a visible move shows at once", 0x405068, 0x405068),
+        ] {
+            let mut steady = Steady::default();
+            steady.settle(&[0x405060]);
+            assert_eq!(steady.settle(&[next]), [shown], "{case}");
+        }
 
-    #[test]
-    fn a_colour_that_moves_visibly_shows_at_once() {
-        let mut steady = Steady::default();
-        steady.settle(&[0x405060]);
-        assert_eq!(steady.settle(&[0x405068]), [0x405068]);
-    }
-
-    #[test]
-    fn a_slow_drift_shows_once_it_has_added_up() {
         let mut steady = Steady::default();
         steady.settle(&[0x000000]);
         let shown = [1, 2, 3, 4, 5, 6].map(|step| steady.settle(&[step])[0]);

@@ -510,25 +510,16 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_with_changes_or_agents_is_kept() {
-        let mut state = agents_tab();
-        let infra = worktree(&state, "fix/dns");
-        pick(&mut state, infra);
-        press(&mut state, "x");
-        assert_eq!(state.agents.remove, None);
-        let (line, amber) = action_line(&state).unwrap();
-        assert_eq!(line, "in use · stop claude first");
-        assert!(amber);
-    }
-
-    #[test]
-    fn a_kept_worktree_offers_no_x_but_says_why_when_pressed() {
+    fn a_worktree_with_changes_or_agents_is_kept_offers_no_x_and_says_why_when_pressed() {
         let mut state = agents_tab();
         let infra = worktree(&state, "fix/dns");
         pick(&mut state, infra);
         assert_eq!(row_keys(&state), [("f", "open"), ("c", "copy path")]);
         assert!(press(&mut state, "x"));
-        assert!(action_line(&state).is_some());
+        assert_eq!(state.agents.remove, None);
+        let (line, amber) = action_line(&state).unwrap();
+        assert_eq!(line, "in use · stop claude first");
+        assert!(amber);
     }
 
     #[test]

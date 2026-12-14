@@ -152,17 +152,14 @@ mod tests {
     }
 
     #[test]
-    fn set_ignores_pixels_outside_the_canvas() {
+    fn bad_coordinates_are_ignored() {
         let mut canvas = Canvas::new(4, 4);
         canvas.set(-1.0, 0.0, 0xffffff);
         canvas.set(4.0, 2.0, 0xffffff);
         canvas.set(1.6, 2.2, 0xabcdef);
         assert_eq!(canvas.pixels.iter().filter(|&&pixel| pixel != 0).count(), 1);
         assert_eq!(canvas.get(1.0, 2.0), 0xabcdef);
-    }
 
-    #[test]
-    fn canvas_nan_coordinate_is_ignored() {
         let mut canvas = Canvas::new(4, 4);
         canvas.fill(0x123456);
         canvas.set(f64::NAN, 0.0, 0xffffff);

@@ -316,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn unticking_a_tool_with_enter() {
+    fn enter_unticks_a_tool_and_space_ticks_it_again() {
         let mut state = fixture_state();
         press(&mut state, &["m", "o"]);
         let codex = state
@@ -332,6 +332,11 @@ mod tests {
         assert_eq!(option_rows(&state)[codex].label, "☐ Codex");
         press(&mut state, &["escape", "escape"]);
         assert!(state.menu.is_none());
+
+        let mut state = fixture_state();
+        state.config.unticked_tools = vec![ToolId::Claude];
+        press(&mut state, &["m", "o", "space"]);
+        assert!(state.config.unticked_tools.is_empty());
     }
 
     #[test]
@@ -374,14 +379,6 @@ mod tests {
         assert_eq!(page(&state), Some(MenuPage::Main));
         press(&mut state, &["escape"]);
         assert!(state.menu.is_none());
-    }
-
-    #[test]
-    fn space_ticks_a_tool_again() {
-        let mut state = fixture_state();
-        state.config.unticked_tools = vec![ToolId::Claude];
-        press(&mut state, &["m", "o", "space"]);
-        assert!(state.config.unticked_tools.is_empty());
     }
 
     #[test]

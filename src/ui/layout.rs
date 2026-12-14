@@ -114,14 +114,10 @@ mod tests {
     }
 
     #[test]
-    fn split_shares_take_rounding_last() {
+    fn split_shares_take_rounding_last_and_match_tui() {
         assert_eq!(columns(80, &[1, -1, 1], 0), [(0, 1), (1, 78), (79, 1)]);
         assert_eq!(columns(80, &[-1, -1], 1), [(0, 39), (40, 40)]);
-    }
-
-    // Expected values from tui's `split` under Node.
-    #[test]
-    fn split_matches_tui() {
+        // Expected values from tui's `split` under Node.
         assert_eq!(columns(10, &[-1, -1, -1], 0), [(0, 3), (3, 3), (6, 4)]);
         assert_eq!(columns(20, &[-1, 5, -1], 0), [(0, 7), (7, 5), (12, 8)]);
         assert_eq!(columns(15, &[10, 10], 0), [(0, 10), (10, 5)]);

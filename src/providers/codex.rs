@@ -394,16 +394,12 @@ mod tests {
     }
 
     #[test]
-    fn parse_codex_line_without_a_turn_context_uses_an_unknown_model() {
+    fn a_missing_or_empty_turn_model_is_unknown_and_the_dedup_key_uses_the_basename() {
         let mut file = FileState::new("/x/a.jsonl");
         assert_eq!(
             parse_codex_line(lines()[1], &mut file).map(|record| record.model),
             Some("unknown".to_string())
         );
-    }
-
-    #[test]
-    fn an_empty_turn_model_is_ignored_and_the_dedup_key_uses_the_basename() {
         let mut file = FileState::new("/x/.jsonl");
         parse_codex_line(
             r#"{"type":"turn_context","payload":{"model":""}}"#,

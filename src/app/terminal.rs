@@ -184,19 +184,24 @@ mod tests {
     }
 
     #[test]
-    fn exit_signals_exit_with_128_plus_the_signal() {
+    fn signals_exit_with_128_plus_the_signal_stop_only_this_process_or_resume() {
+        let mut cases = vec![
+            (
+                "an outside sigtstp",
+                SIGTSTP,
+                SignalAction::Stop(Stop::Process),
+            ),
+            ("sigcont", SIGCONT, SignalAction::Resume),
+        ];
         for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
-            assert_eq!(action_for(signal), SignalAction::Exit(128 + signal as u8));
+            cases.push((
+                "an exit signal",
+                signal,
+                SignalAction::Exit(128 + signal as u8),
+            ));
         }
-    }
-
-    #[test]
-    fn an_outside_sigtstp_stops_only_this_process() {
-        assert_eq!(action_for(SIGTSTP), SignalAction::Stop(Stop::Process));
-    }
-
-    #[test]
-    fn sigcont_takes_the_terminal_again() {
-        assert_eq!(action_for(SIGCONT), SignalAction::Resume);
+        for (case, signal, expected) in cases {
+            assert_eq!(action_for(signal), expected, "{case} {signal}");
+        }
     }
 }

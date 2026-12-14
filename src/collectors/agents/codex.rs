@@ -1089,20 +1089,14 @@ mod tests {
     }
 
     #[test]
-    fn the_index_names_the_session() {
-        let home = Home::new("codex-index");
-        home.index();
-        let session = only(read(&home, &codex(&home.rollout("complete")), COMPLETED_AT));
-        assert_eq!(session.title.as_deref(), Some("Retire the old routes"));
-    }
-
-    #[test]
-    fn without_an_index_the_first_prompt_names_it() {
+    fn the_index_names_the_session_and_without_one_the_first_prompt_does() {
         let home = Home::new("codex-prompt");
         let complete = only(read(&home, &codex(&home.rollout("complete")), COMPLETED_AT));
         assert_eq!(complete.title.as_deref(), Some("Rename the old routes"));
 
         home.index();
+        let indexed = only(read(&home, &codex(&home.rollout("complete")), COMPLETED_AT));
+        assert_eq!(indexed.title.as_deref(), Some("Retire the old routes"));
         let working = only(read(&home, &codex(&home.rollout("working")), WORKING_LAST));
         assert_eq!(
             working.title.as_deref(),

@@ -452,16 +452,13 @@ mod tests {
     }
 
     #[test]
-    fn a_nan_meter_is_all_empty() {
+    fn a_nan_share_leaves_a_meter_and_a_dot_meter_empty() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
         meter(&mut buf, Rect::new(0, 0, 4, 1), f64::NAN, PANEL);
         for x in 0..4 {
             assert_eq!(rgb_of(buf[(x, 0)].fg), Some(METER_EMPTY));
         }
-    }
 
-    #[test]
-    fn a_dot_meter_with_a_nan_share_stays_empty() {
         let buf = scene(6, 1, None, |buf, _| {
             dot_meter(buf, rect(0, 0, 6), f64::NAN, inks())
         });

@@ -146,17 +146,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uppercase_q_quits() {
-        let upper = Key::character("Q");
-        assert!(!upper.shift);
-        assert!(matches_shortcut(&upper, "q"));
-        assert!(is_quit(&upper));
-        assert!(is_quit(&Key::press("q")));
-        assert!(is_quit(&Key::press("ctrl+c")));
-        assert!(!is_quit(&Key::press("ctrl+q")));
-    }
-
-    #[test]
     fn modifiers_must_match_exactly() {
         assert!(matches_shortcut(&Key::press("shift+tab"), "shift+tab"));
         assert!(!matches_shortcut(&Key::press("shift+tab"), "tab"));
@@ -200,10 +189,15 @@ mod tests {
     }
 
     #[test]
-    fn shifted_letter_text_is_kept() {
+    fn shifted_letter_text_is_kept_and_uppercase_q_quits() {
         let upper = crossterm(KeyCode::Char('Q'), KeyModifiers::SHIFT).expect("a key");
         assert_eq!(upper, Key::character("Q"));
+        assert!(!upper.shift);
+        assert!(matches_shortcut(&upper, "q"));
         assert!(is_quit(&upper));
+        assert!(is_quit(&Key::press("q")));
+        assert!(is_quit(&Key::press("ctrl+c")));
+        assert!(!is_quit(&Key::press("ctrl+q")));
         let menu = crossterm(KeyCode::Char('M'), KeyModifiers::SHIFT).expect("a key");
         assert!(matches_shortcut(&menu, "m"));
         let alt = crossterm(KeyCode::Char('A'), KeyModifiers::SHIFT | KeyModifiers::ALT);

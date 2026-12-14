@@ -536,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn the_title_block_sits_three_eighths_of_the_way_down() {
+    fn the_title_block_sits_three_eighths_of_the_way_down_and_the_wordmark_shades_to_grey() {
         let mut app = open(120, 40);
         app.press("m");
         let (left, top) = MARK;
@@ -544,6 +544,9 @@ mod tests {
         let (x, y) = (left as u16, top as u16);
         assert_eq!(app.fg(x, y), Some(0xf2f2f2));
         assert_ne!(app.fg(x, y - 1), Some(0xf2f2f2));
+        assert_eq!(app.buf[(x, y)].symbol(), "▀");
+        let foot = app.fg(x, y + 3).expect("a colour");
+        assert!(foot < 0xf2f2f2 && foot > 0x808080, "{foot:06x}");
     }
 
     #[test]
@@ -608,19 +611,7 @@ mod tests {
     }
 
     #[test]
-    fn the_wordmark_shades_from_white_down_to_grey() {
-        let mut app = open(120, 40);
-        app.press("m");
-        let (left, top) = MARK;
-        let (x, y) = (left as u16, top as u16);
-        assert_eq!(app.buf[(x, y)].symbol(), "▀");
-        assert_eq!(app.fg(x, y), Some(0xf2f2f2));
-        let foot = app.fg(x, y + 3).expect("a colour");
-        assert!(foot < 0xf2f2f2 && foot > 0x808080, "{foot:06x}");
-    }
-
-    #[test]
-    fn the_options_list_the_wallpaper_scene_and_mood() {
+    fn the_options_list_the_wallpaper_scene_and_mood_and_redraw_them_when_stepped() {
         let mut app = open(100, 40);
         app.press("m");
         app.press("o");
@@ -628,10 +619,7 @@ mod tests {
         assert!(screen.contains("Wallpaper"));
         assert!(shows_row(&screen, "Scene", "◂ Koi pond ▸"), "{screen}");
         assert!(shows_row(&screen, "Mood", "◂ Auto ▸"));
-    }
 
-    #[test]
-    fn stepping_the_scene_redraws_its_name() {
         let mut app = open(100, 40);
         open_row(&mut app, "Scene");
         app.press("right");
@@ -639,10 +627,7 @@ mod tests {
         app.press("left");
         assert_eq!(app.state.config.wallpaper.scene, "none");
         assert!(app.text().contains("◂ None ▸"));
-    }
 
-    #[test]
-    fn the_mood_row_redraws_each_mood() {
         let mut app = open(100, 40);
         open_row(&mut app, "Mood");
         app.press("right");

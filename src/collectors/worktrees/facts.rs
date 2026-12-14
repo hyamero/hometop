@@ -325,14 +325,20 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_just_cut_is_not_marked() {
+    fn a_branch_just_cut_or_never_moved_or_detached_has_no_merge_mark() {
         let (main, _) = with_worktree("facts-cut");
         assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
-    }
 
-    #[test]
-    fn a_branch_that_never_moved_is_not_marked_when_main_moves_on() {
         let (main, _) = with_worktree("facts-unmoved");
+        commit(&main, "m", "main moves");
+        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
+
+        let (dir, main) = repo("facts-detached");
+        let path = dir.join("wt/d");
+        git(
+            &main,
+            &["worktree", "add", "-q", "--detach", &path.to_string_lossy()],
+        );
         commit(&main, "m", "main moves");
         assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
     }
@@ -420,18 +426,6 @@ mod tests {
             facts(&isolated_env(), &only_worktree(&main)).merged,
             Some(true)
         );
-    }
-
-    #[test]
-    fn a_detached_worktree_has_no_merge_mark() {
-        let (dir, main) = repo("facts-detached");
-        let path = dir.join("wt/d");
-        git(
-            &main,
-            &["worktree", "add", "-q", "--detach", &path.to_string_lossy()],
-        );
-        commit(&main, "m", "main moves");
-        assert_eq!(facts(&isolated_env(), &only_worktree(&main)).merged, None);
     }
 
     #[test]
