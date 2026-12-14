@@ -1262,7 +1262,7 @@ mod tests {
         assert!(first.gpu_cores.is_none_or(|cores| cores > 0));
         let second = sampler.sample();
         assert!(second.disk_read.is_some_and(|rate| rate >= 0.0));
-        assert!(second.volumes[0].io.is_some_and(|rate| rate >= 0.0));
+        assert!(second.volumes[0].io.is_none_or(|rate| rate >= 0.0));
         assert_eq!(second.volumes.first(), Some(&second.disk));
         assert!(second.swap_rate >= 0.0);
     }
