@@ -12,7 +12,7 @@ use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::{BoxSize, Rows, Surface};
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
 use crate::view::palette::{
-    GREEN, Inks, MUTED, PANEL, TEXT, WHITE, alert_or, color_ink, fade, tool_color,
+    DIM, GREEN, Inks, MUTED, PANEL, TEXT, WHITE, alert_or, color_ink, fade, ink, tool_color,
 };
 use crate::view::widgets::{has_reset, limits_for, meter, overview_windows, percent_text};
 
@@ -167,13 +167,17 @@ fn draw_sessions(out: &mut Surface, area: Rect, state: &State, look: &Inks) {
         } else {
             (fade(rank, WHITE), fade(rank, MUTED))
         };
-        let dot = state_color(session.state);
+        let dot = if needs_attention(session.state) {
+            state_color(session.state)
+        } else {
+            DIM
+        };
         text(
             out.buf,
             x,
             line_y,
             state_dot(session.state),
-            &color_ink(dot),
+            &ink(dot, PANEL, true, false),
             clip,
         );
         let project = printable(&session.project);
@@ -296,7 +300,7 @@ mod tests {
     use crate::core::types::Limits;
     use crate::state::{LimitsState, LogLimits, fixture_state};
     use crate::view::agents::fixtures::{SIX, with_agents};
-    use crate::view::palette::{AMBER, RED};
+    use crate::view::palette::{AMBER, DIM, RED};
     use crate::view::testing::App;
 
     fn overview(state: State, columns: u16, rows: u16) -> App {
@@ -332,6 +336,21 @@ mod tests {
         assert!(line_with(&lines, "● research").contains("silent "));
         assert!(line_with(&lines, "○ api-gateway").contains("apply_patch src/router"));
         assert!(line_with(&lines, "○ infra").contains("Read terraform/main.tf"));
+    }
+
+    #[test]
+    fn session_dots_are_bold_and_working_ones_dim() {
+        let app = overview(with_agents(SIX), 120, 40);
+        let bold = |x: u16, y: u16| {
+            app.buf[(x, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::BOLD)
+        };
+        let (x, y) = app.find("● hometop").expect("hometop");
+        assert!(bold(x, y));
+        let (x, y) = app.find("○ infra").expect("infra");
+        assert!(bold(x, y));
+        assert_eq!(app.fg(x, y), Some(DIM));
     }
 
     #[test]
