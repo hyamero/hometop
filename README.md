@@ -105,11 +105,13 @@ side, the window moves above the meters and spans the box, when the terminal is
 tall enough for it; otherwise it steps aside. Box 5 hides it. Pick it under
 Options → Wallpaper:
 
-- **Scene:** Lighthouse, Dunes, Northern pines, Viaduct, Harbor, Summit, Stone
-  garden, Koi pond, Observatory, Orbit, None, or one of your own. Each has a
-  day and a night: gulls and a sweeping beam at the lighthouse, a caravan
-  under the stars in the dunes, an aurora over the pines, a lit train on the
-  viaduct, and so on.
+- **Scene:** Koi pond, Orbit, Ringed giant, Red planet, Ice moon, Lava world,
+  Spore forest, Twin suns, Storm giant, None, or one of your own. Each has a
+  day and a night: a koi circling under the lily pads and a lantern drifting
+  over it, city lights on a planet's night side, a rover crawling past a mesa,
+  a geyser erupting on an ice moon, glowing mushrooms, a spiral galaxy rising
+  over twin-sun spires, and so on. A scene from an earlier version that is no
+  longer built in switches to the koi pond.
 - **Mood:** Auto shows day or night by your clock. Day and Night hold one.
 
 The wallpaper pauses while the menu is open and slows to one frame a second

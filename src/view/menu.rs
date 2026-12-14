@@ -658,7 +658,7 @@ mod tests {
         app.press("o");
         let screen = app.text();
         assert!(screen.contains("Wallpaper"));
-        assert!(shows_row(&screen, "Scene", "◂ Lighthouse ▸"), "{screen}");
+        assert!(shows_row(&screen, "Scene", "◂ Koi pond ▸"), "{screen}");
         assert!(shows_row(&screen, "Mood", "◂ Auto ▸"));
     }
 
