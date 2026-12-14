@@ -19,7 +19,8 @@ size.
 
 - **Overview**: `¹mac` (CPU, GPU, memory, network and disk, with temperatures),
   `²ai` (each tool's limit meters and resets), `³tokens` (tokens per day), and
-  `⁴github` (the contribution grid and streak).
+  `⁴github` (the contribution grid, with today, the week, streaks and the busiest
+  day beside it when there's room).
 - **System**: `¹cpu` (history and every core), `²mem`, `³net`, `⁴disks`, and
   `⁵proc` (the process list).
 - **Agents**: `¹agents` (every running session, grouped by whether it needs
@@ -99,15 +100,18 @@ On the Overview, an animated pixel scene fills a window on the left of the mac
 box, beside the meters, with your greeting and the date over it. It fades into
 the box on its right edge. The meters start on the tokens box's column, and on
 a wider terminal the window widens to meet them, scaling the scene up and
-growing taller to keep its shape. Box 5 hides it, and it steps aside when the
-terminal is too narrow for it and the meters. Pick it under
+growing taller to keep its shape. On a terminal too narrow for both side by
+side, the window moves above the meters and spans the box, when the terminal is
+tall enough for it; otherwise it steps aside. Box 5 hides it. Pick it under
 Options → Wallpaper:
 
-- **Scene:** Lighthouse, Dunes, Northern pines, Viaduct, Harbor, Summit, Stone
-  garden, Koi pond, Observatory, Orbit, None, or one of your own. Each has a
-  day and a night: gulls and a sweeping beam at the lighthouse, a caravan
-  under the stars in the dunes, an aurora over the pines, a lit train on the
-  viaduct, and so on.
+- **Scene:** Koi pond, Orbit, Ringed giant, Red planet, Ice moon, Lava world,
+  Spore forest, Twin suns, Storm giant, None, or one of your own. Each has a
+  day and a night: a koi circling under the lily pads and a lantern drifting
+  over it, city lights on a planet's night side, a rover crawling past a mesa,
+  a geyser erupting on an ice moon, glowing mushrooms, a spiral galaxy rising
+  over twin-sun spires, and so on. A scene from an earlier version that is no
+  longer built in switches to the koi pond.
 - **Mood:** Auto shows day or night by your clock. Day and Night hold one.
 
 The wallpaper pauses while the menu is open and slows to one frame a second

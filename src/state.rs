@@ -1212,7 +1212,7 @@ mod tests {
             state.detected,
             [ToolId::Claude, ToolId::Codex, ToolId::Copilot]
         );
-        assert_eq!(state.scenes.len(), 10);
+        assert_eq!(state.scenes.len(), 9);
     }
 
     #[test]
@@ -1355,19 +1355,19 @@ mod tests {
     fn c_steps_scenes_skipping_none_and_is_case_sensitive() {
         let mut state = fixture_state();
         assert!(press(&mut state, "c"));
-        assert_eq!(state.config.wallpaper.scene, "dunes");
+        assert_eq!(state.config.wallpaper.scene, "orbit");
         assert!(!press(&mut state, "C"));
-        assert_eq!(state.config.wallpaper.scene, "dunes");
-        state.config.wallpaper.scene = "orbit".to_string();
+        assert_eq!(state.config.wallpaper.scene, "orbit");
+        state.config.wallpaper.scene = "storm".to_string();
         press(&mut state, "c");
-        assert_eq!(state.config.wallpaper.scene, "lighthouse");
+        assert_eq!(state.config.wallpaper.scene, "koi");
     }
 
     #[test]
     fn exact_c_is_case_sensitive() {
         let mut state = fixture_state();
         assert!(!press(&mut state, "C"));
-        assert_eq!(state.config.wallpaper.scene, "lighthouse");
+        assert_eq!(state.config.wallpaper.scene, "koi");
         assert!(!press(&mut state, "D"));
         assert_eq!(state.config.wallpaper.mood, MoodSetting::Auto);
     }

@@ -224,12 +224,17 @@ const WEEK_STYLE: WeekStyle = WeekStyle {
 };
 const MONTH_COLUMNS: i32 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The extra blank column that sets a month's weeks apart from the month before.
+const MONTH_GAP: i32 = 1;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridLayout {
     pub leading: i32,
     pub week_count: i32,
     pub shown: i32,
     pub week: WeekStyle,
+    /// Each shown week's column, counted from the grid's left edge.
+    pub starts: Vec<i32>,
     pub width: i32,
 }
 
@@ -242,19 +247,51 @@ fn weekday_of(date: &str) -> i32 {
     local(day_start(date)).map_or(0, |at| at.weekday as i32)
 }
 
+fn week_month(calendar: &Calendar, leading: i32, week: i32) -> Option<&'static str> {
+    let slot = (week * 7 - leading).max(0) as usize;
+    calendar
+        .days
+        .get(slot)
+        .and_then(|day| month_of_day(&day.date))
+}
+
+fn week_starts(calendar: &Calendar, leading: i32, first: i32, shown: i32) -> Vec<i32> {
+    let mut starts = Vec::with_capacity(shown.max(0) as usize);
+    let mut x = 0;
+    for week in first..first + shown {
+        if week > first {
+            x += WEEK_STYLE.width;
+            if week_month(calendar, leading, week) != week_month(calendar, leading, week - 1) {
+                x += MONTH_GAP;
+            }
+        }
+        starts.push(x);
+    }
+    starts
+}
+
+/// The newest weeks that fit in `columns`, each month's weeks set apart from the month before.
 pub fn grid_layout(calendar: &Calendar, columns: i32) -> GridLayout {
     let leading = calendar
         .days
         .first()
         .map_or(0, |first| weekday_of(&first.date));
     let week_count = (leading + calendar.days.len() as i32 + 6) / 7;
-    let shown = week_count.min(columns / WEEK_STYLE.width);
-    GridLayout {
-        leading,
-        week_count,
-        shown,
-        week: WEEK_STYLE,
-        width: shown * WEEK_STYLE.width - 1,
+    let mut shown = week_count.min(columns / WEEK_STYLE.width).max(0);
+    loop {
+        let starts = week_starts(calendar, leading, week_count - shown, shown);
+        let width = starts.last().map_or(0, |last| last + WEEK_STYLE.width - 1);
+        if width <= columns || shown == 0 {
+            return GridLayout {
+                leading,
+                week_count,
+                shown,
+                week: WEEK_STYLE,
+                starts,
+                width,
+            };
+        }
+        shown -= 1;
     }
 }
 
@@ -265,17 +302,12 @@ pub fn month_marks(calendar: &Calendar, layout: &GridLayout) -> Vec<(i32, &'stat
     let first_shown = layout.week_count - layout.shown;
     let mut marks: Vec<(i32, &'static str)> = Vec::new();
     let mut last: Option<&str> = None;
-    for week in 0..layout.shown {
-        let slot = ((first_shown + week) * 7 - layout.leading).max(0) as usize;
-        let Some(month) = calendar
-            .days
-            .get(slot)
-            .and_then(|day| month_of_day(&day.date))
-        else {
+    for (week, &start) in layout.starts.iter().enumerate() {
+        let Some(month) = week_month(calendar, layout.leading, first_shown + week as i32) else {
             continue;
         };
         if last != Some(month) {
-            marks.push((week * layout.week.width, month));
+            marks.push((start, month));
             last = Some(month);
         }
     }
@@ -294,13 +326,15 @@ pub fn month_marks(calendar: &Calendar, layout: &GridLayout) -> Vec<(i32, &'stat
     kept
 }
 
-/// The squares of `layout` (from `grid_layout`), against the right edge of `rect`.
+/// The squares of `layout` (from `grid_layout`), against the right edge of `rect`. Each of
+/// `marks`, a day and a glyph, is drawn in the column after that day's square.
 pub fn contribution_grid(
     buf: &mut Buffer,
     hover: &mut Hover,
     rect: Rect,
     calendar: &Calendar,
     layout: &GridLayout,
+    marks: &[(&str, &str, Ink)],
     look: &Inks,
 ) {
     let right_aligned_x = i32::from(rect.x) + i32::from(rect.width) - layout.width;
@@ -313,10 +347,16 @@ pub fn contribution_grid(
         if week < 0 || weekday_row >= i32::from(rect.height) {
             continue;
         }
-        let x = right_aligned_x + week * layout.week.width;
+        let Some(&start) = layout.starts.get(week as usize) else {
+            continue;
+        };
+        let x = right_aligned_x + start;
         let y = i32::from(rect.y) + weekday_row;
         let style = styles.get(usize::from(entry.level)).unwrap_or(&look.faint);
         text(buf, x, y, layout.week.glyph, style, None);
+        for (_, glyph, mark) in marks.iter().filter(|(day, ..)| *day == entry.date) {
+            text(buf, x + 1, y, glyph, mark, None);
+        }
         if hover
             .pointer_in(cells(x, y, layout.week.width - 1, 1))
             .is_some()
@@ -437,7 +477,7 @@ mod tests {
         let calendar = fixture_state().github.calendar.expect("a calendar");
         let layout = grid_layout(&calendar, i32::from(area.width));
         let buf = scene(columns, rows, pointer, |buf, hover| {
-            contribution_grid(buf, hover, area, &calendar, &layout, inks());
+            contribution_grid(buf, hover, area, &calendar, &layout, &[], inks());
         });
         (buf, layout)
     }
@@ -453,7 +493,7 @@ mod tests {
                 layout.shown,
                 layout.width
             ),
-            (0, 53, 15, 29)
+            (0, 53, 14, 30)
         );
     }
 
@@ -461,12 +501,43 @@ mod tests {
     fn a_narrow_grid_shows_only_the_newest_weeks() {
         let (buf, layout) = grid_scene(20, 9, Rect::new(0, 0, 11, 3), None);
         assert_scene(&buf, "widgets", "grid_narrow");
-        assert_eq!((layout.shown, layout.width), (5, 9));
+        assert_eq!((layout.shown, layout.width), (5, 10));
+    }
+
+    #[test]
+    fn a_week_that_starts_a_month_sits_one_column_further_from_the_week_before() {
+        let calendar = fixture_state().github.calendar.expect("a calendar");
+        let layout = grid_layout(&calendar, 200);
+        let first_shown = layout.week_count - layout.shown;
+        let month = |week: i32| {
+            let slot = ((first_shown + week) * 7 - layout.leading).max(0) as usize;
+            month_of_day(&calendar.days[slot].date)
+        };
+        for week in 1..layout.shown {
+            let step = layout.starts[week as usize] - layout.starts[week as usize - 1];
+            let want = if month(week) == month(week - 1) { 2 } else { 3 };
+            assert_eq!(step, want, "week {week}");
+        }
+        assert_eq!(layout.width, layout.starts.last().copied().unwrap_or(0) + 1);
+    }
+
+    #[test]
+    fn the_grid_marks_a_day_in_the_column_after_its_square() {
+        let calendar = fixture_state().github.calendar.expect("a calendar");
+        let area = Rect::new(0, 0, 30, 7);
+        let layout = grid_layout(&calendar, i32::from(area.width) - 1);
+        let star = inks().amber;
+        let buf = scene(31, 7, None, |buf, hover| {
+            let marks = [("2026-12-09", "◂", star)];
+            contribution_grid(buf, hover, area, &calendar, &layout, &marks, inks());
+        });
+        let lines = Screen::from_buffer(&buf).text;
+        assert!(lines[3].ends_with("■◂"), "a Wednesday: {:?}", lines[3]);
     }
 
     #[test]
     fn hovering_a_day_shows_its_date_and_contributions() {
-        let (buf, _) = grid_scene(40, 9, Rect::new(2, 1, 30, 7), Some((29, 3)));
+        let (buf, _) = grid_scene(40, 9, Rect::new(2, 1, 30, 7), Some((28, 3)));
         assert_scene(&buf, "widgets", "grid_hover");
     }
 

@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn a_built_in_paints_its_day_or_night_by_the_light() {
         let mut scenes = Scenes::new();
-        let scene = scenes.find("harbor").expect("harbor");
+        let scene = scenes.find("ice").expect("ice");
         let mut canvas = Canvas::new(set::WIDTH, set::HEIGHT);
         scene.draw(&mut canvas, 20.0, light(1.0));
         assert_eq!(canvas.pixels, set::paint(4, false, 20.0));
@@ -211,7 +211,7 @@ mod tests {
         let scene = scenes.find("koi").expect("koi");
         let mut canvas = Canvas::new(set::WIDTH, 10);
         scene.draw(&mut canvas, 0.0, light(1.0));
-        let full = set::paint(7, false, 0.0);
+        let full = set::paint(0, false, 0.0);
         assert_eq!(canvas.pixels[..], full[6 * set::WIDTH..]);
     }
 

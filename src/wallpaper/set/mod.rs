@@ -1,17 +1,16 @@
-//! The day and night wallpaper scenes: ten 58 × 16 pixel paintings animated by time.
+//! The day and night wallpaper scenes: nine 58 × 16 pixel paintings animated by time.
 
-mod dunes;
-mod garden;
-mod harbor;
+mod ice;
 mod koi;
-mod lighthouse;
-mod observatory;
+mod lava;
 mod orbit;
-mod pines;
-mod summit;
-mod viaduct;
+mod red;
+mod ringed;
+mod spore;
+mod storm;
+mod twin;
 
-use crate::core::jsmath::{hypot, pow, sin};
+use crate::core::jsmath::{atan2, pow, sin};
 use crate::core::num::{js_round, to_int32};
 
 pub const WIDTH: usize = 58;
@@ -24,60 +23,12 @@ pub struct Scene {
     pub night_note: &'static str,
 }
 
-pub const SCENES: [Scene; 10] = [
-    Scene {
-        id: "lighthouse",
-        name: "Lighthouse",
-        day_note: "gulls glide · waves glint",
-        night_note: "beam sweeps the sky · sea sparkles",
-    },
-    Scene {
-        id: "dunes",
-        name: "Dunes",
-        day_note: "heat shimmer · sand drifts off crests",
-        night_note: "caravan crosses · stars twinkle",
-    },
-    Scene {
-        id: "pines",
-        name: "Northern pines",
-        day_note: "chimney smoke · snow sifts",
-        night_note: "aurora ripples · window flickers",
-    },
-    Scene {
-        id: "viaduct",
-        name: "Viaduct",
-        day_note: "train crosses with steam · river glints",
-        night_note: "lit carriages cross · lights in the river",
-    },
-    Scene {
-        id: "harbor",
-        name: "Harbor",
-        day_note: "ferry crosses · ripples in the reflection",
-        night_note: "windows switch on and off · tower blinks",
-    },
-    Scene {
-        id: "summit",
-        name: "Summit",
-        day_note: "cloud sea rolls slowly past the peak",
-        night_note: "moonlit clouds roll · stars twinkle",
-    },
-    Scene {
-        id: "garden",
-        name: "Stone garden",
-        day_note: "a maple leaf drifts down",
-        night_note: "lantern flickers · fireflies wander",
-    },
+pub const SCENES: [Scene; 9] = [
     Scene {
         id: "koi",
         name: "Koi pond",
-        day_note: "koi circle · ripples spread",
-        night_note: "a lantern drifts · koi glint",
-    },
-    Scene {
-        id: "observatory",
-        name: "Observatory",
-        day_note: "clouds drift · the dome turns",
-        night_note: "a comet hangs · the slit glows red",
+        day_note: "a koi circles · light ripples on the stones",
+        night_note: "a lantern drifts · moonlight on the water",
     },
     Scene {
         id: "orbit",
@@ -85,21 +36,62 @@ pub const SCENES: [Scene; 10] = [
         day_note: "sunrise on the planet's edge · rays turn",
         night_note: "city lights twinkle · a satellite passes",
     },
+    Scene {
+        id: "ringed",
+        name: "Ringed giant",
+        day_note: "bands drift · a moon circles",
+        night_note: "a thin crescent · the rings in its shadow",
+    },
+    Scene {
+        id: "red",
+        name: "Red planet",
+        day_note: "a dust devil wanders · a rover crawls past",
+        night_note: "a moon races by · the rover's lights sweep",
+    },
+    Scene {
+        id: "ice",
+        name: "Ice moon",
+        day_note: "a geyser erupts · the giant hangs low",
+        night_note: "cracks glow · the plume glitters",
+    },
+    Scene {
+        id: "lava",
+        name: "Lava world",
+        day_note: "lava pulses downhill · ash drifts",
+        night_note: "embers burst · cracks glow",
+    },
+    Scene {
+        id: "spore",
+        name: "Spore forest",
+        day_note: "spores drift · the caps sway",
+        night_note: "caps glow and pulse · spores float",
+    },
+    Scene {
+        id: "twin",
+        name: "Twin suns",
+        day_note: "two suns, two shadows · sand blows",
+        night_note: "a spiral galaxy rises · stars twinkle",
+    },
+    Scene {
+        id: "storm",
+        name: "Storm giant",
+        day_note: "a storm turns · a moon's shadow crosses",
+        night_note: "lightning flickers on the night side",
+    },
 ];
 
 /// Row-major `WIDTH` × `HEIGHT` colours as `0xRRGGBB`, rounded and clamped like the JavaScript bake.
 pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
     let pixel: fn(f64, f64, bool, f64) -> Rgb = match scene % SCENES.len() {
-        0 => lighthouse::pixel,
-        1 => dunes::pixel,
-        2 => pines::pixel,
-        3 => viaduct::pixel,
-        4 => harbor::pixel,
-        5 => summit::pixel,
-        6 => garden::pixel,
-        7 => return packed(&koi::frame(night, seconds)),
-        8 => observatory::pixel,
-        _ => orbit::pixel,
+        0 => return packed(&koi::frame(night, seconds)),
+        1 => orbit::pixel,
+        2 => ringed::pixel,
+        3 => red::pixel,
+        4 => ice::pixel,
+        5 => lava::pixel,
+        6 => spore::pixel,
+        7 => twin::pixel,
+        _ => storm::pixel,
     };
     let mut frame = Vec::with_capacity(WIDTH * HEIGHT);
     for y in 0..HEIGHT {
@@ -187,25 +179,63 @@ fn stars(x: f64, y: f64, col: Rgb, below: f64, seed: f64, rate: f64, t: f64) -> 
     col
 }
 
-struct Halo {
-    ink: &'static str,
-    radius: f64,
-    strength: f64,
+fn hash1(seed: f64) -> f64 {
+    let value = sin(seed * 12.9898 + 78.233) * 43758.5453;
+    value - value.floor()
 }
 
-fn disc(x: f64, y: f64, centre: [f64; 2], r: f64, ink: &str, col: Rgb, halo: Halo) -> Rgb {
-    let d = hypot(x - centre[0], y - centre[1]);
-    if d <= r {
-        return hex(ink);
-    }
-    if d < halo.radius {
-        return mix(
-            col,
-            halo.ink,
-            pow(1.0 - d / halo.radius, 2.0) * halo.strength,
-        );
-    }
-    col
+fn smooth(v: f64) -> f64 {
+    let q = clamp(v);
+    q * q * (3.0 - 2.0 * q)
+}
+
+fn noise(x: f64, y: f64, seed: f64) -> f64 {
+    let (ix, iy) = (x.floor(), y.floor());
+    let (sx, sy) = (smooth(x - ix), smooth(y - iy));
+    let at = |cx: f64, cy: f64| hash1(cx * 157.1 + cy * 311.7 + seed * 74.7);
+    let (a, b, c, d) = (
+        at(ix, iy),
+        at(ix + 1.0, iy),
+        at(ix, iy + 1.0),
+        at(ix + 1.0, iy + 1.0),
+    );
+    a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
+}
+
+const BAYER: [f64; 16] = [
+    0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0,
+];
+
+/// Picks a tone for `v` with ordered dithering, so neighbouring tones interleave.
+fn band(tones: &[&'static str], v: f64, x: f64, y: f64, spread: f64) -> &'static str {
+    let at = ((to_int32(y.floor()) & 3) * 4 + (to_int32(x.floor()) & 3)) as usize;
+    let threshold = (BAYER[at] + 0.5) / 16.0 - 0.5;
+    let last = (tones.len() - 1) as f64;
+    let index = js_round(clamp(v) * last + threshold * spread).clamp(0.0, last);
+    tones[index as usize]
+}
+
+type Normal = [f64; 3];
+
+/// The surface normal of a sphere at a pixel's centre, or `None` off its disc.
+fn sphere(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> Option<Normal> {
+    let nx = (x + 0.5 - cx) / r;
+    let ny = (y + 0.5 - cy) / r;
+    let q = nx * nx + ny * ny;
+    (q <= 1.0).then(|| [nx, ny, (1.0 - q).sqrt()])
+}
+
+fn light_of(n: Normal, light: Normal) -> f64 {
+    n[0] * light[0] + n[1] * light[1] + n[2] * light[2]
+}
+
+/// How lit a point is, easing from dark to light across a band `soft` wide around the terminator.
+fn terminator(lambert: f64, soft: f64) -> f64 {
+    smooth((lambert + soft * 0.5) / soft)
+}
+
+fn longitude(n: Normal) -> f64 {
+    atan2(n[0], n[2])
 }
 
 #[cfg(test)]

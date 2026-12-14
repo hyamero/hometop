@@ -18,6 +18,6 @@
   { "name": "proc-sort-mem", "columns": 120, "rows": 40, "patch": { "scene": "none" }, "keys": ["s", "right"] },
   { "name": "proc-select-reverse", "columns": 120, "rows": 40, "patch": { "scene": "none" }, "keys": ["s", "down", "down", "r"] },
   { "name": "hover-tokens-chart", "columns": 120, "rows": 40, "patch": { "scene": "none" }, "hover": [116, 18] },
-  { "name": "hover-github-day", "columns": 120, "rows": 40, "patch": { "scene": "none" }, "hover": [58, 28] },
+  { "name": "hover-github-day", "columns": 120, "rows": 40, "patch": { "scene": "none" }, "hover": [58, 33] },
   { "name": "limit-red-95", "columns": 120, "rows": 40, "patch": { "scene": "none", "tweak": "limit-red-95" } }
 ]
