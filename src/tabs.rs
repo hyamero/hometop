@@ -67,6 +67,8 @@ pub const TABS: [TabSpec; 3] = [
 /// The wallpaper's number hides and shows it like any other box.
 pub const WALLPAPER_BOX: &str = "wallpaper";
 pub const AGENTS_BOX: &str = "agents";
+/// The machine box keeps the id `mac` in config on every OS; on screen it is named after the OS.
+pub const MACHINE_BOX: &str = "mac";
 
 pub fn box_ids(tab: usize) -> Vec<&'static str> {
     let Some(spec) = TABS.get(tab) else {

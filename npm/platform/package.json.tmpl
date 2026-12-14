@@ -1,14 +1,14 @@
 {
-  "name": "@hyamero/hometop-darwin-@ARCH@",
+  "name": "@hyamero/hometop-@OS@-@ARCH@",
   "version": "@VERSION@",
-  "description": "The hometop binary for macOS (@ARCH@)",
+  "description": "The hometop binary for @OSNAME@ (@ARCH@)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hyamero/hometop.git"
   },
   "homepage": "https://github.com/hyamero/hometop",
   "license": "Apache-2.0",
-  "os": ["darwin"],
+  "os": ["@OS@"],
   "cpu": ["@ARCH@"],
   "files": ["bin/hometop", "NOTICE", "THIRD_PARTY_NOTICES"]
 }

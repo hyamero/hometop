@@ -1,3 +1,6 @@
+//! The fixtures are macOS paths; tests whose verdict turns on what an OS counts as an app, a
+//! system service or Docker run on macOS only, and `core::platform` tests the Linux rules.
+
 use super::*;
 use crate::collectors::agents::model::AgentState;
 use crate::core::procinfo::{Bind, FakeProcesses, Listener};
@@ -88,6 +91,7 @@ fn process(reason: &str) -> StopTarget {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn system_services_apps_and_agents_are_hidden() {
     let mut fake = FakeProcesses::default();
@@ -123,6 +127,7 @@ fn system_services_apps_and_agents_are_hidden() {
     assert!(scan_once(&fake, &[session(100, None)]).is_empty());
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn docker_gets_a_row_per_port_and_is_never_stoppable() {
     let mut fake = FakeProcesses::default();
@@ -543,6 +548,7 @@ fn a_group_holding_a_shell_falls_back_to_the_pid() {
     assert_eq!(stop(&fake, 202, &[]), process("its group holds a shell"));
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn a_group_holding_an_app_falls_back_to_the_pid() {
     let mut fake = FakeProcesses::default();
@@ -674,6 +680,7 @@ fn the_system_groups_are_never_signalled() {
     assert_eq!(stop(&fake, 601, &[]), process("its group is led elsewhere"));
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn a_ppid_cycle_ends_the_walk() {
     let mut fake = FakeProcesses::default();
@@ -827,6 +834,7 @@ fn framework_python_in_a_group_is_not_an_app_veto() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn an_app_helper_is_hidden() {
     let mut fake = FakeProcesses::default();
@@ -912,6 +920,14 @@ fn a_node_run_agent_cli_is_hidden() {
 }
 
 #[test]
+fn a_node_run_agent_known_by_its_title_is_hidden() {
+    let mut fake = FakeProcesses::default();
+    add(&mut fake, 310, 1, 310, "/usr/bin/node", &["claude"]);
+    listen(&mut fake, 310, &[4310]);
+    assert!(scan_once(&fake, &[]).is_empty());
+}
+
+#[test]
 fn a_group_holding_a_node_run_agent_is_not_a_job() {
     let mut fake = FakeProcesses::default();
     add(
@@ -958,6 +974,7 @@ fn a_reused_pid_does_not_inherit_a_launch_record() {
     assert!(!servers[0].stale);
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn a_service_in_a_framework_inside_an_app_is_hidden() {
     let mut fake = FakeProcesses::default();

@@ -2,7 +2,12 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
+const TARGETS: [&str; 4] = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-musl",
+];
 
 /// Every crate the binary is built from on `target`, as `name version`: the normal dependencies of
 /// the `hometop` package, which is what `about.toml` asks `cargo about` to list. `cargo metadata`

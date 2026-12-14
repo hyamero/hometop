@@ -103,7 +103,10 @@ mod tests {
         uid: 501,
     };
     const STARTED: f64 = 1_700_000_000_000.0;
+    #[cfg(target_os = "macos")]
     const DOCKER: &str = "/Applications/Docker.app/Contents/MacOS/com.docker.backend";
+    #[cfg(target_os = "linux")]
+    const DOCKER: &str = "/opt/docker-desktop/bin/com.docker.backend";
 
     fn server(pid: u32, pgid: u32) -> ProcInfo {
         ProcInfo {

@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use crate::actions::{offers_remove, row_keys};
 use crate::collectors::agents::model::StopTarget;
 use crate::state::{State, hidden_boxes, selected_server, stop_shown, tab_spec};
-use crate::tabs::{TabId, WALLPAPER_BOX, box_ids};
+use crate::tabs::{MACHINE_BOX, TabId, WALLPAPER_BOX, box_ids};
 use crate::ui::text::{text, width_of};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::frame::superscript;
@@ -127,7 +127,8 @@ pub fn draw_hint_bar(
         } else {
             &look.hint_text
         };
-        x = text(buf, x, y, id, name, clip);
+        let label = if id == MACHINE_BOX { state.os_name } else { id };
+        x = text(buf, x, y, label, name, clip);
         if is_dropped && !is_hidden {
             x = text(buf, x, y, DROPPED_MARK, &look.hint_dim, clip);
         }
@@ -191,6 +192,15 @@ mod tests {
             .find(needle)
             .unwrap_or_else(|| panic!("{needle} not in {line:?}"));
         line[..at].chars().count() as u16
+    }
+
+    #[test]
+    fn the_machine_box_hint_is_named_after_the_os() {
+        let mut state = fixture_state();
+        state.os_name = "linux";
+        let buf = hint_bar(&state, 100, &[]);
+        let line = &Screen::from_buffer(&buf).text[0];
+        assert!(line.contains("¹linux  ²agents"), "{line}");
     }
 
     #[test]

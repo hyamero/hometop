@@ -1,6 +1,6 @@
 # hometop
 
-A home dashboard for your terminal. One glance shows how your Mac is
+A home dashboard for your terminal. One glance shows how your machine is
 doing, what your coding agents are up to, how close you are to the plan limits
 of the AI coding tools you use, how many tokens you spent (with the
 API-equivalent cost), and your GitHub contribution grid.
@@ -46,7 +46,9 @@ is what the tokens would cost on the API, not what your subscription costs.
 
 ## Requirements
 
-- macOS, on Apple silicon or Intel
+- macOS (Apple silicon or Intel) or Linux (arm64 or x64). The Linux build is
+  one static binary for any distribution; it doesn't show GPU, power or memory
+  pressure readings yet, and its Overview box is `linux` rather than `mac`
 - Node.js 18 or newer, only for `npx hometop`; hometop itself is a single native
   program
 - Optional: `claude`, `codex`, `opencode`, `gemini`, and `gh` (signed in) for
@@ -182,8 +184,8 @@ To have an agent write one, give it this prompt:
 ## Temperatures
 
 hometop shows CPU, SSD and battery temperatures. It reads them from macOS's
-sensor service with no `sudo` and nothing to install. When a Mac reports no
-sensors, the temperatures stay hidden. You can also turn them off under
+sensor service, or Linux's hwmon, with no `sudo` and nothing to install. When a
+machine reports no sensors, the temperatures stay hidden. You can also turn them off under
 Options.
 
 ## Privacy

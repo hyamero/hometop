@@ -9,6 +9,7 @@ use objc2_core_foundation::{
 };
 
 use crate::collectors::registry::Entry;
+use crate::collectors::system::GpuReading;
 
 const PERFORMANCE_GROUP: &str = "GPU Stats";
 const PERFORMANCE_SUBGROUP: &str = "GPU Performance States";
@@ -26,12 +27,6 @@ pub struct Channel {
     pub unit: String,
     pub value: i64,
     pub states: Vec<(String, i64)>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct GpuReading {
-    pub mhz: Option<f64>,
-    pub watts: Option<f64>,
 }
 
 /// The frequencies in a pmgr `voltage-states` table: (Hz, mV) pairs of native-endian `u32`s.

@@ -23,7 +23,7 @@ pub struct SystemZone;
 
 impl Zone for SystemZone {
     fn offset_ms(&self, utc_ms: f64) -> f64 {
-        let seconds = (utc_ms / 1000.0).floor() as libc::time_t;
+        let seconds = (utc_ms / 1000.0).floor() as i64;
         // SAFETY: `tm` is plain data that `localtime_r` fills in; both pointers are valid for the call.
         unsafe {
             let mut tm: libc::tm = std::mem::zeroed();

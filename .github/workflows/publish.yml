@@ -12,8 +12,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Builds and tests in rust:1.95-alpine for the static musl binaries; like `build`, it holds no
+  # write or publish token.
+  linux:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            npm: x64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            npm: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - run: >
+          scripts/linux.sh --arch ${{ matrix.arch }} sh -c
+          'cargo fetch && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+          && cargo test && cargo build --release'
+
+      # Artifacts drop the executable bit, so the binary travels as a tarball.
+      - name: Check and pack the binary
+        env:
+          BINARY: target/linux-${{ matrix.arch }}/release/hometop
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          file "$BINARY" | grep -E "statically linked|static-pie linked"
+          test "$("$BINARY" --version)" = "$version"
+          tar -czf hometop.tar.gz -C "$(dirname "$BINARY")" hometop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.npm }}
+          path: hometop.tar.gz
+          if-no-files-found: error
+
   # Builds and tests run third-party code (build scripts, npm), so this job holds no write or publish token.
   build:
+    needs: linux
     runs-on: macos-latest
     permissions:
       contents: read
@@ -71,10 +113,22 @@ jobs:
       # One cargo for both targets runs their single-threaded LTO steps side by side.
       - run: cargo +1.95 build --release --target aarch64-apple-darwin --target x86_64-apple-darwin
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          path: linux
+
+      - run: |
+          for arch in arm64 x64; do
+            tar -xzf "linux/linux-$arch/hometop.tar.gz" -C "linux/linux-$arch"
+          done
+
       - run: >
           scripts/stage-npm.sh npm/dist
-          target/aarch64-apple-darwin/release/hometop
-          target/x86_64-apple-darwin/release/hometop
+          darwin-arm64=target/aarch64-apple-darwin/release/hometop
+          darwin-x64=target/x86_64-apple-darwin/release/hometop
+          linux-arm64=linux/linux-arm64/hometop
+          linux-x64=linux/linux-x64/hometop
 
       - run: scripts/check-versions.sh "$TAG" npm/dist
         env:
@@ -87,10 +141,10 @@ jobs:
         run: |
           mkdir -p out/release
           tar -czf out/npm.tar.gz -C npm dist
-          for arch in arm64 x64; do
-            name="hometop-$TAG-darwin-$arch"
+          for platform in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            name="hometop-$TAG-$platform"
             mkdir "out/$name"
-            cp "npm/dist/darwin-$arch/bin/hometop" README.md LICENSE NOTICE THIRD_PARTY_NOTICES "out/$name/"
+            cp "npm/dist/$platform/bin/hometop" README.md LICENSE NOTICE THIRD_PARTY_NOTICES "out/$name/"
             tar -czf "out/release/$name.tar.gz" -C out "$name"
             rm -r "out/$name"
           done
@@ -125,7 +179,7 @@ jobs:
       # on the registry is skipped so a failed release can be re-run.
       - run: |
           tar -xzf npm.tar.gz
-          for package in darwin-arm64 darwin-x64 hometop; do
+          for package in darwin-arm64 darwin-x64 linux-arm64 linux-x64 hometop; do
             name=$(node -p "require('./dist/$package/package.json').name")
             version=$(node -p "require('./dist/$package/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then

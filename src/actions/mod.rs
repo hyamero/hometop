@@ -2,6 +2,7 @@
 //! open or copy its folder, and remove a worktree. A key only files a job; the loop runs it off
 //! the main thread and its result comes back as a notice on that row.
 
+pub mod clipboard;
 pub mod jump;
 pub mod run;
 
@@ -82,6 +83,9 @@ fn folder(state: &State) -> Option<String> {
 }
 
 fn jump_pid(state: &State) -> Option<u32> {
+    if !state.jumps_to_terminals {
+        return None;
+    }
     let pid = match selected_server(state) {
         Some(server) => server.pid,
         None if selected_worktree(state).is_some() => return None,
@@ -601,6 +605,16 @@ mod tests {
             action_line(&state),
             Some(("couldn't remove it: busy".to_string(), true))
         );
+    }
+
+    #[test]
+    fn a_system_that_cannot_jump_offers_no_jump() {
+        let mut state = agents_tab();
+        state.jumps_to_terminals = false;
+        pick(&mut state, Selected::Session("claude:e5".into()));
+        assert_eq!(row_keys(&state), [("f", "open"), ("c", "copy path")]);
+        press(&mut state, "enter");
+        assert!(state.agents.job.is_none());
     }
 
     #[test]
