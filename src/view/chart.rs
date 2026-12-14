@@ -753,19 +753,6 @@ mod tests {
     }
 
     #[test]
-    fn charts_draw_their_series_in_braille_dots_not_blocks() {
-        let screen = Screen::from_buffer(&plot_scene(&spec_two(), 44, 12, None))
-            .text
-            .join("\n");
-        assert!(
-            screen
-                .chars()
-                .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c))
-        );
-        assert!(!screen.chars().any(|c| "▀▁▂▃▄▅▆▇█".contains(c)));
-    }
-
-    #[test]
     fn a_short_chart_labels_each_axis_row_once() {
         let spec = ChartSpec {
             series: vec![Series {

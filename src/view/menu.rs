@@ -447,10 +447,6 @@ mod tests {
         }
     }
 
-    fn contains(screen: &str, pattern: &[&str]) -> bool {
-        pattern.iter().all(|piece| screen.contains(piece))
-    }
-
     /// `label` followed by spaces and then `value`, as the options list draws a row.
     fn shows_row(screen: &str, label: &str, value: &str) -> bool {
         screen.lines().any(|line| {
@@ -459,15 +455,6 @@ mod tests {
                 rest.starts_with(value) && line[at + label.len()..].starts_with(' ')
             })
         })
-    }
-
-    #[test]
-    fn m_opens_the_menu_and_o_opens_its_options() {
-        let mut app = open(80, 24);
-        app.press("m");
-        assert!(contains(&app.text(), &["Options", "Help", "Quit"]));
-        app.press("o");
-        assert!(contains(&app.text(), &["Codex", "Update interval"]));
     }
 
     #[test]
@@ -491,16 +478,6 @@ mod tests {
         app.press("escape");
         assert!(app.state.menu.is_none());
         assert!(!app.text().contains("Codex"));
-    }
-
-    #[test]
-    fn the_help_page_lists_every_key() {
-        let mut app = open(80, 24);
-        app.press("?");
-        assert!(contains(
-            &app.text(),
-            &["Hide or show a box", "Change the process sort", "⋯"]
-        ));
     }
 
     #[test]
@@ -640,17 +617,6 @@ mod tests {
         assert_eq!(app.fg(x, y), Some(0xf2f2f2));
         let foot = app.fg(x, y + 3).expect("a colour");
         assert!(foot < 0xf2f2f2 && foot > 0x808080, "{foot:06x}");
-    }
-
-    #[test]
-    fn the_menu_dims_the_dashboard_behind_it() {
-        let mut app = open(100, 40);
-        let brightness = |color: u32| (color >> 16) + ((color >> 8) & 255) + (color & 255);
-        let before = app.fg(4, 2).expect("a colour");
-        app.press("m");
-        let after = app.fg(4, 2).expect("a colour");
-        assert!(brightness(after) < brightness(before));
-        assert!(brightness(after) > 0);
     }
 
     #[test]

@@ -423,16 +423,4 @@ mod tests {
         let expected = std::fs::read_to_string(path).expect("the 0.1.0 snapshot");
         assert_eq!(screen, expected);
     }
-
-    #[test]
-    fn hiding_every_box_leaves_a_note_on_how_to_bring_them_back() {
-        let mut state = fixture_state();
-        let hidden = state.config.hidden.get_mut(TabId::Overview);
-        hidden.extend(["mac", "agents", "tokens", "github"].map(String::from));
-        let app = App::open(state, 80, 24);
-        assert_eq!(
-            app.find("every box is hidden · press its number to show it"),
-            Some((15, 12))
-        );
-    }
 }

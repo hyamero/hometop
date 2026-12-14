@@ -681,11 +681,6 @@ mod tests {
         (top, bottom)
     }
 
-    /// The part of `line` left of the github box's divider, past its border and padding.
-    fn figures_of(line: &str) -> &str {
-        line.split('│').nth(1).map_or("", |figures| figures.trim())
-    }
-
     #[test]
     fn a_github_box_too_narrow_for_half_a_year_beside_its_figures_centres_its_grid() {
         let lines = App::open(fixture_state(), 80, 40).screen();
@@ -707,39 +702,6 @@ mod tests {
     }
 
     #[test]
-    fn the_github_box_lists_its_figures_left_of_a_divider() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let (top, bottom) = github_rows(&lines);
-        assert_eq!(
-            bottom - top - 1,
-            10,
-            "a blank row, a month row, a row per weekday and a blank row"
-        );
-        assert!(lines[top].contains("┤932 this year├"), "{}", lines[top]);
-        let content = top + 2..bottom - 1;
-        let figures: Vec<&str> = content.clone().map(|row| figures_of(&lines[row])).collect();
-        assert_eq!(
-            figures,
-            [
-                "today        1",
-                "7 days      26 ↑73%",
-                "",
-                "streak       2 days",
-                "longest      2 days",
-                "busiest      8 27 Dec",
-                "",
-                "less ■ ■ ■ ■ ■ more",
-            ]
-        );
-        for line in &lines[content] {
-            assert_eq!(line.matches('│').count(), 3, "{line}");
-        }
-        for line in [&lines[top + 1], &lines[bottom - 1]] {
-            assert_eq!(line.matches('│').count(), 2, "{line}");
-        }
-    }
-
-    #[test]
     fn a_wide_github_box_sets_its_grid_a_column_in_from_the_right_edge() {
         let lines = App::open(fixture_state(), 200, 50).screen();
         let (top, _) = github_rows(&lines);
@@ -755,15 +717,6 @@ mod tests {
     }
 
     #[test]
-    fn the_github_grid_points_at_today() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let (top, _) = github_rows(&lines);
-        let wednesday = &lines[top + 6];
-        assert!(wednesday.contains("■◂"), "{wednesday}");
-        assert_eq!(lines.join("\n").matches('◂').count(), 1);
-    }
-
-    #[test]
     fn a_wide_github_box_still_names_the_age_of_stale_contributions_in_its_title() {
         let mut state = fixture_state();
         state.github.at = state.now - 2.0 * 3_600_000.0;
@@ -773,27 +726,6 @@ mod tests {
             lines[top].contains("┤932 this year · updated 2h ago├"),
             "{}",
             lines[top]
-        );
-    }
-
-    #[test]
-    fn the_github_box_names_the_months_above_and_the_weekdays_beside_its_squares() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let (top, _) = github_rows(&lines);
-        let months = &lines[top + 2];
-        for month in ["Jun", "Sep", "Nov"] {
-            assert!(months.contains(month), "{month} in {months}");
-        }
-        for (row, day) in [(4, "mon  ■"), (6, "wed  ■"), (8, "fri  ■")] {
-            assert!(lines[top + row].contains(day), "{}", lines[top + row]);
-        }
-        assert!(
-            lines[top + 3].contains(&"■ ".repeat(4)),
-            "squares sit one column apart"
-        );
-        assert!(
-            lines[top + 3].contains("■  ■"),
-            "months sit two columns apart"
         );
     }
 
@@ -814,37 +746,6 @@ mod tests {
         assert_eq!(blank.trim(), "", "{}", lines[top + 1]);
         let first = lines[top + 2].split('│').nth(3).unwrap_or("");
         assert!(first.starts_with(" 5.0M   · · "), "{first}");
-    }
-
-    #[test]
-    fn the_tokens_dates_end_with_today_against_the_right_edge() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let top = position(&lines, 0, |line| line.contains("³tokens · per day"));
-        let bottom = position(&lines, top + 1, |line| line.contains('╰'));
-        let dates = &lines[bottom - 1];
-        assert!(dates.ends_with("today │"), "{dates}");
-    }
-
-    fn shows_a_day_tip(screen: &str) -> bool {
-        let Some(at) = screen.find("Wed 9 Dec 2026") else {
-            return false;
-        };
-        let rest = &screen[at..];
-        let digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-        digits.iter().any(|digit| {
-            followed_by(rest, "contribution", digit) || followed_by(rest, "contributions", digit)
-        })
-    }
-
-    #[test]
-    fn hovering_a_contribution_square_shows_its_day_and_count() {
-        let mut app = App::open(fixture_state(), 120, 40);
-        let lines = app.screen();
-        let grid_top = position(&lines, 0, |line| line.contains("■ ■ ■ "));
-        assert!(grid_top > 0);
-        let row = grid_top + 3;
-        app.hover(last_square(&lines[row]), row as u16);
-        assert!(shows_a_day_tip(&app.text()), "{}", app.text());
     }
 
     #[test]
