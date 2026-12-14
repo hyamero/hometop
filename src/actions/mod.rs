@@ -95,6 +95,9 @@ fn kept_because(worktree: &Worktree, used: &[Use]) -> Option<String> {
     if worktree.locked {
         return Some("locked · unlock it with git first".to_string());
     }
+    if worktree.branch.is_none() {
+        return Some("detached HEAD · put its commits on a branch first".to_string());
+    }
     if !used.is_empty() {
         return Some(format!("in use · stop {} first", users(used)));
     }
@@ -192,8 +195,13 @@ fn remove_key(state: &mut State, about: Selected) -> ActionKey {
     };
     let path = worktree.path.clone();
     let repo_root = worktree.repo_root.clone();
-    if let Some(reason) = kept_because(worktree, &uses(state, worktree)) {
-        state.agents.remove = None;
+    let busy = matches!(&state.agents.remove, Some(RemoveFlow::Removing { path: removing }) if *removing != path);
+    let refused = match busy {
+        true => Some("another worktree is being removed · wait for it".to_string()),
+        false => kept_because(worktree, &uses(state, worktree)),
+    };
+    if let Some(reason) = refused {
+        disarm_remove(state);
         notice(state, about, reason, true);
         return ActionKey::Handled { redraw: true };
     }
@@ -252,7 +260,10 @@ pub fn action_line(state: &State) -> Option<(String, bool)> {
                 if *path == worktree.path && state.now - at < ARM_TIMEOUT_MS =>
             {
                 let name = printable(&worktree.path).into_owned();
-                return Some((format!("remove {name}? x to confirm · esc to cancel"), true));
+                return Some((
+                    format!("remove {name} and its ignored files? x to confirm · esc to cancel"),
+                    true,
+                ));
             }
             Some(RemoveFlow::Removing { path }) if *path == worktree.path => {
                 return Some(("removing…".to_string(), false));
@@ -409,6 +420,67 @@ mod tests {
         assert!(path.ends_with("chore-v5"));
         assert!(repo_root.ends_with("referenta"));
         assert_eq!(action_line(&state), Some(("removing…".to_string(), false)));
+    }
+
+    #[test]
+    fn a_detached_worktree_is_kept_as_its_commits_are_on_no_branch() {
+        let mut state = agents_tab();
+        let chore = worktree(&state, "chore/v5");
+        let at = state
+            .worktrees
+            .iter()
+            .position(|w| w.branch.as_deref() == Some("chore/v5"));
+        state.worktrees[at.unwrap()].branch = None;
+        pick(&mut state, chore);
+        assert!(!offers_remove(&state));
+        press(&mut state, "x");
+        assert_eq!(state.agents.remove, None);
+        assert_eq!(
+            action_line(&state),
+            Some((
+                "detached HEAD · put its commits on a branch first".to_string(),
+                true
+            ))
+        );
+    }
+
+    #[test]
+    fn the_confirm_prompt_says_ignored_files_go_too() {
+        let mut state = agents_tab();
+        let chore = worktree(&state, "chore/v5");
+        pick(&mut state, chore);
+        press(&mut state, "x");
+        let (line, _) = action_line(&state).unwrap();
+        assert_eq!(
+            line,
+            "remove /Users/octo/.worktrees/referenta/chore-v5 and its ignored files? \
+             x to confirm · esc to cancel"
+        );
+    }
+
+    #[test]
+    fn no_second_removal_arms_while_one_runs() {
+        let mut state = agents_tab();
+        let images = "/Users/octo/.worktrees/referenta/fix-images".to_string();
+        let removing = Some(RemoveFlow::Removing {
+            path: images.clone(),
+        });
+        state.agents.remove = removing.clone();
+        let chore = worktree(&state, "chore/v5");
+        pick(&mut state, chore);
+        assert!(press(&mut state, "x"));
+        assert_eq!(state.agents.remove, removing);
+        assert_eq!(
+            action_line(&state),
+            Some((
+                "another worktree is being removed · wait for it".to_string(),
+                true
+            ))
+        );
+        let infra = worktree(&state, "fix/dns");
+        pick(&mut state, infra);
+        press(&mut state, "x");
+        assert_eq!(state.agents.remove, removing);
     }
 
     #[test]
