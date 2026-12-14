@@ -235,6 +235,10 @@ fn config_from_json<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Config
     ))
 }
 
+fn jumps_to_terminals() -> bool {
+    true
+}
+
 fn default_os_name() -> &'static str {
     "mac"
 }
@@ -284,6 +288,9 @@ pub struct State {
     /// The machine box's title; the app sets it from the OS it runs on.
     #[serde(skip, default = "default_os_name")]
     pub os_name: &'static str,
+    /// Whether the agents tab can bring an agent's terminal forward; the app sets it per OS.
+    #[serde(skip, default = "jumps_to_terminals")]
+    pub jumps_to_terminals: bool,
     /// The built-in scenes; the app appends the custom ones it finds.
     #[serde(skip, default = "builtin_scenes")]
     pub scenes: Vec<SceneInfo>,
@@ -468,6 +475,7 @@ pub fn initial_state(now: f64, owner: Owner, config: Config) -> State {
         temps: None,
         temps_readable: false,
         os_name: default_os_name(),
+        jumps_to_terminals: jumps_to_terminals(),
         scenes: builtin_scenes(),
         agents: Agents::default(),
         worktrees: Vec::new(),

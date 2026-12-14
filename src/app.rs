@@ -442,17 +442,19 @@ impl App {
     /// Runs `job` on its own thread, as opening, jumping and removing all wait on other programs.
     fn start_job(&mut self, job: Job) {
         let home = &self.dashboard.state.agents.home;
-        if let Some((escape, said)) = terminal_copy(&job, &self.env.vars, home) {
+        if let Some(copy) = terminal_copy(&job, &self.env.vars, home) {
             let written = self
                 .out
-                .write_all(escape.as_bytes())
+                .write_all(copy.escape.as_bytes())
                 .and_then(|()| self.out.flush());
-            let result = written
-                .map(|()| said)
-                .map_err(|_| "couldn't copy it".to_string());
-            record_action(&mut self.dashboard.state, job, result);
-            self.dashboard.changed();
-            return;
+            if let Some(said) = copy.done {
+                let result = written
+                    .map(|()| said)
+                    .map_err(|_| "couldn't copy it".to_string());
+                record_action(&mut self.dashboard.state, job, result);
+                self.dashboard.changed();
+                return;
+            }
         }
         let events = self.events.clone();
         let vars = self.env.vars.clone();
@@ -561,6 +563,7 @@ pub fn run() -> io::Result<u8> {
     let mut state = initial_state(now_ms(), owner, load_config(&settings));
     state.temps_readable = temps.is_some();
     state.os_name = system::OS_NAME;
+    state.jumps_to_terminals = crate::actions::run::JUMPS_TO_TERMINALS;
     state.agents.home = env.home.to_string_lossy().into_owned();
     state.detected = detect_tools(&env);
     let no_color = env_var(&env, "NO_COLOR").is_some_and(|value| !value.is_empty());

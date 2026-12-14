@@ -18,26 +18,40 @@ const QUICK: Duration = Duration::from_secs(10);
 /// would leave it half deleted.
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// Linux copies through the terminal (OSC 52) when the session has no clipboard program to run.
+/// Linux has no one clipboard, so a copy also goes through the terminal (OSC 52), which is all
+/// there is over SSH and what is left when the session's clipboard program fails.
 const COPIES_THROUGH_TERMINAL: bool = cfg!(target_os = "linux");
 
-/// A copy that goes through the terminal, which only the main thread writes to: the escape to
-/// write and what to say once it is written. `None` for every other job. Some terminals ignore
-/// the escape, so it says the path went to the terminal rather than that it was copied.
+/// Only the Mac can bring an agent's terminal window forward.
+pub const JUMPS_TO_TERMINALS: bool = cfg!(target_os = "macos");
+
+/// A copy written by the main thread, the only one that writes to the terminal: the escape, and
+/// what to say when that is the whole copy. With no `done`, the worker also runs the session's
+/// clipboard program and says how that went.
+#[derive(Debug, PartialEq)]
+pub struct TerminalCopy {
+    pub escape: String,
+    pub done: Option<String>,
+}
+
 pub fn terminal_copy(
     job: &Job,
     vars: &HashMap<String, String>,
     home: &str,
-) -> Option<(String, String)> {
+) -> Option<TerminalCopy> {
     match &job.request {
-        Request::Copy { path } if COPIES_THROUGH_TERMINAL && clipboard_command(vars).is_none() => {
-            Some((
-                osc52(path),
-                format!("sent {} to the terminal's clipboard", home_path(path, home)),
-            ))
-        }
+        Request::Copy { path } if COPIES_THROUGH_TERMINAL => Some(TerminalCopy {
+            escape: osc52(path),
+            done: clipboard_command(vars)
+                .is_none()
+                .then(|| sent_to_terminal(path, home)),
+        }),
         _ => None,
     }
+}
+
+fn sent_to_terminal(path: &str, home: &str) -> String {
+    format!("sent {} to the terminal's clipboard", home_path(path, home))
 }
 
 #[cfg(target_os = "macos")]
@@ -177,6 +191,7 @@ fn copy(command: Option<Command>, path: &str, home: &str) -> Result<String, Stri
         });
     match copied {
         Ok(status) if status.success() => Ok(format!("copied {}", home_path(path, home))),
+        _ if COPIES_THROUGH_TERMINAL => Ok(sent_to_terminal(path, home)),
         _ => Err("couldn't copy it".to_string()),
     }
 }
@@ -396,31 +411,57 @@ mod tests {
         assert_eq!(linux_clipboard(&ssh), None);
     }
 
-    #[test]
-    fn only_linux_without_a_clipboard_program_copies_through_the_terminal() {
-        let job = Job {
+    fn copy_job() -> Job {
+        Job {
             about: crate::state::Selected::Worktree {
                 path: "/h/work".into(),
             },
             request: Request::Copy {
                 path: "/h/work".into(),
             },
-        };
+        }
+    }
+
+    #[test]
+    fn only_linux_sends_copies_through_the_terminal() {
+        let job = copy_job();
         let headless = vars(&[("PATH", "/nowhere")]);
         let copy = terminal_copy(&job, &headless, "/h");
         if cfg!(target_os = "linux") {
             assert_eq!(
                 copy,
-                Some((
-                    osc52("/h/work"),
-                    "sent ~/work to the terminal's clipboard".to_string()
-                ))
+                Some(TerminalCopy {
+                    escape: osc52("/h/work"),
+                    done: Some("sent ~/work to the terminal's clipboard".to_string()),
+                })
             );
             let desktop = vars(&[("PATH", &path_with(&["xclip"])), ("DISPLAY", ":0")]);
-            assert_eq!(terminal_copy(&job, &desktop, "/h"), None);
+            assert_eq!(
+                terminal_copy(&job, &desktop, "/h"),
+                Some(TerminalCopy {
+                    escape: osc52("/h/work"),
+                    done: None,
+                })
+            );
         } else {
             assert_eq!(copy, None);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failing_clipboard_program_leaves_the_terminals_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::core::test_dir("clipboard-failing");
+        let xclip = dir.join("xclip");
+        fs::write(&xclip, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&xclip, fs::Permissions::from_mode(0o755)).unwrap();
+        let path = dir.display().to_string();
+        let desktop = vars(&[("PATH", &path), ("DISPLAY", ":0")]);
+        assert_eq!(
+            run_job(&copy_job(), &desktop, "/h"),
+            Ok("sent ~/work to the terminal's clipboard".to_string())
+        );
     }
 
     #[cfg(target_os = "linux")]
