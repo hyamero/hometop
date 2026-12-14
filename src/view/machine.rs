@@ -159,7 +159,9 @@ pub fn machine_row_count(state: &State) -> i32 {
 }
 
 const LABEL_WIDTH: i32 = 5;
-const METER_MOST: i32 = 32;
+/// Columns W2 leaves after the widest value, so the values never crowd the box's border.
+const ROOM_AFTER_VALUES: i32 = 6;
+const METER_LEAST: i32 = 4;
 
 fn widest_value(rows: &[Row]) -> i32 {
     rows.iter()
@@ -238,7 +240,7 @@ pub fn draw_machine_rows(buf: &mut Buffer, rect: Rect, state: &State, look: &Ink
     let used = count + usize::from(show_stats) + if gaps { 1 + usize::from(show_stats) } else { 0 };
     let top = y + (height.saturating_sub(used) / 2) as i32;
     let room = i32::from(rect.width) - LABEL_WIDTH - 1 - widest_value(&rows);
-    let meter_width = room.clamp(4, METER_MOST);
+    let meter_width = (room - ROOM_AFTER_VALUES).max(METER_LEAST);
     let mut row_y = top;
     for row in &rows {
         if gaps && row.label == NETWORK {
@@ -375,10 +377,15 @@ mod tests {
     }
 
     #[test]
-    fn a_meter_is_at_most_32_squares() {
-        let lines = App::open(fixture_state(), 200, 50).screen();
-        let squares = row_of(&lines, "cpu").matches('■').count();
-        assert_eq!(squares, 32);
+    fn meters_beside_the_window_are_32_squares_at_120_columns_and_grow_with_the_box() {
+        let squares = |columns: u16| {
+            let mut state = fixture_state();
+            state.config.wallpaper.scene = "lighthouse".to_string();
+            let lines = App::open(state, columns, 40).screen();
+            row_of(&lines, "cpu").matches('■').count()
+        };
+        assert_eq!(squares(120), 32);
+        assert_eq!(squares(160), 72);
     }
 
     #[test]
