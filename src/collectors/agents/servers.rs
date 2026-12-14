@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use super::common::project_name;
 use super::git;
 use super::model::{AgentSession, DevServer, LaunchedBy, StopTarget};
+use crate::core::platform::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
 use crate::core::procinfo::{Bind, ProcInfo, ProcessTable};
 use crate::core::types::ToolId;
 use crate::ui::text::printable;
 
-const SYSTEM_PREFIXES: [&str; 4] = ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/"];
 const AGENT_CLIS: [&str; 4] = ["claude", "codex", "opencode", "gemini"];
 const AGENT_PACKAGES: [&str; 4] = [
     "@anthropic-ai/claude-code",
@@ -19,11 +19,6 @@ const AGENT_PACKAGES: [&str; 4] = [
 const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "nu", "tcsh", "ksh"];
 const TERMINAL_HOSTS: [&str; 5] = ["tmux", "screen", "zellij", "sshd", "login"];
 const RUNTIMES: [&str; 5] = ["node", "bun", "deno", "ruby", "php"];
-const APP_MARKER: &str = ".app/Contents/";
-/// Framework Python runs from a `Python.app` inside its `.framework`, which is no app; a
-/// framework inside an app is still that app's.
-const FRAMEWORK_MARKER: &str = ".framework/";
-const DOCKER_MARKER: &str = "/Docker.app/";
 const ELSEWHERE: &str = "its group is led elsewhere";
 
 /// The ids hometop signals around: its own process, group and user.
@@ -162,16 +157,6 @@ fn launch_key(proc: &ProcInfo) -> (u32, i64) {
     (proc.pid, proc.start_ms as i64)
 }
 
-fn is_docker(exe: &Path) -> bool {
-    exe.to_string_lossy().contains(DOCKER_MARKER)
-}
-
-fn in_app_bundle(exe: &Path) -> bool {
-    let text = exe.to_string_lossy();
-    text.split_once(APP_MARKER)
-        .is_some_and(|(outside, _)| !outside.contains(FRAMEWORK_MARKER))
-}
-
 fn is_agent_cli(exe: &Path, home: &Path) -> bool {
     let named = exe
         .file_name()
@@ -184,12 +169,12 @@ fn is_hidden(exe: &Path, home: &Path) -> bool {
     SYSTEM_PREFIXES
         .iter()
         .any(|prefix| text.starts_with(prefix))
-        || is_app(exe)
+        || is_app(exe, home)
         || is_agent_cli(exe, home)
 }
 
-fn is_app(exe: &Path) -> bool {
-    in_app_bundle(exe) && !is_docker(exe)
+fn is_app(exe: &Path, home: &Path) -> bool {
+    is_desktop_app(exe, home) && !is_docker(exe)
 }
 
 fn is_terminal(proc: &ProcInfo) -> bool {
@@ -215,7 +200,7 @@ fn started_by_app(
         if is_agent_cli(&exe, home) || runs_agent_cli(&exe, &procs.args(ancestor.pid)) {
             return false;
         }
-        if is_app(&exe) {
+        if is_app(&exe, home) {
             return true;
         }
     }
@@ -364,7 +349,7 @@ fn stop_in(
         if is_agent_cli(&exe, home) || runs_agent_cli(&exe, &args) {
             return process("its group holds an agent");
         }
-        if in_app_bundle(&exe) {
+        if is_desktop_app(&exe, home) {
             return process("its group holds an app");
         }
         names.push(server_name(&exe, &args));

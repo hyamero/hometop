@@ -9,6 +9,7 @@ pub mod jssort;
 pub mod lines;
 pub mod num;
 pub mod paths;
+pub mod platform;
 pub mod procinfo;
 pub mod sha256;
 pub mod signal;
