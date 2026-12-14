@@ -10,7 +10,7 @@ use crate::core::types::{LimitWindow, ToolId};
 use crate::state::{State, agent_order, needs_you};
 use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::{BoxSize, Rows, Surface};
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::palette::{
     DIM, GREEN, Inks, MUTED, PANEL, TEXT, WHITE, alert_or, color_ink, fade, ink, tool_color,
 };
@@ -267,7 +267,7 @@ pub fn draw_glance(
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let limits = limit_lines(state, tools);
     let rows = i32::from(inner.height);
     let limit_rows = (limits.len() as i32).min(rows - 1).max(0);

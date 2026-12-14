@@ -16,7 +16,7 @@ use crate::ui::draw::paint;
 use crate::ui::layout::center;
 use crate::ui::text::text;
 use crate::view::agents::Agents;
-use crate::view::boxes::{BoxSize, BoxViews, Layout, Rows, Surface, layout_boxes};
+use crate::view::boxes::{BoxSize, BoxViews, Layout, Rows, Surface, layout_with_title_gaps};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::frame::draw_shared_wall;
 use crate::view::header::draw_header;
@@ -135,6 +135,7 @@ impl Ui {
             greeted: false,
             proc_offset: None,
             window: None,
+            title_gap: false,
         };
         let layout = draw_boxes(&mut out, area, state, look);
         let animating = out.window.is_some_and(|rect| {
@@ -242,7 +243,8 @@ fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layo
             .and_then(|views| views.size(id, columns))
             .unwrap_or(EMPTY_BOX)
     };
-    let layout = layout_boxes(area, spec, &hidden, sizer);
+    let gapped = |id: &str| views.as_ref().is_some_and(|views| views.title_gap(id));
+    let (layout, title_gaps) = layout_with_title_gaps(area, spec, &hidden, sizer, gapped);
     let ids = box_ids(state.tab);
     for placed in &layout.placed {
         let number = ids
@@ -250,6 +252,7 @@ fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layo
             .position(|id| *id == placed.id)
             .map_or(0, |at| at + 1);
         if let Some(views) = &views {
+            out.title_gap = title_gaps && views.title_gap(placed.id);
             views.draw(placed.id, placed.rect, number as u32, out);
             if let Some(left) = placed.joins {
                 let wall = match (views.accent(left), views.accent(placed.id)) {
@@ -301,6 +304,38 @@ mod tests {
         assert!(app.text().contains("← mem →"));
         app.press("left");
         assert!(first_process_row(&app.screen()).contains("WindowServer"));
+    }
+
+    /// The row under the title of the box named `title`.
+    fn row_under_title(lines: &[String], title: &str) -> String {
+        let at = lines
+            .iter()
+            .position(|line| line.contains(title))
+            .unwrap_or_else(|| panic!("no {title}"));
+        let column = lines[at][..lines[at].find(title).expect("title")]
+            .chars()
+            .count();
+        lines[at + 1].chars().skip(column).take(12).collect()
+    }
+
+    #[test]
+    fn with_rows_to_spare_each_box_keeps_a_blank_row_under_its_title() {
+        let lines = open_tab(0, 120, 40).screen();
+        for title in ["┤²agents├", "┤⁴github├"] {
+            assert_eq!(
+                row_under_title(&lines, title).trim(),
+                "",
+                "{title}\n{}",
+                lines.join("\n")
+            );
+        }
+    }
+
+    #[test]
+    fn a_tab_without_rows_to_spare_gives_every_row_to_its_boxes() {
+        let lines = open_tab(0, 80, 24).screen();
+        let under = row_under_title(&lines, "┤²agents├");
+        assert!(under.contains("looking"), "{}", lines.join("\n"));
     }
 
     #[test]

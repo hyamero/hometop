@@ -15,7 +15,7 @@ use crate::view::braille::{braille_bits, braille_glyph};
 use crate::view::chart::{
     ChartSpec, ChartStyle, Glow, Series, TickRow, glow, nice_ceiling, plot_chart, resample,
 };
-use crate::view::frame::{BoxTitle, Segment, box_inner, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::hover::{Tip, TipLine};
 use crate::view::machine::degrees;
 use crate::view::palette::{
@@ -40,15 +40,20 @@ const TEMP_METER: i32 = 10;
 const TEMP_SWING_FLOOR: f64 = 2.0;
 
 const MEM_ROWS: i32 = 13;
-const MEM_MAX_ROWS: i32 = 15;
+/// The rows the cpu and gpu charts grow by when the screen has them to spare.
+const CPU_SPARE_ROWS: i32 = 6;
 const MEM_TEXT_ROWS: i32 = 6;
 /// Which chart takes the next spare row: used, cached, free, used, cached, and round again.
 const MEM_CHART_TURNS: [usize; 5] = [0, 1, 2, 0, 1];
 
 const VOLUME_ROWS: i32 = 3;
+/// The most rows a volume's io chart grows to.
+const IO_MAX_ROWS: i32 = 6;
 const BATTERY: &str = "battery";
 const NET_PANEL: i32 = 22;
 const NET_PANEL_ROWS: i32 = 9;
+/// The net chart stops growing here and leaves the rest of a tall screen to memory.
+const NET_MAX_ROWS: i32 = 20;
 const NET_CHART_LEAST: i32 = 16;
 
 const CPU_STYLE: ChartStyle = ChartStyle {
@@ -366,7 +371,7 @@ fn draw_cpu(
 ) {
     let label = cpu_label(sample);
     let title = accent_title(number, "cpu", GREEN, vec![Segment::muted(&label)]);
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let cores = sample.cpu_cores.len();
     let width = i32::from(inner.width);
     let panel = 2 * core_entry(cores) + CORE_GAP;
@@ -467,7 +472,7 @@ fn draw_gpu(
 ) {
     let label = gpu_label(sample);
     let title = accent_title(number, "gpu", PURPLE, vec![Segment::muted(&label)]);
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let (x, top) = (i32::from(inner.x), i32::from(inner.y));
     let Some(used) = sample.gpu else {
         text(out.buf, x, top, "no GPU reading", &look.faint, Some(inner));
@@ -591,7 +596,7 @@ fn draw_memory(
 ) {
     let right_label: Vec<Segment> = pressure_label(sample.pressure).into_iter().collect();
     let title = accent_title(number, "mem", BLUE, right_label);
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let memory = &sample.memory;
     let height = i32::from(inner.height);
     let full = height >= MEM_TEXT_ROWS;
@@ -809,38 +814,94 @@ fn draw_volume(
     put_right(buf, right(inner), y, &space, &look.muted);
     let mut bar_y = y + 1;
     if rows >= VOLUME_ROWS {
-        text(buf, x, bar_y, "io", &look.faint, None);
-        let history = state
-            .disk_io_history
-            .get(&volume.mount)
-            .map_or(&[][..], Vec::as_slice);
-        let line = Rect::new((x + 3) as u16, bar_y as u16, (width - 3).max(0) as u16, 1);
-        spark(
-            buf,
-            line,
-            history,
-            io_ceiling(history),
-            mix(AMBER, BACKGROUND, 0.45),
-        );
-        bar_y += 1;
+        let io_rows = rows - 2;
+        draw_volume_io(buf, inner, bar_y, io_rows, volume, state, look);
+        bar_y += io_rows;
     }
     let bar = Rect::new(x as u16, bar_y as u16, (width - 5).max(0) as u16, 1);
     meter(buf, bar, used / 100.0, PANEL);
     put_right(buf, right(inner), bar_y, &percent_cell(used), &look.plain);
 }
 
-/// Rows a volume takes, and whether a blank row parts the volumes from the lines under them.
-fn volume_plan(height: i32, volumes: i32, footer: i32) -> (i32, bool) {
-    for rows in [VOLUME_ROWS, 2, 1] {
-        let needed = volumes * rows + footer;
-        if needed < height && footer > 0 {
-            return (rows, true);
-        }
+/// A volume's io chart on its `rows` rows from `y`, with the rate it reads and writes at.
+fn draw_volume_io(
+    buf: &mut Buffer,
+    inner: Rect,
+    y: i32,
+    rows: i32,
+    volume: &Volume,
+    state: &State,
+    look: &Inks,
+) {
+    let (x, width) = (i32::from(inner.x), i32::from(inner.width));
+    let baseline = y + rows - 1;
+    text(buf, x, baseline, "io", &look.faint, None);
+    let now = volume.io.map(rate).unwrap_or_default();
+    let rate_room = if now.is_empty() {
+        0
+    } else {
+        utf16_len(&now) as i32 + 1
+    };
+    put_right(buf, right(inner), baseline, &now, &look.muted);
+    let history = state
+        .disk_io_history
+        .get(&volume.mount)
+        .map_or(&[][..], Vec::as_slice);
+    let chart = Rect::new(
+        (x + 3) as u16,
+        y as u16,
+        (width - 3 - rate_room).max(0) as u16,
+        rows as u16,
+    );
+    let color = mix(AMBER, BACKGROUND, 0.45);
+    let shade = if rows == 1 {
+        Shade::Flat
+    } else {
+        Shade::Rising
+    };
+    draw_area(buf, chart, history, io_ceiling(history), color, shade);
+}
+
+/// How the disks box lays out its volumes and the lines under them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct VolumePlan {
+    /// Rows each volume takes.
+    rows: i32,
+    /// A blank row parts one volume from the next.
+    spaced: bool,
+    /// A blank row parts the volumes from the lines under them.
+    gap: bool,
+}
+
+/// The tallest io charts that fit with a blank row after each volume, else the old tight rows.
+fn volume_plan(height: i32, volumes: i32, footer: i32) -> VolumePlan {
+    let gap = footer > 0;
+    for io in (1..=IO_MAX_ROWS).rev() {
+        let rows = 2 + io;
+        let needed = volumes * rows + (volumes - 1).max(0) + footer + i32::from(gap);
         if needed <= height {
-            return (rows, false);
+            return VolumePlan {
+                rows,
+                spaced: true,
+                gap,
+            };
         }
     }
-    (1, false)
+    for rows in [VOLUME_ROWS, 2, 1] {
+        let needed = volumes * rows + footer;
+        if needed <= height {
+            return VolumePlan {
+                rows,
+                spaced: false,
+                gap: gap && needed < height,
+            };
+        }
+    }
+    VolumePlan {
+        rows: 1,
+        spaced: false,
+        gap: false,
+    }
 }
 
 fn disks_rows(state: &State, sample: &SystemSample) -> i32 {
@@ -857,21 +918,24 @@ fn draw_disks(
     look: &Inks,
 ) {
     let title = accent_title(number, "disks", AMBER, Vec::new());
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let footer = disk_footer(state, sample, i32::from(inner.width));
     let height = i32::from(inner.height);
     let count = sample.volumes.len() as i32;
-    let (rows, gap) = volume_plan(height, count, footer.len() as i32);
+    let plan = volume_plan(height, count, footer.len() as i32);
     let mut y = i32::from(inner.y);
     let bottom = right_bottom(inner);
-    for volume in &sample.volumes {
-        if y + rows > bottom {
+    for (index, volume) in sample.volumes.iter().enumerate() {
+        if index > 0 && plan.spaced {
+            y += 1;
+        }
+        if y + plan.rows > bottom {
             break;
         }
-        draw_volume(out.buf, inner, y, rows, volume, state, look);
-        y += rows;
+        draw_volume(out.buf, inner, y, plan.rows, volume, state, look);
+        y += plan.rows;
     }
-    y += i32::from(gap);
+    y += i32::from(plan.gap);
     for line in footer {
         if y >= bottom {
             break;
@@ -984,7 +1048,7 @@ fn draw_network(
     look: &Inks,
 ) {
     let (width, height) = {
-        let inner = box_inner(rect);
+        let inner = out.inner(rect);
         (i32::from(inner.width), i32::from(inner.height))
     };
     let with_panel = width >= NET_PANEL + 2 + NET_CHART_LEAST && height >= 4;
@@ -995,7 +1059,7 @@ fn draw_network(
         vec![Segment::muted(&rates)]
     };
     let title = accent_title(number, "net", TEAL, right);
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let (x, top) = (i32::from(inner.x), i32::from(inner.y));
     let chart_width = if with_panel {
         width - NET_PANEL - 2
@@ -1076,7 +1140,7 @@ fn draw_network(
 
 fn draw_waiting(out: &mut Surface, rect: Rect, number: u32, name: &str, accent: u32, look: &Inks) {
     let title = accent_title(number, name, accent, Vec::new());
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     text(
         out.buf,
         i32::from(inner.x),
@@ -1132,12 +1196,25 @@ impl BoxViews for System<'_> {
             .system
             .as_ref()
             .map_or(MEM_ROWS, |sample| disks_rows(state, sample));
+        let cpu = |min_columns, weight| {
+            let rows = cpu_rows(state, columns);
+            BoxSize {
+                max_rows: Some(rows + CPU_SPARE_ROWS),
+                ..fixed(5, min_columns, rows, weight)
+            }
+        };
         let size = match id {
-            "cpu" => fixed(5, 64, cpu_rows(state, columns), 2),
-            "gpu" => fixed(5, 34, cpu_rows(state, columns), 1),
-            "mem" => grow(6, 26, Some(MEM_MAX_ROWS)),
+            "cpu" => cpu(64, 2),
+            "gpu" => cpu(34, 1),
+            "mem" => grow(6, 26, None),
             "disks" => fixed(5, 24, disks.max(MEM_ROWS), 1),
-            "net" => grow(6, 30, None),
+            "net" => BoxSize {
+                min_rows: 6,
+                min_columns: 30,
+                rows: Rows::Fixed(NET_PANEL_ROWS + 2),
+                max_rows: Some(NET_MAX_ROWS),
+                weight: None,
+            },
             "proc" => grow(5, 34, None),
             _ => return None,
         };
@@ -1313,6 +1390,82 @@ mod tests {
             "{screen}"
         );
         assert!(followed_by(&screen, "■", "70%"), "{screen}");
+    }
+
+    fn without_proc(columns: u16, rows: u16) -> Vec<String> {
+        let mut state = system_state();
+        state
+            .config
+            .hidden
+            .get_mut(crate::tabs::TabId::System)
+            .push("proc".to_string());
+        App::open(state, columns, rows).screen()
+    }
+
+    /// The rows from the top border of the box titled `title` to its bottom border.
+    fn box_height(lines: &[String], title: &str) -> usize {
+        let top = lines
+            .iter()
+            .position(|line| line.contains(title))
+            .unwrap_or_else(|| panic!("no {title}"));
+        let corner = lines[top]
+            .chars()
+            .position(|ch| ch == '╭')
+            .expect("a corner");
+        let bottom = (top + 1..lines.len())
+            .find(|&row| matches!(lines[row].chars().nth(corner), Some('╰' | '╭')))
+            .expect("a bottom border");
+        bottom - top + 1
+    }
+
+    #[test]
+    fn cpu_and_gpu_take_some_of_the_rows_a_tall_screen_has_to_spare() {
+        let short = box_height(&without_proc(154, 45), "¹cpu");
+        let tall = box_height(&without_proc(154, 80), "¹cpu");
+        assert!(tall > short, "{short} rows, then {tall}");
+        assert!(tall <= short + 6, "{short} rows, then {tall}");
+    }
+
+    #[test]
+    fn memory_grows_with_net_instead_of_leaving_it_the_rows() {
+        let lines = without_proc(154, 80);
+        let (mem, net) = (box_height(&lines, "³mem"), box_height(&lines, "⁶net"));
+        assert!(
+            mem >= net,
+            "mem {mem} rows, net {net}\n{}",
+            lines.join("\n")
+        );
+    }
+
+    #[test]
+    fn a_tall_disks_box_gives_each_volume_a_taller_io_chart_and_its_rate() {
+        let lines = without_proc(154, 80);
+        let screen = lines.join("\n");
+        assert!(
+            followed_by(&screen, "io", "9.0M/s") || screen.contains("9.0M/s"),
+            "{screen}"
+        );
+        assert!(screen.contains("6.0M/s"), "{screen}");
+        let disks = lines
+            .iter()
+            .position(|line| line.contains("⁴disks"))
+            .expect("disks");
+        let column = lines[disks]
+            .chars()
+            .position(|ch| ch == '┬')
+            .expect("the shared wall")
+            + 2;
+        let io_rows = lines[disks..]
+            .iter()
+            .take_while(|line| !line.contains('╰'))
+            .filter(|line| {
+                line.chars()
+                    .skip(column)
+                    .take(30)
+                    .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))
+            })
+            .count();
+        assert!(io_rows >= 4, "{io_rows} rows of io\n{screen}");
     }
 
     #[test]
