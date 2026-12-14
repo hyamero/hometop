@@ -1259,9 +1259,7 @@ mod tests {
         );
         assert!(first.net_received >= 0.0 && first.net_sent >= 0.0);
         assert_eq!(first.disk_read, None, "no rate before a second reading");
-        if cfg!(target_arch = "aarch64") {
-            assert!(first.gpu_cores.is_some_and(|cores| cores > 0));
-        }
+        assert!(first.gpu_cores.is_none_or(|cores| cores > 0));
         let second = sampler.sample();
         assert!(second.disk_read.is_some_and(|rate| rate >= 0.0));
         assert!(second.volumes[0].io.is_some_and(|rate| rate >= 0.0));

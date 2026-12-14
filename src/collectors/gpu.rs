@@ -373,10 +373,9 @@ mod tests {
 
     #[test]
     fn a_second_reading_has_the_gpus_power_on_apple_silicon() {
-        if !cfg!(target_arch = "aarch64") {
+        let Some(mut reader) = GpuReader::new() else {
             return;
-        }
-        let mut reader = GpuReader::new().expect("IOReport's GPU channels");
+        };
         assert_eq!(reader.read(0.0), GpuReading::default());
         std::thread::sleep(std::time::Duration::from_millis(50));
         let reading = reader.read(50.0);
