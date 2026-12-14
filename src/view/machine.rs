@@ -264,7 +264,7 @@ pub fn draw_machine_rows(buf: &mut Buffer, rect: Rect, state: &State, look: &Ink
 mod tests {
     use super::*;
     use crate::state::{CpuTemps, Temps, fixture_state};
-    use crate::view::testing::App;
+    use crate::view::testing::{App, column_of};
 
     const LABELS: [&str; 5] = ["cpu", "gpu", "mem", "disk", "net"];
 
@@ -356,8 +356,12 @@ mod tests {
             stats.contains("2-day streak · 2.0M tokens today"),
             "{stats}"
         );
-        let label_column = lines[at[0]].find("cpu").expect("cpu");
-        assert_eq!(stats.find("2-day"), Some(label_column));
+        let cpu = &lines[at[0]];
+        let label_column = column_of(cpu, cpu.find("cpu").expect("cpu"));
+        assert_eq!(
+            column_of(stats, stats.find("2-day").expect("stats")),
+            label_column
+        );
     }
 
     #[test]
@@ -377,15 +381,15 @@ mod tests {
     }
 
     #[test]
-    fn meters_beside_the_window_are_32_squares_at_120_columns_and_grow_with_the_box() {
+    fn meters_beside_the_window_fill_the_box_from_the_tokens_text_column() {
         let squares = |columns: u16| {
             let mut state = fixture_state();
             state.config.wallpaper.scene = "lighthouse".to_string();
             let lines = App::open(state, columns, 40).screen();
             row_of(&lines, "cpu").matches('■').count()
         };
-        assert_eq!(squares(120), 32);
-        assert_eq!(squares(160), 72);
+        assert_eq!(squares(120), 33);
+        assert_eq!(squares(160), 53);
     }
 
     #[test]

@@ -21,6 +21,11 @@ use crate::wallpaper::steady::Steady;
 pub const WINDOW_COLUMNS: i32 = set::WIDTH as i32;
 pub const WINDOW_ROWS: i32 = set::HEIGHT as i32 / 2;
 
+/// The rows a window `columns` wide takes to keep the scenes' shape.
+pub fn window_rows(columns: i32) -> i32 {
+    WINDOW_ROWS * columns / WINDOW_COLUMNS
+}
+
 const FADE_COLUMNS: f64 = 12.0;
 const FADE_CURVE: f64 = 1.6;
 const GREETING_INDENT: i32 = 2;
@@ -104,27 +109,71 @@ impl Default for WallpaperView {
     }
 }
 
-/// How far column `x` of the window has faded into the panel.
-fn fade(x: usize) -> f64 {
-    let into = (x as f64 - (f64::from(WINDOW_COLUMNS) - FADE_COLUMNS)) / FADE_COLUMNS;
+/// How a window shows a scene painted at the scenes' own width: each pixel widened to fill the
+/// window, the picture kept against the window's bottom edge so a short window keeps the ground.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fit {
+    /// The canvas the scene paints, in pixels.
+    width: usize,
+    height: usize,
+    /// The window, in pixels: a cell holds two, one above the other.
+    columns: usize,
+    rows: usize,
+}
+
+impl Fit {
+    fn new(rect: Rect) -> Fit {
+        let columns = usize::from(rect.width).max(1);
+        let rows = usize::from(rect.height) * 2;
+        let width = columns.min(set::WIDTH);
+        Fit {
+            width,
+            height: (rows * width).div_ceil(columns),
+            columns,
+            rows,
+        }
+    }
+
+    /// The canvas pixel shown at window pixel (`x`, `y`).
+    fn source(&self, x: usize, y: usize) -> usize {
+        let column = x * self.width / self.columns;
+        let up = (self.rows - 1 - y) * self.width / self.columns;
+        (self.height - 1 - up) * self.width + column
+    }
+}
+
+/// A scene's pixels and how the window shows them.
+struct Picture<'a> {
+    pixels: &'a [u32],
+    fit: Fit,
+}
+
+/// How far column `x` of a window `columns` wide has faded into the panel. The fade widens with
+/// the window, so a wider scene fades as a narrower one does.
+fn fade(x: usize, columns: usize) -> f64 {
+    let span = columns.max(WINDOW_COLUMNS as usize) as f64;
+    let fading = FADE_COLUMNS * span / f64::from(WINDOW_COLUMNS);
+    let into = (x as f64 - (span - fading)) / fading;
     into.max(0.0).powf(FADE_CURVE)
 }
 
 /// The window's colours for cell (`x`, `y`): the upper pixel, then the lower.
-fn cell_colors(pixels: &[u32], width: usize, x: usize, y: usize) -> (u32, u32) {
-    let pixel = |row: usize| pixels.get(row * width + x).copied().unwrap_or(0);
-    let share = fade(x);
+fn cell_colors(picture: &Picture, x: usize, y: usize) -> (u32, u32) {
+    let pixel = |row: usize| {
+        let at = picture.fit.source(x, row);
+        picture.pixels.get(at).copied().unwrap_or(0)
+    };
+    let share = fade(x, picture.fit.columns);
     (
         mix(pixel(y * 2), PANEL, share),
         mix(pixel(y * 2 + 1), PANEL, share),
     )
 }
 
-fn show(buf: &mut Buffer, rect: Rect, pixels: &[u32]) {
-    let width = usize::from(rect.width);
+fn show(buf: &mut Buffer, rect: Rect, picture: &Picture) {
     for row in 0..rect.height {
         for column in 0..rect.width {
-            let (upper, lower) = cell_colors(pixels, width, column.into(), row.into());
+            let (upper, lower) = cell_colors(picture, column.into(), row.into());
             let (x, y) = (i32::from(rect.x + column), i32::from(rect.y + row));
             set_cell(buf, x, y, UPPER_HALF, &ink(upper, lower, false, false));
         }
@@ -140,7 +189,7 @@ fn greeting_lines(state: &State, name: &str) -> [Line; 2] {
 
 /// The greeting and the long date over the scene, each letter on the blend of the two pixels
 /// behind it. False, drawing nothing, when they do not fit.
-fn draw_greeting(buf: &mut Buffer, rect: Rect, pixels: &[u32], lines: &[Line; 2]) -> bool {
+fn draw_greeting(buf: &mut Buffer, rect: Rect, picture: &Picture, lines: &[Line; 2]) -> bool {
     let room = i32::from(rect.width) - GREETING_INDENT;
     let fits = lines
         .iter()
@@ -148,11 +197,10 @@ fn draw_greeting(buf: &mut Buffer, rect: Rect, pixels: &[u32], lines: &[Line; 2]
     if !fits || i32::from(rect.height) < lines.len() as i32 + 1 {
         return false;
     }
-    let width = usize::from(rect.width);
     for (row, (line, color, bold)) in (1..).zip(lines) {
         let mut x = GREETING_INDENT;
         for letter in line.chars() {
-            let (upper, lower) = cell_colors(pixels, width, x as usize, row);
+            let (upper, lower) = cell_colors(picture, x as usize, row);
             let style = ink(*color, mix(upper, lower, 0.5), *bold, false);
             let at = (i32::from(rect.x) + x, i32::from(rect.y) + row as i32);
             x = text(
@@ -192,7 +240,8 @@ impl WallpaperView {
         };
         self.mood = Some(mood);
         self.mood_at = state.now;
-        let (width, height) = (usize::from(rect.width), usize::from(rect.height) * 2);
+        let fit = Fit::new(rect);
+        let (width, height) = (fit.width, fit.height);
         let fits = self
             .canvas
             .as_ref()
@@ -203,14 +252,18 @@ impl WallpaperView {
             Greeting::Kept => {}
         }
         let lines = &self.lines;
-        let greet = |buf: &mut Buffer, pixels: &[u32]| {
+        let greet = |buf: &mut Buffer, picture: &Picture| {
             lines
                 .as_ref()
-                .is_some_and(|lines| draw_greeting(buf, rect, pixels, lines))
+                .is_some_and(|lines| draw_greeting(buf, rect, picture, lines))
         };
         if window.frozen && fits {
-            show(buf, rect, self.steady.shown());
-            let greeted = greet(buf, self.steady.shown());
+            let picture = Picture {
+                pixels: self.steady.shown(),
+                fit,
+            };
+            show(buf, rect, &picture);
+            let greeted = greet(buf, &picture);
             return Shown {
                 moving: false,
                 greeted,
@@ -227,7 +280,7 @@ impl WallpaperView {
         let seconds = (state.now - started_at) / 1000.0;
         scene.draw(canvas, seconds, mood);
         if let Some(failure) = scene.failure() {
-            show(buf, rect, &[]);
+            show(buf, rect, &Picture { pixels: &[], fit });
             let (x, y) = (i32::from(rect.x), i32::from(rect.y));
             text(buf, x, y, failure, &look.faint, Some(rect));
             return Shown::default();
@@ -236,9 +289,12 @@ impl WallpaperView {
             grade(canvas, mood);
         }
         scene.lights(canvas, seconds, mood);
-        let shown = self.steady.settle(&canvas.pixels);
-        show(buf, rect, shown);
-        let greeted = greet(buf, shown);
+        let picture = Picture {
+            pixels: self.steady.settle(&canvas.pixels),
+            fit,
+        };
+        show(buf, rect, &picture);
+        let greeted = greet(buf, &picture);
         Shown {
             moving: !window.frozen,
             greeted,
@@ -250,6 +306,7 @@ impl WallpaperView {
 mod tests {
     use super::*;
     use crate::state::fixture_state;
+    use crate::ui::draw::rgb_of;
     use crate::view::Action;
     use crate::view::testing::App;
     use crate::wallpaper::custom::Library;
@@ -338,6 +395,81 @@ mod tests {
         app
     }
 
+    /// Paints each pixel with where it is, its column above its row, and keeps the canvas's size.
+    struct Places {
+        size: Rc<Cell<(usize, usize)>>,
+    }
+
+    impl Scene for Places {
+        fn id(&self) -> &str {
+            "places"
+        }
+        fn name(&self) -> &str {
+            "Places"
+        }
+        fn draw(&mut self, canvas: &mut Canvas, _seconds: f64, _mood: Mood) {
+            self.size.set((canvas.width, canvas.height));
+            let width = canvas.width;
+            for (index, pixel) in canvas.pixels.iter_mut().enumerate() {
+                *pixel = (((index % width) << 8) | (index / width)) as u32;
+            }
+        }
+        fn graded(&self) -> bool {
+            false
+        }
+    }
+
+    /// Draws the places scene into a window `columns` × `rows` and returns its buffer and the size
+    /// of the canvas it was painted on.
+    fn draw_places(columns: u16, rows: u16) -> (Buffer, (usize, usize)) {
+        let size = Rc::default();
+        let mut view = WallpaperView::default();
+        let places = Places {
+            size: Rc::clone(&size),
+        };
+        view.set_custom_scenes(vec![Box::new(places)]);
+        let mut state = fixture_state();
+        state.config.wallpaper.scene = "places".to_string();
+        let rect = Rect::new(0, 0, columns, rows);
+        let mut buf = Buffer::empty(rect);
+        let window = Window {
+            rect,
+            frozen: false,
+            greeting: Greeting::None,
+        };
+        view.draw(&mut buf, window, &state, crate::view::palette::inks());
+        (buf, size.get())
+    }
+
+    #[test]
+    fn a_window_twice_the_scenes_size_paints_it_at_its_own_size_and_doubles_each_pixel() {
+        let (buf, size) = draw_places(2 * WINDOW_COLUMNS as u16, 2 * WINDOW_ROWS as u16);
+        assert_eq!(size, (set::WIDTH, set::HEIGHT));
+        let place = |column: u32, row: u32| Some(column << 8 | row);
+        for (x, y) in [(0, 0), (1, 0), (2, 1), (51, 15), (90, 7)] {
+            let cell = &buf[(x, y)];
+            let column = u32::from(x / 2);
+            assert_eq!(
+                rgb_of(cell.fg),
+                place(column, u32::from(y)),
+                "upper at {x}, {y}"
+            );
+            assert_eq!(
+                rgb_of(cell.bg),
+                place(column, u32::from(y)),
+                "lower at {x}, {y}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wider_window_cut_short_paints_a_canvas_as_short_at_the_same_scale() {
+        let (buf, size) = draw_places(2 * WINDOW_COLUMNS as u16, 4);
+        assert_eq!(size, (set::WIDTH, 4));
+        let rows: Vec<_> = (0..4).map(|y| rgb_of(buf[(0, y)].bg)).collect();
+        assert_eq!(rows, [Some(0), Some(1), Some(2), Some(3)]);
+    }
+
     #[test]
     fn the_scene_fills_the_mac_window_beside_the_meters() {
         let app = open_scene("harbor", MoodSetting::Day);
@@ -346,19 +478,26 @@ mod tests {
         assert_eq!(app.fg(LEFT, TOP + 7), Some(frame[14 * set::WIDTH]));
         assert_eq!(app.bg(LEFT, TOP + 7), Some(frame[15 * set::WIDTH]));
         assert_eq!(symbol(&app, LEFT - 1, TOP), "│");
-        assert_eq!(column_in(&app.screen()[usize::from(TOP)], "cpu "), Some(63));
+        assert_eq!(column_in(&app.screen()[usize::from(TOP)], "cpu "), Some(62));
         assert!(app.drawn.animating);
     }
 
     #[test]
     fn the_window_fades_into_the_panel_over_its_last_twelve_columns() {
-        assert_eq!(fade(45), 0.0);
-        assert_eq!(fade(46), 0.0);
-        assert!((fade(52) - 0.5f64.powf(1.6)).abs() < 1e-12);
-        assert!(fade(57) < 1.0 && fade(57) > 0.85);
+        let columns = set::WIDTH;
+        assert_eq!(fade(45, columns), 0.0);
+        assert_eq!(fade(46, columns), 0.0);
+        assert!((fade(52, columns) - 0.5f64.powf(1.6)).abs() < 1e-12);
+        assert!(fade(57, columns) < 1.0 && fade(57, columns) > 0.85);
+        assert_eq!(fade(2 * 52, 2 * columns), fade(52, columns));
         let pixels = vec![0xffffff; set::WIDTH * set::HEIGHT];
-        let (upper, _) = cell_colors(&pixels, set::WIDTH, 57, 0);
-        assert_eq!(upper, mix(0xffffff, PANEL, fade(57)));
+        let fit = Fit::new(Rect::new(0, 0, WINDOW_COLUMNS as u16, WINDOW_ROWS as u16));
+        let picture = Picture {
+            pixels: &pixels,
+            fit,
+        };
+        let (upper, _) = cell_colors(&picture, 57, 0);
+        assert_eq!(upper, mix(0xffffff, PANEL, fade(57, columns)));
     }
 
     #[test]
@@ -501,7 +640,7 @@ mod tests {
         assert_eq!(app.fg(LEFT, TOP + 7), Some(canvas.pixels[0]));
         assert_eq!(
             app.fg(LEFT + 57, TOP + 7),
-            Some(mix(canvas.pixels[0], PANEL, fade(57)))
+            Some(mix(canvas.pixels[0], PANEL, fade(57, set::WIDTH)))
         );
     }
 

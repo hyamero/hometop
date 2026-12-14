@@ -15,19 +15,20 @@ use crate::ui::text::text;
 use crate::view::agents::glance::{draw_glance, glance_size};
 use crate::view::ai::draw_token_chart;
 use crate::view::banner::{BANNER_ROWS, draw_banner};
-use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
+use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
 use crate::view::chart::ChartStyle;
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
 use crate::view::machine::{
     MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
 };
 use crate::view::palette::{GREEN, Inks, PANEL};
-use crate::view::wallpaper::{WINDOW_COLUMNS, WINDOW_ROWS, wants_wallpaper};
+use crate::view::wallpaper::{WINDOW_COLUMNS, wants_wallpaper, window_rows};
 use crate::view::widgets::{contribution_grid, grid_layout, month_marks};
 
 const BANNER_BESIDE_COLUMNS: i32 = 96;
 const FRAME_COLUMNS: i32 = 1;
-const WINDOW_GAP: i32 = 3;
+const TEXT_INDENT: i32 = 1;
+const WINDOW_GAP: i32 = 2;
 const METERS_BESIDE_WINDOW: i32 = 40;
 const MACHINE_COLUMNS_LEAST: i32 = 56;
 const MACHINE_COLUMNS_MOST: i32 = 72;
@@ -57,18 +58,33 @@ fn banner_beside(state: &State, inner_columns: i32) -> bool {
     owner_name(state).is_some() && inner_columns >= BANNER_BESIDE_COLUMNS
 }
 
+/// Columns from a mac box's left edge to where the text starts in the second of two boxes sharing
+/// a row as wide, as the tokens box does beside the agents box.
+fn second_text_column(columns: i32) -> i32 {
+    let row = Rect::new(0, 0, columns.clamp(0, i32::from(u16::MAX)) as u16, 1);
+    let halves = split(row, Dir::Columns, &[-1, -1], GAP);
+    let second = halves.get(1).map_or(0, |half| i32::from(half.x));
+    second + FRAME_COLUMNS + TEXT_INDENT
+}
+
+/// The window's columns in a mac box `columns` wide: up to the meters, which start on the tokens
+/// box's text column, and never narrower than the scenes are painted.
+fn window_columns(columns: i32) -> i32 {
+    (second_text_column(columns) - WINDOW_GAP - FRAME_COLUMNS).max(WINDOW_COLUMNS)
+}
+
 /// Whether the wallpaper's window fits beside the meters in a mac box `columns` wide.
 fn window_beside(state: &State, columns: i32) -> bool {
-    let room = columns - 2 * FRAME_COLUMNS;
+    let meters = columns - 2 * FRAME_COLUMNS - window_columns(columns) - WINDOW_GAP;
     wants_wallpaper(state)
         && !hidden_boxes(state).contains(WALLPAPER_BOX)
-        && room >= WINDOW_COLUMNS + WINDOW_GAP + METERS_BESIDE_WINDOW
+        && meters >= METERS_BESIDE_WINDOW
 }
 
 fn mac_size(state: &State, columns: i32) -> BoxSize {
     let rows = machine_row_count(state);
     let beside = if window_beside(state, columns) {
-        WINDOW_ROWS
+        window_rows(window_columns(columns))
     } else if banner_beside(state, columns - 4) {
         BANNER_ROWS
     } else {
@@ -94,10 +110,12 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
         ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
-    if window_beside(state, i32::from(rect.width)) {
+    let columns = i32::from(rect.width);
+    if window_beside(state, columns) {
         let left = rect.x + FRAME_COLUMNS as u16;
-        let rows = inner.height.min(WINDOW_ROWS as u16);
-        let window = Rect::new(left, inner.bottom() - rows, WINDOW_COLUMNS as u16, rows);
+        let width = window_columns(columns) as u16;
+        let rows = inner.height.min(window_rows(i32::from(width)) as u16);
+        let window = Rect::new(left, inner.bottom() - rows, width, rows);
         out.window = Some(window);
         let meters_x = window.right() + WINDOW_GAP as u16;
         let meters = Rect::new(
@@ -312,6 +330,51 @@ mod tests {
         let bottom = position(&lines, top + 1, |line| line.contains('╰'));
         assert_eq!((top, bottom), (12, 28));
         assert_eq!(github_rows(&lines), (29, 38));
+    }
+
+    /// The column the tokens box's text starts on: past its left border and one space.
+    fn tokens_text_column(lines: &[String]) -> u16 {
+        let title = &lines[position(lines, 0, |line| line.contains("³tokens"))];
+        let border = title
+            .find("╮ ╭")
+            .expect("the tokens box beside the agents box")
+            + "╮ ".len();
+        column_of(title, border) + 2
+    }
+
+    /// The window's columns and rows: the cells drawn in upper half blocks from its left edge.
+    fn window_size(lines: &[String]) -> (usize, usize) {
+        let rows: Vec<usize> = lines
+            .iter()
+            .map(|line| line.chars().skip(2).take_while(|&c| c == '▀').count())
+            .filter(|&columns| columns > 0)
+            .collect();
+        (rows.iter().copied().max().unwrap_or(0), rows.len())
+    }
+
+    #[test]
+    fn the_mac_meters_start_on_the_tokens_text_column_however_wide() {
+        for (columns, rows) in [(120, 40), (154, 59), (200, 50)] {
+            let lines = App::open(fixture_state(), columns, rows).screen();
+            let cpu = lines
+                .iter()
+                .find(|line| line.contains(" cpu "))
+                .expect("cpu");
+            let label = column_of(cpu, cpu.find("cpu").expect("cpu"));
+            assert_eq!(
+                label,
+                tokens_text_column(&lines),
+                "at {columns} columns: {cpu}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_window_widens_to_the_meters_and_grows_taller_to_keep_its_shape() {
+        let size = |columns, rows| window_size(&App::open(fixture_state(), columns, rows).screen());
+        assert_eq!(size(120, 40), (58, 8));
+        assert_eq!(size(154, 59), (75, 10));
+        assert_eq!(size(200, 50), (98, 13));
     }
 
     /// The column of the last `■` on `line`, which ends in a border.
