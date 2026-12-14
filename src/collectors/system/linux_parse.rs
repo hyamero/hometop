@@ -7,7 +7,7 @@ use std::path::Path;
 use super::{CpuTicks, Swap};
 use crate::collectors::disk_io::Counters;
 use crate::core::num::js_max;
-use crate::state::Memory;
+use crate::state::{Battery, Memory};
 
 const KIB: f64 = 1024.0;
 
@@ -200,6 +200,74 @@ pub fn disk_stat(text: &str) -> Option<Counters> {
     })
 }
 
+/// One `/sys/class/power_supply` entry, each file optional.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PowerSupply {
+    pub kind: String,
+    pub scope: Option<String>,
+    pub capacity: Option<f64>,
+    pub status: Option<String>,
+    pub energy_now: Option<f64>,
+    pub power_now: Option<f64>,
+    pub charge_now: Option<f64>,
+    pub current_now: Option<f64>,
+}
+
+pub fn read_power_supplies(dir: &Path) -> Vec<PowerSupply> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    entries
+        .iter()
+        .map(|supply| {
+            let text = |file: &str| {
+                std::fs::read_to_string(supply.join(file))
+                    .ok()
+                    .map(|text| text.trim().to_string())
+            };
+            let number = |file: &str| text(file)?.parse().ok();
+            PowerSupply {
+                kind: text("type").unwrap_or_default(),
+                scope: text("scope"),
+                capacity: number("capacity"),
+                status: text("status"),
+                energy_now: number("energy_now"),
+                power_now: number("power_now"),
+                charge_now: number("charge_now"),
+                current_now: number("current_now"),
+            }
+        })
+        .collect()
+}
+
+/// The machine's own battery: peripherals report theirs with `scope=Device`. Some batteries give
+/// energy and power, others charge and current; either pair gives the time left.
+pub fn battery_from_supplies(supplies: &[PowerSupply]) -> Option<Battery> {
+    supplies.iter().find_map(|supply| {
+        if supply.kind != "Battery" || supply.scope.as_deref() == Some("Device") {
+            return None;
+        }
+        let percent = supply.capacity?;
+        let status = supply.status.as_deref();
+        let left = supply
+            .energy_now
+            .zip(supply.power_now)
+            .or(supply.charge_now.zip(supply.current_now));
+        let minutes_left = left
+            .filter(|&(_, rate)| rate > 0.0 && status == Some("Discharging"))
+            .map(|(stored, rate)| (stored / rate * 60.0).floor());
+        Some(Battery {
+            percent,
+            charging: status == Some("Charging"),
+            minutes_left,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +406,90 @@ mod tests {
             })
         );
         assert_eq!(disk_stat(""), None);
+    }
+
+    fn battery(status: &str) -> PowerSupply {
+        PowerSupply {
+            kind: "Battery".into(),
+            capacity: Some(76.0),
+            status: Some(status.into()),
+            energy_now: Some(30_000_000.0),
+            power_now: Some(10_000_000.0),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_discharging_battery_reports_minutes_left_from_energy() {
+        assert_eq!(
+            battery_from_supplies(&[battery("Discharging")]),
+            Some(Battery {
+                percent: 76.0,
+                charging: false,
+                minutes_left: Some(180.0)
+            })
+        );
+    }
+
+    #[test]
+    fn charging_full_and_zero_power_have_no_minutes_left() {
+        let charging = battery_from_supplies(&[battery("Charging")]).unwrap();
+        assert!(charging.charging);
+        assert_eq!(charging.minutes_left, None);
+        let full = battery_from_supplies(&[battery("Full")]).unwrap();
+        assert!(!full.charging);
+        assert_eq!(full.minutes_left, None);
+        let idle = PowerSupply {
+            power_now: Some(0.0),
+            ..battery("Discharging")
+        };
+        assert_eq!(battery_from_supplies(&[idle]).unwrap().minutes_left, None);
+    }
+
+    #[test]
+    fn charge_and_current_stand_in_for_energy_and_power() {
+        let bat = PowerSupply {
+            energy_now: None,
+            power_now: None,
+            charge_now: Some(2_000_000.0),
+            current_now: Some(1_000_000.0),
+            ..battery("Discharging")
+        };
+        assert_eq!(
+            battery_from_supplies(&[bat]).unwrap().minutes_left,
+            Some(120.0)
+        );
+    }
+
+    #[test]
+    fn a_mouse_battery_and_mains_power_are_not_the_battery() {
+        let mouse = PowerSupply {
+            kind: "Battery".into(),
+            scope: Some("Device".into()),
+            capacity: Some(40.0),
+            ..Default::default()
+        };
+        let mains = PowerSupply {
+            kind: "Mains".into(),
+            ..Default::default()
+        };
+        assert_eq!(battery_from_supplies(&[mouse, mains]), None);
+    }
+
+    #[test]
+    fn power_supplies_read_from_a_sysfs_tree() {
+        let dir = crate::core::test_dir("power_supply");
+        let bat = dir.join("BAT0");
+        std::fs::create_dir_all(&bat).unwrap();
+        for (file, text) in [
+            ("type", "Battery\n"),
+            ("capacity", "76\n"),
+            ("status", "Discharging\n"),
+            ("energy_now", "30000000\n"),
+            ("power_now", "10000000\n"),
+        ] {
+            std::fs::write(bat.join(file), text).unwrap();
+        }
+        assert_eq!(read_power_supplies(&dir), [battery("Discharging")]);
     }
 }

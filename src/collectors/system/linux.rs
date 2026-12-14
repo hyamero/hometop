@@ -22,7 +22,9 @@ pub fn read_swap() -> Swap {
 }
 
 pub fn read_battery() -> Option<Battery> {
-    None
+    linux_parse::battery_from_supplies(&linux_parse::read_power_supplies(Path::new(
+        "/sys/class/power_supply",
+    )))
 }
 
 /// One volume per disk-backed directory; file bind mounts, as containers have, are skipped.
