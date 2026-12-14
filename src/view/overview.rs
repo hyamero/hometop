@@ -346,10 +346,16 @@ mod tests {
         let top = position(&lines, 0, |line| line.contains("³tokens · per day"));
         assert!(lines[top].contains("┤● Claude  ● Codex├"), "{}", lines[top]);
         let first = lines[top + 1].split('│').nth(3).unwrap_or("");
-        assert!(
-            first.trim_start().ends_with('M') || first.contains("M "),
-            "{first}"
-        );
+        assert!(first.starts_with(" 5.0M   · · "), "{first}");
+    }
+
+    #[test]
+    fn the_tokens_dates_end_with_today_against_the_right_edge() {
+        let lines = App::open(fixture_state(), 120, 40).screen();
+        let top = position(&lines, 0, |line| line.contains("³tokens · per day"));
+        let bottom = position(&lines, top + 1, |line| line.contains('╰'));
+        let dates = &lines[bottom - 1];
+        assert!(dates.ends_with("today │"), "{dates}");
     }
 
     fn shows_a_day_tip(screen: &str) -> bool {

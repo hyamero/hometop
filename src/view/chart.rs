@@ -170,7 +170,7 @@ fn draw_grid(buf: &mut Buffer, plot: Plot, ticks: &[f64]) {
     let style = color_ink(GRID_DOTS);
     for &share in ticks {
         let y = plot.y.max(tick_row(plot, share));
-        for x in (plot.x..plot.x + plot.columns).step_by(2) {
+        for x in (plot.x + 1..plot.x + plot.columns).step_by(2) {
             text(buf, x, y, "·", &style, None);
         }
     }
@@ -208,7 +208,7 @@ fn draw_axes(
         };
         let width = i32::from(width_of(label));
         let center = plot.x + js_round(share * f64::from(plot.columns - 1)) as i32;
-        let beside = center - (f64::from(width) * share).floor() as i32;
+        let beside = center - (f64::from(width - 1) * share).floor() as i32;
         let x = plot.x.max((plot.x + plot.columns - width).min(beside));
         text(buf, x, axis_y, label, &look.faint, None);
     }
@@ -851,11 +851,11 @@ mod tests {
             .filter(|&row| text[row].chars().take(3).any(|c| c.is_ascii_digit()))
             .collect();
         assert_eq!(labelled, [0, 4], "{text:?}");
-        assert!(text[0].starts_with("100  ·"), "{text:?}");
-        assert!(text[4].starts_with(" 50  ·"), "{text:?}");
+        assert!(text[0].starts_with("100   ·"), "{text:?}");
+        assert!(text[4].starts_with(" 50   ·"), "{text:?}");
         for y in 0..8u16 {
             for x in 3..20u16 {
-                let dotted = (y == 0 || y == 4) && x >= 5 && x % 2 == 1;
+                let dotted = (y == 0 || y == 4) && x >= 6 && x % 2 == 0;
                 assert_eq!(buf[(x, y)].symbol() == "·", dotted, "({x}, {y}) {text:?}");
                 if dotted {
                     assert_eq!(fg_at(&buf, x, y), GRID_DOTS);

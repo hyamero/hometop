@@ -557,15 +557,24 @@ mod tests {
     }
 
     #[test]
+    fn the_tabs_start_four_columns_after_the_name() {
+        let header = App::open(fixture_state(), 120, 40).screen()[0].clone();
+        assert!(
+            header.starts_with(" hometop    Overview  System  Agents"),
+            "{header}"
+        );
+    }
+
+    #[test]
     fn the_active_tab_is_underlined_in_a_padding_row_above_the_boxes() {
         let mut state = fixture_state();
         state.tab = 1;
         let lines = App::open(state, 120, 40).screen();
         let system = lines[0].find("System").expect("System");
         let column = lines[0][..system].chars().count();
-        let underline: String = lines[1].chars().skip(column - 1).take(8).collect();
-        assert_eq!(underline, "▔".repeat(8));
-        assert_eq!(lines[1].replace('▔', "").trim(), "");
+        let underline: String = lines[1].chars().skip(column).take(6).collect();
+        assert_eq!(underline, "▔".repeat(6));
+        assert_eq!(lines[1].matches('▔').count(), 6, "{}", lines[1]);
         assert!(lines[2].contains("¹cpu"), "{}", lines[2]);
     }
 }

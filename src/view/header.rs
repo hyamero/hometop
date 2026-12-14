@@ -70,6 +70,8 @@ const MONTH_NAMES: [&str; 12] = [
     "December",
 ];
 
+const BRAND_GAP: i32 = 2;
+
 /// `clock` is the time and the name to greet, `None` when a box shows them; `badge` is a tab's
 /// index, a count drawn after its label, and the count's colour.
 pub fn draw_header(
@@ -83,7 +85,7 @@ pub fn draw_header(
 ) {
     let (left, y) = (i32::from(rect.x), i32::from(rect.y));
     text(buf, left, y, BRAND, &look.title, None);
-    let mut x = left + i32::from(width_of(BRAND)) + 1;
+    let mut x = left + i32::from(width_of(BRAND)) + BRAND_GAP;
     for (index, spec) in TABS.iter().enumerate() {
         let active = index == tab;
         let (label, hotkey) = if active {
@@ -113,8 +115,8 @@ pub fn draw_header(
         }
         let width = end - x;
         if active && rect.height > 1 {
-            let underline = "▔".repeat(width as usize);
-            text(buf, x, y + 1, &underline, &look.tab_underline, None);
+            let underline = "▔".repeat((width - 2).max(0) as usize);
+            text(buf, x + 1, y + 1, &underline, &look.tab_underline, None);
         }
         clicks.on_cells(
             x,

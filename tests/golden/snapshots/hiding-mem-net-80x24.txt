@@ -1,5 +1,5 @@
- hometop   Overview  System  Agents             evening, octo · Wed 9 Dec 18:42
-                    ▔▔▔▔▔▔▔▔
+ hometop    Overview  System  Agents            evening, octo · Wed 9 Dec 18:42
+                      ▔▔▔▔▔▔
  ╭─┤¹cpu├─┤menu├──────────────────────────────────────  ● CPU 23%  ● GPU 62% ─╮
  │ 0 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  41%  1 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  33%  2 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  27% │
  │ 3 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  18%  4 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶  12%  5 ⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶   9% │

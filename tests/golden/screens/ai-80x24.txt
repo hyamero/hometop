@@ -1,6 +1,6 @@
 80 24
- hometop   Overview  System  Agents             evening, octo · Wed 9 Dec 18:42
-                            ▔▔▔▔▔▔▔▔
+ hometop    Overview  System  Agents            evening, octo · Wed 9 Dec 18:42
+                              ▔▔▔▔▔▔
  ╭─┤¹agents├─┤menu├───────────────╮ ╭─┤²session├──────────────────────────────╮
  │ no agents running              │ │ today                                   │
  │ looking for Claude, Codex,     │ │ ● Claude                1.7M tok  $1.96 │
@@ -23,8 +23,8 @@
  │ codex 5h          ■■■■■■■  31% │ │ ● gpt-6.2-sol          5.4M $3.67       │
  ╰────────────────────────────────╯ ╰─────────────────────────────────────────╯
  ¹agents  ²session  ³servers  ⁴worktrees  ⁵limits  ⁶history      ? help  q quit
-f2f2f2*9 d4d4d4*1 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1 f2f2f2*6 d4d4d4*12 8f8f8f*31 d4d4d4*1
-d4d4d4*28 6cbf84*8 d4d4d4*44
+f2f2f2*9 d4d4d4*2 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1 f2f2f2*6 d4d4d4*11 8f8f8f*31 d4d4d4*1
+d4d4d4*30 6cbf84*6 d4d4d4*44
 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*3 6cbf84*1 8f8f8f*3 1e3525*17 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*7 1e3525*32 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*32 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*5 d4d4d4*35 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*26 d4d4d4*5 1e3525*1 d4d4d4*1 1e3525*1 d4d4d4*1 d9825b*2 d4d4d4*20 8f8f8f*17 d4d4d4*1 1e3525*1 d4d4d4*1
@@ -47,7 +47,7 @@ d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*11 d4d4d4*1 262626*7 d4d4d4*6 403622*
 d4d4d4*1 403622*1 d4d4d4*1 7aa2f7*5 8f8f8f*3 d4d4d4*10 79bf83*1 94bf81*1 262626*5 d4d4d4*6 403622*1 d4d4d4*1 222d45*1 d4d4d4*1 7aa2f7*2 d4d4d4*21 8f8f8f*4 5c5c5c*6 d4d4d4*7 222d45*1 d4d4d4*1
 d4d4d4*1 403622*34 d4d4d4*1 222d45*43 d4d4d4*1
 d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*9 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*6 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*1
-000000*28 2e2e2e*8 000000*12 0a0a0a*16 000000*16
+000000*29 2e2e2e*8 000000*11 0a0a0a*16 000000*16
 000000*80
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
@@ -71,7 +71,7 @@ d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*7
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*1 0a0a0a*34 000000*1 0a0a0a*43 000000*1
 000000*80
-b*9 -*2 b*1 -*9 b*1 -*6 b*8 -*44
+b*9 -*3 b*1 -*9 b*1 -*6 b*8 -*43
 -*80
 -*4 b*7 -*3 b*1 -*24 b*8 -*33
 -*38 b*5 -*37
