@@ -265,6 +265,21 @@ pub fn month_name(ms: f64) -> &'static str {
     local(ms).map_or("", |l| MONTHS[l.month])
 }
 
+pub fn month_of_day(day_key: &str) -> Option<&'static str> {
+    let (_, month, _) = day_parts(day_key);
+    month_at(month? - 1.0)
+}
+
+/// `27 Dec`: `format_day` without the year.
+pub fn short_day(day_key: &str) -> String {
+    let (_, _, date) = day_parts(day_key);
+    format!(
+        "{} {}",
+        date.map_or_else(|| "undefined".to_string(), js_number_string),
+        month_of_day(day_key).unwrap_or("undefined")
+    )
+}
+
 pub fn format_day(day_key: &str) -> String {
     let (year, month, date) = day_parts(day_key);
     format!(
