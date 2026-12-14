@@ -1,5 +1,6 @@
 //! The Overview tab's boxes: mac, agents, tokens and github.
 
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::collectors::github::calendar_stats;
@@ -11,13 +12,13 @@ use crate::core::types::ToolId;
 use crate::state::{Calendar, State, hidden_boxes, visible_tools};
 use crate::tabs::WALLPAPER_BOX;
 use crate::ui::layout::{Dir, split};
-use crate::ui::text::text;
+use crate::ui::text::{text, width_of};
 use crate::view::agents::glance::{draw_glance, glance_size};
 use crate::view::ai::draw_token_chart;
 use crate::view::banner::{BANNER_ROWS, draw_banner};
 use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
 use crate::view::chart::ChartStyle;
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment, box_inner, draw_box_frame};
 use crate::view::machine::{
     MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
 };
@@ -153,8 +154,29 @@ fn github_rows(state: &State) -> i32 {
 const WEEKDAYS: i32 = 7;
 const WEEKDAY_COLUMNS: i32 = 5;
 const WEEKDAY_LABELS: [(i32, &str); 3] = [(1, "mon"), (3, "wed"), (5, "fri")];
+/// A figure's value, its label and the blank row before the next figure.
+const STAT_ROWS: i32 = 3;
+/// The least room kept between the figures and the grid, and between the grid and the border.
+const STATS_GAP: i32 = 3;
 
-fn github_title(state: &State, calendar: &Calendar) -> String {
+/// The year's figures, each a value and what it counts.
+fn github_stats(state: &State, calendar: &Calendar) -> Vec<(String, &'static str)> {
+    let stats = calendar_stats(calendar, &local_day(state.now));
+    let days = if stats.longest == 1 { "day" } else { "days" };
+    let mut figures = vec![
+        (locale_count(calendar.total), "contributions this year"),
+        (format!("{} {days}", stats.longest), "longest streak"),
+    ];
+    figures.extend(
+        stats
+            .busiest
+            .map(|busiest| (short_day(&busiest.date), "busiest day")),
+    );
+    figures
+}
+
+/// The figures as title pieces, when the box has no room for them beside its grid.
+fn github_title(state: &State, calendar: &Calendar) -> Vec<String> {
     let stats = calendar_stats(calendar, &local_day(state.now));
     let mut parts = vec![
         format!("{} this year", locale_count(calendar.total)),
@@ -165,11 +187,21 @@ fn github_title(state: &State, calendar: &Calendar) -> String {
             .busiest
             .map(|busiest| format!("busiest {}", short_day(&busiest.date))),
     );
+    parts
+}
+
+fn github_age(state: &State) -> Option<String> {
     let age = state.now - state.github.at;
-    if age > STALE_GITHUB_MS {
-        parts.push(format!("{} old", age_text(age)));
+    (age > STALE_GITHUB_MS).then(|| format!("updated {}", age_text(age)))
+}
+
+/// The figures down the left of the box, a value over its label with a row between figures.
+fn draw_github_stats(buf: &mut Buffer, x: i32, y: i32, stats: &[(String, &str)], look: &Inks) {
+    for (index, (value, label)) in stats.iter().enumerate() {
+        let row = y + index as i32 * STAT_ROWS;
+        text(buf, x, row, value, &look.bold, None);
+        text(buf, x, row + 1, label, &look.faint, None);
     }
-    parts.join(" · ")
 }
 
 fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &Inks) {
@@ -190,11 +222,33 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         text(out.buf, x, y, &note, &look.faint, Some(inner));
         return;
     };
-    let right = github_title(state, calendar);
+    let inside = box_inner(rect);
+    let (columns, rows) = (i32::from(inside.width), i32::from(inside.height));
+    let layout = grid_layout(calendar, columns - WEEKDAY_COLUMNS);
+    let stats = github_stats(state, calendar);
+    let stats_columns = stats
+        .iter()
+        .map(|(value, label)| i32::from(width_of(value)).max(i32::from(width_of(label))))
+        .max()
+        .unwrap_or(0);
+    let spare = (columns - WEEKDAY_COLUMNS - layout.width).max(0);
+    let beside_left = (spare / 2).max(stats_columns + STATS_GAP);
+    let beside = spare - beside_left >= STATS_GAP && rows >= stats.len() as i32 * STAT_ROWS - 1;
+    let mut right = if beside {
+        Vec::new()
+    } else {
+        github_title(state, calendar)
+    };
+    right.extend(github_age(state));
+    let right = right.join(" · ");
     let title = BoxTitle {
         number: Some(number),
         name: "github",
-        right: vec![Segment::muted(&right)],
+        right: if right.is_empty() {
+            Vec::new()
+        } else {
+            vec![Segment::muted(&right)]
+        },
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
@@ -202,9 +256,12 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
     let (y, rows) = (i32::from(inner.y), i32::from(inner.height));
     let months = rows > WEEKDAYS;
     let grid_y = y + i32::from(months);
-    let layout = grid_layout(calendar, i32::from(inner.width) - WEEKDAY_COLUMNS);
-    let spare = (i32::from(inner.width) - WEEKDAY_COLUMNS - layout.width).max(0);
-    let x = i32::from(inner.x) + spare / 2;
+    let x = if beside {
+        draw_github_stats(out.buf, i32::from(inner.x), y, &stats, look);
+        i32::from(inner.x) + beside_left
+    } else {
+        i32::from(inner.x) + spare / 2
+    };
     let grid_x = x + WEEKDAY_COLUMNS;
     let grid = Rect::new(
         grid_x as u16,
@@ -390,8 +447,8 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_github_box_centres_its_grid() {
-        let lines = App::open(fixture_state(), 154, 50).screen();
+    fn a_github_box_too_narrow_for_its_stats_centres_its_grid() {
+        let lines = App::open(fixture_state(), 130, 50).screen();
         let (top, _) = github_rows(&lines);
         let mon = &lines[top + 3];
         assert!(mon.contains("mon"), "{mon}");
@@ -402,6 +459,47 @@ mod tests {
             left.abs_diff(right) <= 1,
             "{left} columns left, {right} right: {mon}"
         );
+    }
+
+    #[test]
+    fn a_wide_github_box_lists_its_stats_left_of_its_centred_grid_instead_of_in_its_title() {
+        let lines = App::open(fixture_state(), 172, 50).screen();
+        let (top, _) = github_rows(&lines);
+        assert!(!lines[top].contains("this year"), "{}", lines[top]);
+        let stats = [
+            "932",
+            "contributions this year",
+            "",
+            "2 days",
+            "longest streak",
+            "",
+            "27 Dec",
+            "busiest day",
+        ];
+        for (row, stat) in stats
+            .iter()
+            .enumerate()
+            .filter(|(_, stat)| !stat.is_empty())
+        {
+            let line = &lines[top + 1 + row];
+            let left = line.trim_start_matches(['│', ' ']);
+            assert!(left.starts_with(stat), "{stat:?} on row {row}: {line}");
+            assert_eq!(column_of(line, line.len() - left.len()), 3, "{line}");
+        }
+        let mon = &lines[top + 3];
+        let label = column_of(mon, mon.find("mon").expect("mon"));
+        assert!(label >= 3 + 23 + 3, "the grid clears the figures: {mon}");
+        let right = mon.chars().count() as u16 - 3 - last_square(mon);
+        assert!((label - 3).abs_diff(right) <= 1, "still centred: {mon}");
+    }
+
+    #[test]
+    fn a_wide_github_box_still_names_the_age_of_stale_contributions_in_its_title() {
+        let mut state = fixture_state();
+        state.github.at = state.now - 2.0 * 3_600_000.0;
+        let lines = App::open(state, 172, 50).screen();
+        let (top, _) = github_rows(&lines);
+        assert!(lines[top].contains("┤updated 2h ago├"), "{}", lines[top]);
     }
 
     #[test]
