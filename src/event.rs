@@ -13,7 +13,7 @@ pub enum Event {
     InputLost(String),
     /// A signal the signals thread caught; `terminal::action_for` says what it asks of the app.
     Signal(i32),
-    System(SystemSample),
+    System(Box<SystemSample>),
     Processes(Vec<Proc>),
     Temps(Option<Temps>),
     Limits(ToolId, Result<Limits, String>),

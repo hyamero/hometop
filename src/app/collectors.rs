@@ -321,7 +321,7 @@ fn system_poller(
             let processes = wants
                 .load(Ordering::Relaxed)
                 .then(|| procs::processes().unwrap_or_default());
-            let _ = tx.send(Event::System(sample));
+            let _ = tx.send(Event::System(Box::new(sample)));
             if let Some(processes) = processes {
                 let _ = tx.send(Event::Processes(processes));
             }

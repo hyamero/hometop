@@ -3,7 +3,7 @@
 use hometop::collectors::agents::model::AgentsSnapshot;
 use hometop::collectors::worktrees::Worktree;
 use hometop::keys::Key;
-use hometop::state::{MenuPage, MenuState, State, visible_tools};
+use hometop::state::{CpuTemps, MenuPage, MenuState, State, Temps, visible_tools};
 use hometop::wallpaper::mood::MoodSetting;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -81,6 +81,21 @@ pub fn scenarios() -> Vec<Scenario> {
     all
 }
 
+/// A Mac that reports its CPU, SSD and battery temperatures.
+fn sensors(state: &mut State) {
+    state.temps = Some(Temps {
+        cpu: Some(CpuTemps {
+            mean: 58.0,
+            max: 63.0,
+        }),
+        ssd: Some(41.0),
+        battery: Some(33.0),
+    });
+    state.cpu_temp_history = (0..120)
+        .map(|step| 54.0 + 4.0 * (f64::from(step) / 9.0).sin())
+        .collect();
+}
+
 fn limit_red_95(state: &mut State) {
     let tool = visible_tools(state)
         .first()
@@ -154,6 +169,7 @@ pub fn apply_patch(state: &mut State, patch: &Patch) {
     match patch.tweak.as_deref() {
         None => {}
         Some("limit-red-95") => limit_red_95(state),
+        Some("sensors") => sensors(state),
         Some(other) => panic!("unknown tweak {other}"),
     }
 }

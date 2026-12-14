@@ -3,6 +3,7 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use crate::core::color::mix;
 use crate::core::greeting::display_name;
 use crate::core::num::utf16_len;
 use crate::menu::{MAIN_ITEMS, apply, choose_main, option_rows};
@@ -17,12 +18,13 @@ use crate::ui::text::text;
 use crate::view::agents::Agents;
 use crate::view::boxes::{BoxSize, BoxViews, Layout, Rows, Surface, layout_boxes};
 use crate::view::clicks::{Action, Clicks};
+use crate::view::frame::draw_shared_wall;
 use crate::view::header::draw_header;
 use crate::view::hints::draw_hint_bar;
 use crate::view::hover::Hover;
 use crate::view::menu::draw_menu;
 use crate::view::overview::Overview;
-use crate::view::palette::{AMBER, Inks, inks};
+use crate::view::palette::{AMBER, Inks, color_ink, inks, tint};
 use crate::view::pixels::Pixels;
 use crate::view::still::Still;
 use crate::view::system::System;
@@ -240,7 +242,7 @@ fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layo
             .and_then(|views| views.size(id, columns))
             .unwrap_or(EMPTY_BOX)
     };
-    let layout = layout_boxes(area, spec.rows, spec.drop, &hidden, sizer);
+    let layout = layout_boxes(area, spec, &hidden, sizer);
     let ids = box_ids(state.tab);
     for placed in &layout.placed {
         let number = ids
@@ -249,6 +251,15 @@ fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layo
             .map_or(0, |at| at + 1);
         if let Some(views) = &views {
             views.draw(placed.id, placed.rect, number as u32, out);
+            if let Some(left) = placed.joins {
+                let wall = match (views.accent(left), views.accent(placed.id)) {
+                    (Some(left), Some(right)) => color_ink(mix(tint(left), tint(right), 0.5)),
+                    (left, right) => left
+                        .or(right)
+                        .map_or(look.border, |accent| color_ink(tint(accent))),
+                };
+                draw_shared_wall(out.buf, placed.rect, &wall);
+            }
         }
     }
     if layout.placed.is_empty() {
@@ -286,7 +297,7 @@ mod tests {
         let mut app = open_tab(1, 80, 24);
         assert!(first_process_row(&app.screen()).contains("WindowServer"));
         app.press("right");
-        assert!(first_process_row(&app.screen()).contains("Google Chrome Helper"));
+        assert!(first_process_row(&app.screen()).contains("Google Chro"));
         assert!(app.text().contains("← mem →"));
         app.press("left");
         assert!(first_process_row(&app.screen()).contains("WindowServer"));

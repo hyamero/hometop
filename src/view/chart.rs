@@ -61,6 +61,8 @@ pub struct ChartStyle {
     /// Blank columns between the widest tick label and the plot.
     pub label_gap: i32,
     pub tick_row: TickRow,
+    /// Gridlines carry their value at the left and a time axis runs beneath.
+    pub labelled: bool,
 }
 
 impl ChartStyle {
@@ -70,6 +72,7 @@ impl ChartStyle {
         glow: Glow::Panel,
         label_gap: 1,
         tick_row: TickRow::Below,
+        labelled: true,
     };
     pub const RESTYLED: ChartStyle = ChartStyle {
         stacked: true,
@@ -77,6 +80,7 @@ impl ChartStyle {
         glow: Glow::Background,
         label_gap: 2,
         tick_row: TickRow::Above,
+        labelled: true,
     };
 }
 
@@ -203,7 +207,12 @@ fn draw_axes(
     look: &Inks,
 ) {
     let mut labelled = Vec::new();
-    for &share in spec.style.ticks {
+    let ticks = if spec.style.labelled {
+        spec.style.ticks
+    } else {
+        &[]
+    };
+    for &share in ticks {
         let row = tick_row(plot, share, spec.style.tick_row);
         let label = (spec.format)(ceiling * share);
         if row < plot.y || row >= plot.y + plot.rows || labelled.contains(&row) {
@@ -419,6 +428,7 @@ pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartS
         .style
         .ticks
         .iter()
+        .filter(|_| spec.style.labelled)
         .map(|&share| i32::from(width_of(&(spec.format)(ceiling * share))))
         .max()
         .unwrap_or(0);
@@ -427,7 +437,7 @@ pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartS
         x: i32::from(area.x) + label_width,
         y: i32::from(area.y),
         columns: i32::from(area.width) - label_width,
-        rows: i32::from(area.height) - 1,
+        rows: i32::from(area.height) - i32::from(spec.style.labelled),
     };
     if plot.columns < 4 || plot.rows < 1 || points == 0 {
         return;

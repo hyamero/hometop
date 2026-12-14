@@ -28,9 +28,9 @@ use crate::event::Event;
 use crate::keys::{Key, from_crossterm, is_quit, matches_shortcut, pasted};
 use crate::providers::detect_tools;
 use crate::state::{
-    AgentStep, Github, HISTORY_LENGTH, Indexing, LimitsState, MenuPage, State, disarm_stop,
-    handle_key, initial_state, record_agents, record_processes, record_stop, record_worktrees,
-    select_agent, worktree_seeds,
+    AgentStep, Github, Indexing, LimitsState, MenuPage, State, disarm_stop, handle_key,
+    initial_state, record_agents, record_processes, record_stop, record_system, record_temps,
+    record_worktrees, select_agent, worktree_seeds,
 };
 use crate::ui::render::{Renderer, color_depth};
 use crate::view::wallpaper::{delay_ms, is_idle};
@@ -262,12 +262,6 @@ impl Dashboard {
     }
 }
 
-fn push_history<T>(history: &mut Vec<T>, value: T) {
-    history.push(value);
-    let over = history.len().saturating_sub(HISTORY_LENGTH);
-    history.drain(..over);
-}
-
 fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
     match (a, b) {
         (Some(a), Some(b)) => Some(a.min(b)),
@@ -330,31 +324,13 @@ impl App {
                     self.redraw_all()?;
                 }
             },
-            Event::System(sample) => {
-                push_history(&mut state.cpu_history, sample.cpu_total);
-                if let Some(gpu) = sample.gpu {
-                    push_history(&mut state.gpu_history, gpu);
-                }
-                let memory = &sample.memory;
-                let used = if memory.total > 0.0 {
-                    memory.used / memory.total * 100.0
-                } else {
-                    0.0
-                };
-                push_history(&mut state.mem_history, used);
-                let net = crate::state::NetPoint {
-                    inbound: sample.net_in,
-                    outbound: sample.net_out,
-                };
-                push_history(&mut state.net_history, net);
-                state.system = Some(sample);
-            }
+            Event::System(sample) => record_system(state, *sample),
             Event::Processes(processes) => record_processes(state, processes),
             Event::Temps(reading) => {
                 if !temps_wanted(state) {
                     return Ok(Turn::Continue);
                 }
-                state.temps = reading;
+                record_temps(state, reading);
             }
             Event::Limits(tool, read) => {
                 let at = now_ms();

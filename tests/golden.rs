@@ -53,6 +53,8 @@ const PORTED: &[&str] = &[
     "overview-window-120x40",
     "wallpaper-red-day-200x50",
     "wallpaper-koi-night-110x30",
+    "system-154x59",
+    "system-sensors-120x40",
 ];
 
 /// What a scenario leaves on screen, run as the generator runs it.
