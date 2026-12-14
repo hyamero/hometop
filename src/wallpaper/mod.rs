@@ -1,16 +1,7 @@
 pub mod canvas;
 pub mod catalog;
 pub mod custom;
-pub mod fish;
 pub mod mood;
-pub mod paint;
-pub mod places;
-pub mod pond;
-pub mod ripples;
-pub mod scenery;
 pub mod scenes;
 pub mod set;
-pub mod species;
 pub mod steady;
-pub mod swimmers;
-pub mod touches;

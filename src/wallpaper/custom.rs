@@ -1,5 +1,5 @@
 //! Wallpapers written in Luau, from the wallpapers folder. A script returns
-//! `{ name?, surface? = "water", draw = function(canvas, seconds, mood) }` and runs in its own
+//! `{ name?, draw = function(canvas, seconds, mood) }` and runs in its own
 //! sandboxed VM, stopped when it is too slow or fails, until its file changes.
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -141,7 +141,6 @@ fn load_script(path: &Path, file: File, version: &Version, limit: Duration) -> O
     Some(CustomScene {
         id: version.0.clone(),
         name: exports.name.unwrap_or_else(|| stem.to_string()),
-        water: exports.water,
         loading: LOADINGS.fetch_add(1, Ordering::Relaxed),
         running: RefCell::new(Running {
             script,
@@ -167,7 +166,6 @@ struct Script {
 /// What the script's table says about the scene besides how to draw it.
 struct Exports {
     name: Option<String>,
-    water: bool,
 }
 
 enum Outcome {
@@ -344,10 +342,6 @@ impl Script {
             Value::String(name) if !name.as_bytes().is_empty() => Some(name.to_string_lossy()),
             _ => None,
         };
-        let water = matches!(
-            table.raw_get::<Value>("surface").ok()?,
-            Value::String(surface) if surface.as_bytes() == b"water"
-        );
         let canvas = lua.create_userdata(ScriptCanvas(Canvas::new(0, 0))).ok()?;
         let mood = lua.create_table().ok()?;
         let script = Script {
@@ -357,7 +351,7 @@ impl Script {
             mood,
             _lua: lua,
         };
-        Some((script, Exports { name, water }))
+        Some((script, Exports { name }))
     }
 
     /// Lends `canvas` to the script for one call of `draw`, stopped at `deadline`.
@@ -388,7 +382,8 @@ impl Script {
 
     fn set_mood(&self, mood: Mood) -> mlua::Result<()> {
         self.mood.raw_set("daylight", mood.daylight)?;
-        self.mood.raw_set("rain", mood.rain)?;
+        // Scripts written for 0.1 read `mood.rain`, which no longer varies.
+        self.mood.raw_set("rain", 0.0)?;
         self.mood.raw_set("warmth", mood.warmth)
     }
 
@@ -549,7 +544,6 @@ fn too_slow(ms: f64) -> String {
 struct CustomScene {
     id: String,
     name: String,
-    water: bool,
     loading: u64,
     running: RefCell<Running>,
     failure: OnceCell<String>,
@@ -567,14 +561,6 @@ impl Scene for Rc<CustomScene> {
 
     fn name(&self) -> &str {
         &self.name
-    }
-
-    fn water(&self) -> bool {
-        self.water
-    }
-
-    fn snows(&self) -> bool {
-        false
     }
 
     fn loading(&self) -> u64 {
@@ -615,7 +601,6 @@ pub(crate) mod tests {
 
     const DAY: Mood = Mood {
         daylight: 1.0,
-        rain: 0.0,
         warmth: 0.0,
     };
 
@@ -680,7 +665,6 @@ pub(crate) mod tests {
         red.draw(&mut canvas, 0.0, DAY);
         assert_eq!(canvas.pixels, [0xff0000; 12]);
         assert!(red.failure().is_none());
-        assert!(!red.water() && !red.snows() && !red.touches());
     }
 
     #[test]
@@ -733,12 +717,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn surface_water_makes_a_water_scene() {
-        assert!(fixture("pond.luau").water());
-        assert!(!fixture("plain.luau").water());
-    }
-
-    #[test]
     fn the_script_canvas_reads_sizes_and_pixels_like_0_1_0() {
         let dir = crate::core::test_dir("wallpaper");
         script(
@@ -760,7 +738,6 @@ pub(crate) mod tests {
         let mut canvas = Canvas::new(3, 2);
         let mood = Mood {
             daylight: 0.5,
-            rain: 0.2,
             warmth: 0.3,
         };
         scene.draw(&mut canvas, 9.75, mood);
@@ -772,7 +749,7 @@ pub(crate) mod tests {
                 0x33,
                 crate::wallpaper::canvas::LIT | 0xff00,
                 9,
-                52,
+                50,
                 0xffffff
             ]
         );
@@ -1237,13 +1214,11 @@ pub(crate) mod tests {
         let mut canvas = Canvas::new(40, 20);
         let mood = Mood {
             daylight: 1.0,
-            rain: 0.0,
             warmth: 0.5,
         };
         scene.draw(&mut canvas, 3.0, mood);
         assert_eq!(scene.failure(), None);
         assert_eq!(scene.name(), "Dusk");
-        assert!(scene.water());
         assert!(canvas.pixels.iter().all(|&pixel| pixel & 0xffffff != 0));
         assert!(
             canvas

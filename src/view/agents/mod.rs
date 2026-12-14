@@ -184,6 +184,7 @@ pub(super) mod fixtures {
             hover: &mut hover,
             greeted: false,
             proc_offset: None,
+            window: None,
         };
         let rect = out.buf.area;
         draw(&mut out, rect);

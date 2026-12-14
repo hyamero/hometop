@@ -37,6 +37,13 @@ pub struct ChartSpec<'a> {
     pub style: ChartStyle,
 }
 
+/// Which row a gridline takes when its value falls on the line between two rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TickRow {
+    Below,
+    Above,
+}
+
 /// What the dots fade toward at the floor of the plot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glow {
@@ -53,6 +60,7 @@ pub struct ChartStyle {
     pub glow: Glow,
     /// Blank columns between the widest tick label and the plot.
     pub label_gap: i32,
+    pub tick_row: TickRow,
 }
 
 impl ChartStyle {
@@ -61,12 +69,14 @@ impl ChartStyle {
         ticks: &TICK_SHARES,
         glow: Glow::Panel,
         label_gap: 1,
+        tick_row: TickRow::Below,
     };
     pub const RESTYLED: ChartStyle = ChartStyle {
         stacked: true,
         ticks: &[1.0, 0.5],
         glow: Glow::Background,
         label_gap: 2,
+        tick_row: TickRow::Above,
     };
 }
 
@@ -162,16 +172,24 @@ fn index_at(x: i32, points: i32, plot: Plot) -> i32 {
     (js_round(across) as i32).min(points - 1).max(0)
 }
 
-fn tick_row(plot: Plot, share: f64) -> i32 {
-    (f64::from(plot.y + plot.rows) - share * f64::from(plot.rows)).floor() as i32
+fn tick_row(plot: Plot, share: f64, rule: TickRow) -> i32 {
+    match rule {
+        TickRow::Below => {
+            (f64::from(plot.y + plot.rows) - share * f64::from(plot.rows)).floor() as i32
+        }
+        TickRow::Above => {
+            let from_top = (1.0 - share) * f64::from(plot.rows);
+            plot.y + (from_top.ceil() as i32 - 1).max(0)
+        }
+    }
 }
 
-fn draw_grid(buf: &mut Buffer, plot: Plot, ticks: &[f64]) {
-    let style = color_ink(GRID_DOTS);
-    for &share in ticks {
-        let y = plot.y.max(tick_row(plot, share));
+fn draw_grid(buf: &mut Buffer, plot: Plot, style: ChartStyle) {
+    let dots = color_ink(GRID_DOTS);
+    for &share in style.ticks {
+        let y = plot.y.max(tick_row(plot, share, style.tick_row));
         for x in (plot.x + 1..plot.x + plot.columns).step_by(2) {
-            text(buf, x, y, "·", &style, None);
+            text(buf, x, y, "·", &dots, None);
         }
     }
 }
@@ -186,7 +204,7 @@ fn draw_axes(
 ) {
     let mut labelled = Vec::new();
     for &share in spec.style.ticks {
-        let row = tick_row(plot, share);
+        let row = tick_row(plot, share, spec.style.tick_row);
         let label = (spec.format)(ceiling * share);
         if row < plot.y || row >= plot.y + plot.rows || labelled.contains(&row) {
             continue;
@@ -414,7 +432,7 @@ pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartS
     if plot.columns < 4 || plot.rows < 1 || points == 0 {
         return;
     }
-    draw_grid(buf, plot, spec.style.ticks);
+    draw_grid(buf, plot, spec.style);
     draw_series(buf, plot, spec, points, ceiling);
     let pointer_rect = Rect::new(
         plot.x as u16,
@@ -850,12 +868,16 @@ mod tests {
         let labelled: Vec<usize> = (0..8)
             .filter(|&row| text[row].chars().take(3).any(|c| c.is_ascii_digit()))
             .collect();
-        assert_eq!(labelled, [0, 4], "{text:?}");
+        assert_eq!(
+            labelled,
+            [0, 3],
+            "the half line sits just above its value: {text:?}"
+        );
         assert!(text[0].starts_with("100   ·"), "{text:?}");
-        assert!(text[4].starts_with(" 50   ·"), "{text:?}");
+        assert!(text[3].starts_with(" 50   ·"), "{text:?}");
         for y in 0..8u16 {
             for x in 3..20u16 {
-                let dotted = (y == 0 || y == 4) && x >= 6 && x % 2 == 0;
+                let dotted = (y == 0 || y == 3) && x >= 6 && x % 2 == 0;
                 assert_eq!(buf[(x, y)].symbol() == "·", dotted, "({x}, {y}) {text:?}");
                 if dotted {
                     assert_eq!(fg_at(&buf, x, y), GRID_DOTS);

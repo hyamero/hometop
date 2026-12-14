@@ -261,6 +261,7 @@ mod tests {
             hover: &mut hover,
             greeted: false,
             proc_offset: None,
+            window: None,
         };
         let rect = out.buf.area;
         draw_history(&mut out, rect, 4, state, &models, inks());

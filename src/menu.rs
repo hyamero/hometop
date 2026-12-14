@@ -2,8 +2,7 @@ use crate::config::Interval;
 use crate::core::types::ToolId;
 use crate::keys::{Key, matches_shortcut};
 use crate::state::{MenuPage, MenuState, State, shows_temps};
-use crate::wallpaper::catalog::{scene_choices, shown_fish};
-use crate::wallpaper::fish::FishSetting;
+use crate::wallpaper::catalog::scene_choices;
 use crate::wallpaper::mood::MoodSetting;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +42,6 @@ pub enum OptionAction {
     ToggleTemps,
     Interval,
     Scene,
-    Fish,
     Mood,
 }
 
@@ -92,22 +90,6 @@ fn step_scene(state: &mut State, direction: i64) {
     state.config.wallpaper.scene = stepped(&ids, &state.config.wallpaper.scene, direction);
 }
 
-fn step_fish(state: &mut State, direction: i64) {
-    state.config.wallpaper.fish =
-        stepped(&FishSetting::ALL, &state.config.wallpaper.fish, direction);
-}
-
-fn fish_name(state: &State) -> String {
-    let wallpaper = &state.config.wallpaper;
-    if wallpaper.fish != FishSetting::Auto {
-        return capitalize(wallpaper.fish.as_str());
-    }
-    match shown_fish(wallpaper, &state.scenes) {
-        Some(shown) => format!("Auto · {}", shown.as_str()),
-        None => "Auto".to_string(),
-    }
-}
-
 pub fn step_mood(state: &mut State, direction: i64) {
     state.config.wallpaper.mood =
         stepped(&MoodSetting::ALL, &state.config.wallpaper.mood, direction);
@@ -131,7 +113,6 @@ pub fn apply(state: &mut State, action: OptionAction, direction: i64) {
         OptionAction::ToggleTemps => state.config.temps = Some(!shows_temps(state)),
         OptionAction::Interval => step_interval(state, direction),
         OptionAction::Scene => step_scene(state, direction),
-        OptionAction::Fish => step_fish(state, direction),
         OptionAction::Mood => step_mood(state, direction),
     }
 }
@@ -193,30 +174,19 @@ pub fn option_rows(state: &State) -> Vec<OptionRow> {
         label: "Scene".to_string(),
         value: choice(&scene_name),
         description: paragraphs(&[
-            "The place the pond shows in the spare rows.",
-            "The wallpaper fills rows no box needs, above github on the Overview. Your own scripts in ~/.config/hometop/wallpapers appear here too.",
+            "The scene in the mac box's window.",
+            "It shows beside the meters on the Overview, with your greeting over it. Your own scripts in ~/.config/hometop/wallpapers appear here too.",
         ]),
         press: OptionAction::Scene,
         step: Some(OptionAction::Scene),
     });
     rows.push(OptionRow {
         section: "Wallpaper",
-        label: "Fish".to_string(),
-        value: choice(&fish_name(state)),
-        description: paragraphs(&[
-            "What swims in a pond.",
-            "Auto lets each pond keep its own: koi under the lilies, a mix in the shallows, ducks by the maple bridge. Any other choice follows you from pond to pond.",
-        ]),
-        press: OptionAction::Fish,
-        step: Some(OptionAction::Fish),
-    });
-    rows.push(OptionRow {
-        section: "Wallpaper",
         label: "Mood".to_string(),
         value: choice(&capitalize(state.config.wallpaper.mood.as_str())),
         description: paragraphs(&[
-            "The light and weather over the wallpaper.",
-            "Auto follows your clock, fading through dawn and dusk. Day and night hold the light; rain keeps the clock's light and adds rain, or snow on the ridgeline.",
+            "Day or night in the wallpaper.",
+            "Auto follows your clock. Day and night hold one or the other.",
         ]),
         press: OptionAction::Mood,
         step: Some(OptionAction::Mood),
@@ -311,7 +281,6 @@ mod tests {
     use super::*;
     use crate::core::types::ToolId;
     use crate::state::{MenuPage, fixture_state, handle_key};
-    use crate::wallpaper::fish::FishSetting;
     use crate::wallpaper::mood::MoodSetting;
 
     fn press(state: &mut State, keys: &[&str]) {
@@ -445,21 +414,13 @@ mod tests {
     }
 
     #[test]
-    fn the_options_list_the_wallpaper_scene_fish_and_mood() {
+    fn the_options_list_the_wallpaper_scene_and_mood() {
         let state = fixture_state();
-        assert_eq!(value_of(&state, "Scene"), "◂ Nebula ▸");
-        assert_eq!(value_of(&state, "Fish"), "◂ Auto ▸");
+        assert_eq!(value_of(&state, "Scene"), "◂ Lighthouse ▸");
         assert_eq!(value_of(&state, "Mood"), "◂ Auto ▸");
         let sections: Vec<&str> = option_rows(&state).iter().map(|row| row.section).collect();
-        assert_eq!(&sections[sections.len() - 3..], ["Wallpaper"; 3]);
-    }
-
-    #[test]
-    fn on_a_pond_the_fish_row_names_the_ponds_own_fish() {
-        let mut state = fixture_state();
-        state.config.wallpaper.scene = "lily".to_string();
-        assert_eq!(value_of(&state, "Scene"), "◂ Lily cover ▸");
-        assert_eq!(value_of(&state, "Fish"), "◂ Auto · koi ▸");
+        assert_eq!(&sections[sections.len() - 2..], ["Wallpaper"; 2]);
+        assert!(option_rows(&state).iter().all(|row| row.label != "Fish"));
     }
 
     #[test]
@@ -467,32 +428,19 @@ mod tests {
         let mut state = fixture_state();
         open_row(&mut state, "Scene");
         press(&mut state, &["right"]);
-        assert_eq!(state.config.wallpaper.scene, "ridgeline");
+        assert_eq!(state.config.wallpaper.scene, "dunes");
         press(&mut state, &["left", "left"]);
         assert_eq!(state.config.wallpaper.scene, "none");
         assert_eq!(value_of(&state, "Scene"), "◂ None ▸");
         press(&mut state, &["left"]);
-        assert_eq!(state.config.wallpaper.scene, "maple");
+        assert_eq!(state.config.wallpaper.scene, "orbit");
     }
 
     #[test]
-    fn the_fish_row_steps_through_every_fish_auto_included() {
-        let mut state = fixture_state();
-        open_row(&mut state, "Fish");
-        press(&mut state, &["right"]);
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Koi);
-        assert_eq!(value_of(&state, "Fish"), "◂ Koi ▸");
-        press(&mut state, &["right"]);
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Goldfish);
-        press(&mut state, &["left", "left", "left"]);
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Mixed);
-    }
-
-    #[test]
-    fn the_mood_steps_auto_day_night_rain() {
+    fn the_mood_steps_auto_day_night() {
         let mut state = fixture_state();
         open_row(&mut state, "Mood");
-        let seen: Vec<MoodSetting> = (0..4)
+        let seen: Vec<MoodSetting> = (0..3)
             .map(|_| {
                 press(&mut state, &["right"]);
                 state.config.wallpaper.mood
@@ -500,12 +448,7 @@ mod tests {
             .collect();
         assert_eq!(
             seen,
-            [
-                MoodSetting::Day,
-                MoodSetting::Night,
-                MoodSetting::Rain,
-                MoodSetting::Auto
-            ]
+            [MoodSetting::Day, MoodSetting::Night, MoodSetting::Auto]
         );
     }
 
@@ -543,6 +486,6 @@ mod tests {
     fn step_mood_goes_around() {
         let mut state = fixture_state();
         step_mood(&mut state, -1);
-        assert_eq!(state.config.wallpaper.mood, MoodSetting::Rain);
+        assert_eq!(state.config.wallpaper.mood, MoodSetting::Night);
     }
 }

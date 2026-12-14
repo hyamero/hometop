@@ -5,17 +5,17 @@ use ratatui::layout::Rect;
 
 use crate::core::greeting::display_name;
 use crate::core::num::utf16_len;
-use crate::menu::{MAIN_ITEMS, apply, choose_main, option_rows, step_mood};
+use crate::menu::{MAIN_ITEMS, apply, choose_main, option_rows};
 use crate::state::{
-    MenuPage, State, cycle_sort, hidden_boxes, needs_you, next_fish, next_scene, open_menu,
-    select_agent_row, tab_spec, toggle_box,
+    MenuPage, State, cycle_sort, hidden_boxes, needs_you, next_scene, open_menu, select_agent_row,
+    tab_spec, toggle_box,
 };
-use crate::tabs::{TABS, TabId, WALLPAPER_BOX, box_ids};
+use crate::tabs::{TABS, TabId, box_ids};
 use crate::ui::draw::paint;
 use crate::ui::layout::center;
 use crate::ui::text::text;
 use crate::view::agents::Agents;
-use crate::view::boxes::{BoxSize, BoxViews, Filler, Layout, Rows, Surface, layout_boxes};
+use crate::view::boxes::{BoxSize, BoxViews, Layout, Rows, Surface, layout_boxes};
 use crate::view::clicks::{Action, Clicks};
 use crate::view::header::draw_header;
 use crate::view::hints::draw_hint_bar;
@@ -26,7 +26,7 @@ use crate::view::palette::{AMBER, Inks, inks};
 use crate::view::pixels::Pixels;
 use crate::view::still::Still;
 use crate::view::system::System;
-use crate::view::wallpaper::{Pass, Placement, WALLPAPER_MIN_ROWS, WallpaperView, wants_wallpaper};
+use crate::view::wallpaper::{Greeting, WallpaperView, Window};
 use crate::wallpaper::scenes::Scene;
 
 pub const MIN_COLUMNS: u16 = 60;
@@ -82,13 +82,6 @@ impl Ui {
         self.still.invalidate();
     }
 
-    /// True while a ripple or a click on the scene is still playing out. A tick reads it before
-    /// drawing to arm the next one with `wallpaper::delay_ms`, so the tick on which the ripples
-    /// come to rest still came at 30 fps.
-    pub fn wallpaper_busy(&mut self, state: &State) -> bool {
-        self.wallpaper.busy(state)
-    }
-
     pub fn draw(
         &mut self,
         buf: &mut Buffer,
@@ -98,15 +91,15 @@ impl Ui {
         let look = inks();
         if let Some(rect) = self.still.restore(buf) {
             self.hover.point(pointer);
-            let at = Placement {
+            let window = Window {
                 rect,
-                pass: Pass::Still,
-                number: None,
+                frozen: false,
+                greeting: Greeting::Kept,
             };
-            let animating =
-                self.wallpaper
-                    .draw(buf, &mut self.clicks, self.hover.pointer(), at, state, look);
-            return Drawn { animating };
+            let shown = self.wallpaper.draw(buf, window, state, look);
+            return Drawn {
+                animating: shown.moving,
+            };
         }
         let screen = buf.area;
         paint(buf, screen, &look.screen);
@@ -139,9 +132,21 @@ impl Ui {
             hover: &mut self.hover,
             greeted: false,
             proc_offset: None,
+            window: None,
         };
-        let (layout, animating) = draw_boxes(&mut out, &mut self.wallpaper, area, state, look);
-        let greeted = out.greeted;
+        let layout = draw_boxes(&mut out, area, state, look);
+        let animating = out.window.is_some_and(|rect| {
+            let window = Window {
+                rect,
+                frozen: state.menu.is_some(),
+                greeting: name.as_deref().map_or(Greeting::None, Greeting::For),
+            };
+            out.clicks.on(rect, Action::NextScene);
+            let shown = self.wallpaper.draw(out.buf, window, state, look);
+            out.greeted |= shown.greeted;
+            shown.moving
+        });
+        let (greeted, window) = (out.greeted, out.window);
         if let Some(offset) = out.proc_offset {
             state.proc_offset = offset;
         }
@@ -157,19 +162,16 @@ impl Ui {
         } else {
             self.hover.draw_tip(buf, look);
         }
-        match layout.filler {
-            Some(wallpaper) if animating && !self.hover.shown() => self.still.keep(buf, wallpaper),
+        match window {
+            Some(window) if animating && !self.hover.shown() => self.still.keep(buf, window),
             _ => self.still.invalidate(),
         }
         Drawn { animating }
     }
 
-    /// Whether a pointer at `at` changes what is drawn: a view under it follows the pointer, or
-    /// it is on a pond, which ripples where it moves.
+    /// Whether a pointer at `at` changes what is drawn: a view under it follows the pointer.
     pub fn pointer_matters(&self, at: Option<(u16, u16)>) -> bool {
-        at.is_some_and(|(x, y)| {
-            self.hover.watches(x, y) || matches!(self.clicks.at(x, y), Some(Action::Stir(_)))
-        })
+        at.is_some_and(|(x, y)| self.hover.watches(x, y))
     }
 
     /// Runs what the target under (`x`, `y`) does; false when there is none.
@@ -207,12 +209,6 @@ impl Ui {
             Action::NextScene => {
                 next_scene(state);
             }
-            Action::NextFish => {
-                next_fish(state);
-            }
-            Action::StepMood => step_mood(state, 1),
-            Action::Stir(inner) => self.wallpaper.stir(inner, x, y),
-            Action::Touch(inner) => self.wallpaper.touch(state, inner, x, y),
         }
         true
     }
@@ -234,28 +230,17 @@ fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 
     }
 }
 
-/// The boxes and the wallpaper, and whether the wallpaper moves.
-fn draw_boxes(
-    out: &mut Surface,
-    wallpaper: &mut WallpaperView,
-    area: Rect,
-    state: &State,
-    look: &Inks,
-) -> (Layout<'static>, bool) {
+fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
     let views = tab_boxes(state, look);
     let spec = tab_spec(state);
     let hidden = hidden_boxes(state);
-    let filler = (wants_wallpaper(state) && !hidden.contains(WALLPAPER_BOX)).then_some(Filler {
-        before: spec.wallpaper_before,
-        min_rows: WALLPAPER_MIN_ROWS,
-    });
     let sizer = |id: &str, columns: i32| {
         views
             .as_ref()
             .and_then(|views| views.size(id, columns))
             .unwrap_or(EMPTY_BOX)
     };
-    let layout = layout_boxes(area, spec.rows, spec.drop, &hidden, sizer, filler);
+    let layout = layout_boxes(area, spec.rows, spec.drop, &hidden, sizer);
     let ids = box_ids(state.tab);
     for placed in &layout.placed {
         let number = ids
@@ -266,25 +251,13 @@ fn draw_boxes(
             views.draw(placed.id, placed.rect, number as u32, out);
         }
     }
-    let animating = layout.filler.is_some_and(|rect| {
-        let number = ids.iter().position(|id| *id == WALLPAPER_BOX);
-        let number = Some(number.map_or(0, |at| at as u32 + 1));
-        let pass = if state.menu.is_some() {
-            Pass::Frozen
-        } else {
-            Pass::Live
-        };
-        let at = Placement { rect, pass, number };
-        let pointer = out.hover.pointer();
-        wallpaper.draw(out.buf, out.clicks, pointer, at, state, look)
-    });
     if layout.placed.is_empty() {
         let columns = i32::from(area.width).min(utf16_len(ALL_HIDDEN) as i32);
         let line = center(area, columns, 1);
         let (x, y) = (i32::from(line.x), i32::from(line.y));
         text(out.buf, x, y, ALL_HIDDEN, &look.hint_text, None);
     }
-    (layout, animating)
+    layout
 }
 
 #[cfg(test)]

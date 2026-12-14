@@ -48,12 +48,6 @@ impl Scene for Plain {
     fn name(&self) -> &str {
         "plain"
     }
-    fn water(&self) -> bool {
-        false
-    }
-    fn snows(&self) -> bool {
-        false
-    }
     fn draw(&mut self, canvas: &mut Canvas, seconds: f64, _mood: Mood) {
         canvas.fill(0x336699 + (seconds * 10.0) as u32);
     }
@@ -65,7 +59,7 @@ fn a_wallpaper_tick_allocates_nothing() {
     state.config.wallpaper.scene = "custom:plain".to_string();
     let mut ui = Ui::default();
     ui.set_custom_scenes(&mut state, vec![Box::new(Plain)]);
-    let mut buf = Buffer::empty(Rect::new(0, 0, 200, 50));
+    let mut buf = Buffer::empty(Rect::new(0, 0, 120, 40));
     assert!(ui.draw(&mut buf, &mut state, None).animating);
     ui.request_wallpaper_frame();
     ui.draw(&mut buf, &mut state, None);

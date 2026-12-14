@@ -12,8 +12,7 @@ use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
 use crate::tabs::{SESSION_BOX, TABS, TabId, TabSpec, box_ids};
 use crate::view::summaries::SummaryCache;
-use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, shown_fish};
-use crate::wallpaper::fish::FishSetting;
+use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes};
 use serde::{Deserialize, Deserializer};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -999,22 +998,6 @@ pub fn next_scene(state: &mut State) -> bool {
     true
 }
 
-/// Steps past any fish that looks the same as the one swimming now, so every press changes the pond.
-pub fn next_fish(state: &mut State) -> bool {
-    let Some(shown) = shown_fish(&state.config.wallpaper, &state.scenes) else {
-        return false;
-    };
-    let mut wallpaper = state.config.wallpaper.clone();
-    loop {
-        wallpaper.fish = stepped(&FishSetting::ALL, &wallpaper.fish, 1);
-        if shown_fish(&wallpaper, &state.scenes) != Some(shown) {
-            break;
-        }
-    }
-    state.config.wallpaper.fish = wallpaper.fish;
-    true
-}
-
 fn tab_letter(text: &str) -> Option<usize> {
     TABS.iter().position(|tab| {
         tab.label
@@ -1074,9 +1057,6 @@ fn plain_key(state: &mut State, key: &Key) -> bool {
     if typed && key.text == "c" {
         return next_scene(state);
     }
-    if typed && key.text == "f" {
-        return next_fish(state);
-    }
     if typed && key.text == "d" {
         step_mood(state, 1);
         return true;
@@ -1118,7 +1098,6 @@ pub fn shows_temps(state: &State) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wallpaper::fish::FishSetting;
     use crate::wallpaper::mood::MoodSetting;
 
     fn press(state: &mut State, shortcut: &str) -> bool {
@@ -1135,7 +1114,7 @@ mod tests {
             state.detected,
             [ToolId::Claude, ToolId::Codex, ToolId::Copilot]
         );
-        assert_eq!(state.scenes.len(), 7);
+        assert_eq!(state.scenes.len(), 10);
     }
 
     #[test]
@@ -1212,44 +1191,6 @@ mod tests {
     }
 
     #[test]
-    fn next_fish_skips_lookalikes() {
-        let mut state = fixture_state();
-        state.config.wallpaper.scene = "lily".to_string();
-        assert!(next_fish(&mut state));
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Goldfish);
-        assert!(next_fish(&mut state));
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Medaka);
-        state.config.wallpaper.fish = FishSetting::Mixed;
-        assert!(next_fish(&mut state));
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Auto);
-        state.config.wallpaper.fish = FishSetting::Axolotls;
-        assert!(next_fish(&mut state));
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Mixed);
-    }
-
-    #[test]
-    fn next_fish_does_nothing_without_a_pond() {
-        let mut state = fixture_state();
-        assert!(!next_fish(&mut state));
-        assert!(!press(&mut state, "f"));
-        state.config.wallpaper.scene = "none".to_string();
-        assert!(!next_fish(&mut state));
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Auto);
-    }
-
-    #[test]
-    fn next_fish_skips_a_pond_that_already_shows_it() {
-        let mut state = fixture_state();
-        state.config.wallpaper.scene = "shallows".to_string();
-        assert!(next_fish(&mut state));
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Koi);
-        state.config.wallpaper.fish = FishSetting::Auto;
-        state.config.wallpaper.scene = "maple".to_string();
-        press(&mut state, "f");
-        assert_eq!(state.config.wallpaper.fish, FishSetting::Koi);
-    }
-
-    #[test]
     fn visible_tools_sorted_by_activity() {
         let mut state = fixture_state();
         assert_eq!(
@@ -1316,19 +1257,19 @@ mod tests {
     fn c_steps_scenes_skipping_none_and_is_case_sensitive() {
         let mut state = fixture_state();
         assert!(press(&mut state, "c"));
-        assert_eq!(state.config.wallpaper.scene, "ridgeline");
+        assert_eq!(state.config.wallpaper.scene, "dunes");
         assert!(!press(&mut state, "C"));
-        assert_eq!(state.config.wallpaper.scene, "ridgeline");
-        state.config.wallpaper.scene = "maple".to_string();
+        assert_eq!(state.config.wallpaper.scene, "dunes");
+        state.config.wallpaper.scene = "orbit".to_string();
         press(&mut state, "c");
-        assert_eq!(state.config.wallpaper.scene, "nebula");
+        assert_eq!(state.config.wallpaper.scene, "lighthouse");
     }
 
     #[test]
     fn exact_c_is_case_sensitive() {
         let mut state = fixture_state();
         assert!(!press(&mut state, "C"));
-        assert_eq!(state.config.wallpaper.scene, "nebula");
+        assert_eq!(state.config.wallpaper.scene, "lighthouse");
         assert!(!press(&mut state, "D"));
         assert_eq!(state.config.wallpaper.mood, MoodSetting::Auto);
     }

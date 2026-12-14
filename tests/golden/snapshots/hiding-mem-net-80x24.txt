@@ -21,4 +21,4 @@
  │                            │ │                                             │
  │                            │ │                                             │
  ╰────────────────────────────╯ ╰────────────────────────────────────────┤1/8├╯
- ¹cpu  ²mem  ³net  ⁴disks  ⁵proc  ⁶wallpaper   m menu  ? help  tab next  q quit
+ ¹cpu  ²mem  ³net  ⁴disks  ⁵proc               m menu  ? help  tab next  q quit

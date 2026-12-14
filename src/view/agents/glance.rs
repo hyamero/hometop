@@ -51,20 +51,17 @@ fn limit_lines<'a>(state: &'a State, tools: &[ToolId]) -> Vec<(ToolId, Limit<'a>
         .collect()
 }
 
-/// Sessions listed before the rest are counted on one line.
-const SESSIONS_MOST: i32 = 6;
+/// Sessions the overview lists; the rest are counted on one line.
+const SESSIONS_MOST: usize = 5;
 
-/// Room for every session up to `SESSIONS_MOST`, a gap, and the limits; a shorter box counts the
-/// sessions it leaves out.
+/// Grows with the tokens beside it; a box too short for the sessions counts the ones it leaves out.
 pub fn glance_size(state: &State, tools: &[ToolId]) -> BoxSize {
     let limits = limit_lines(state, tools).len() as i32;
-    let sessions = (agent_order(state).len() as i32).clamp(1, SESSIONS_MOST + 1);
-    let gap = i32::from(limits > 0);
     BoxSize {
         min_rows: FRAME_ROWS + 1 + limits,
         min_columns: 30,
         rows: Rows::Grow,
-        max_rows: Some(FRAME_ROWS + sessions + gap + limits),
+        max_rows: None,
         weight: None,
     }
 }
@@ -135,8 +132,8 @@ fn draw_sessions(out: &mut Surface, area: Rect, state: &State, look: &Inks) {
         return;
     }
     let rows = usize::from(area.height);
-    let shown = if order.len() > rows {
-        rows.saturating_sub(1)
+    let shown = if order.len() > rows.min(SESSIONS_MOST) {
+        rows.min(SESSIONS_MOST + 1).saturating_sub(1)
     } else {
         order.len()
     };

@@ -8,7 +8,8 @@ use crate::core::greeting::display_name;
 use crate::core::num::{grouped, js_number_string};
 use crate::core::time::{local_day, short_day};
 use crate::core::types::ToolId;
-use crate::state::{Calendar, State, visible_tools};
+use crate::state::{Calendar, State, hidden_boxes, visible_tools};
+use crate::tabs::WALLPAPER_BOX;
 use crate::ui::layout::{Dir, split};
 use crate::ui::text::text;
 use crate::view::agents::glance::{draw_glance, glance_size};
@@ -21,14 +22,17 @@ use crate::view::machine::{
     MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
 };
 use crate::view::palette::{GREEN, Inks, PANEL};
+use crate::view::wallpaper::{WINDOW_COLUMNS, WINDOW_ROWS, wants_wallpaper};
 use crate::view::widgets::{contribution_grid, grid_layout, month_marks};
 
 const BANNER_BESIDE_COLUMNS: i32 = 96;
+const FRAME_COLUMNS: i32 = 1;
+const WINDOW_GAP: i32 = 3;
+const METERS_BESIDE_WINDOW: i32 = 40;
 const MACHINE_COLUMNS_LEAST: i32 = 56;
 const MACHINE_COLUMNS_MOST: i32 = 72;
 const STALE_GITHUB_MS: f64 = 15.0 * 60_000.0;
 const FRAME_ROWS: i32 = 2;
-const TOKEN_CHART_ROWS: i32 = 11;
 
 /// `toLocaleString("en-US")` for a count: whole numbers grouped by thousands.
 fn locale_count(count: f64) -> String {
@@ -53,14 +57,24 @@ fn banner_beside(state: &State, inner_columns: i32) -> bool {
     owner_name(state).is_some() && inner_columns >= BANNER_BESIDE_COLUMNS
 }
 
+/// Whether the wallpaper's window fits beside the meters in a mac box `columns` wide.
+fn window_beside(state: &State, columns: i32) -> bool {
+    let room = columns - 2 * FRAME_COLUMNS;
+    wants_wallpaper(state)
+        && !hidden_boxes(state).contains(WALLPAPER_BOX)
+        && room >= WINDOW_COLUMNS + WINDOW_GAP + METERS_BESIDE_WINDOW
+}
+
 fn mac_size(state: &State, columns: i32) -> BoxSize {
     let rows = machine_row_count(state);
-    let banner = if banner_beside(state, columns - 4) {
+    let beside = if window_beside(state, columns) {
+        WINDOW_ROWS
+    } else if banner_beside(state, columns - 4) {
         BANNER_ROWS
     } else {
         0
     };
-    let tallest = rows.max(banner);
+    let tallest = rows.max(beside);
     BoxSize {
         min_rows: FRAME_ROWS + rows.min(MACHINE_ROWS_LEAST),
         min_columns: 40,
@@ -80,6 +94,21 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
         ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    if window_beside(state, i32::from(rect.width)) {
+        let left = rect.x + FRAME_COLUMNS as u16;
+        let rows = inner.height.min(WINDOW_ROWS as u16);
+        let window = Rect::new(left, inner.bottom() - rows, WINDOW_COLUMNS as u16, rows);
+        out.window = Some(window);
+        let meters_x = window.right() + WINDOW_GAP as u16;
+        let meters = Rect::new(
+            meters_x,
+            inner.y,
+            inner.right().saturating_sub(meters_x),
+            inner.height,
+        );
+        draw_machine_rows(out.buf, meters, state, look);
+        return;
+    }
     let name = owner_name(state);
     let Some(name) = name.filter(|_| banner_beside(state, i32::from(inner.width))) else {
         draw_machine_rows(out.buf, inner, state, look);
@@ -207,7 +236,7 @@ impl BoxViews for Overview<'_> {
                 min_rows: 6,
                 min_columns: 30,
                 rows: Rows::Grow,
-                max_rows: Some(TOKEN_CHART_ROWS),
+                max_rows: None,
                 weight: None,
             },
             "github" => {
@@ -279,11 +308,12 @@ mod tests {
     }
 
     #[test]
-    fn the_tokens_chart_never_grows_past_its_cap_on_a_big_terminal() {
-        let lines = App::open(fixture_state(), 200, 50).screen();
+    fn the_agents_and_tokens_row_takes_every_row_the_mac_and_github_leave() {
+        let lines = App::open(fixture_state(), 120, 40).screen();
         let top = position(&lines, 0, |line| line.contains("³tokens"));
         let bottom = position(&lines, top + 1, |line| line.contains('╰'));
-        assert!(bottom - top < 14, "tokens box is {} rows", bottom - top + 1);
+        assert_eq!((top, bottom), (12, 28));
+        assert_eq!(github_rows(&lines), (29, 38));
     }
 
     /// The column of the last `■` on `line`, which ends in a border.
