@@ -1,18 +1,14 @@
-//! The greeting beside the mac rows and the pixel-lettered logo.
+//! The greeting beside the mac meters and the pixel-lettered logo.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::collectors::github::calendar_stats;
-use crate::core::format::compact_tokens;
 use crate::core::greeting::greeting;
-use crate::core::time::local_day;
-use crate::state::{State, visible_tools};
+use crate::state::State;
 use crate::ui::text::{text, width_of};
-use crate::view::header::clock_text;
-use crate::view::palette::{FAINT, MUTED, WHITE, ink};
+use crate::view::header::long_clock_text;
+use crate::view::palette::{MUTED, WHITE, ink};
 use crate::view::pixels::Pixels;
-use crate::view::summaries::summary_across;
 
 const FONT: [(char, &str); 40] = [
     ('a', ".##./#..#/####/#..#/#..#"),
@@ -338,27 +334,12 @@ fn draw_mark(pixels: &mut Pixels, mark: &Mark, left: i32, top: i32) {
     );
 }
 
-pub const BANNER_ROWS: i32 = 4;
+pub const BANNER_ROWS: i32 = 2;
 
 const BANNER_INDENT: i32 = 2;
 
-fn today_parts(state: &State) -> Vec<String> {
-    let today = local_day(state.now);
-    let mut parts = Vec::new();
-    if let Some(calendar) = &state.github.calendar {
-        let streak = calendar_stats(calendar, &today).current;
-        parts.push(format!("{streak}-day streak"));
-    }
-    let tools = visible_tools(state);
-    let tokens = summary_across(state.usage.as_ref(), &tools, &today, &today).tokens;
-    if tokens > 0.0 {
-        parts.push(format!("{} tokens today", compact_tokens(tokens)));
-    }
-    parts
-}
-
-/// Draws the greeting, clock and today's stats when they fit; true when it drew them, so the
-/// header leaves them out.
+/// Draws the greeting and the long date when they fit; true when it drew them, so the header
+/// leaves them out.
 pub fn draw_banner(
     buf: &mut Buffer,
     rect: Rect,
@@ -370,25 +351,18 @@ pub fn draw_banner(
     let rows = i32::from(rect.height);
     let text_x = x + BANNER_INDENT;
     let room = x + i32::from(rect.width) - text_x;
-    let today = today_parts(state);
-    let joined = today.join(" · ");
-    let faint = ink(FAINT, background, false, false);
-    let today_lines = if i32::from(width_of(&joined)) <= room || rows < 3 {
-        vec![joined]
-    } else {
-        today
-    };
-    let mut lines = vec![
+    let lines = [
         (
             greeting(state.now, name),
             ink(WHITE, background, true, false),
         ),
-        (clock_text(state.now), ink(MUTED, background, false, false)),
+        (
+            long_clock_text(state.now),
+            ink(MUTED, background, false, false),
+        ),
     ];
-    lines.extend(today_lines.into_iter().map(|line| (line, faint)));
-    lines.retain(|(line, _)| !line.is_empty());
     let count = lines.len() as i32;
-    let first_y = y + (rows - count).div_euclid(2).max(0);
+    let first_y = if rows > count { y + 1 } else { y };
     let fits = lines
         .iter()
         .all(|(line, _)| i32::from(width_of(line)) <= room);
@@ -428,7 +402,6 @@ pub fn draw_logo(buf: &mut Buffer, pixels: &mut Pixels, rect: Rect, word: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::greeting::Owner;
     use crate::state::fixture_state;
     use crate::ui::draw::rgb_of;
     use crate::view::testing::App;
@@ -545,10 +518,29 @@ mod tests {
     }
 
     #[test]
-    fn with_the_name_box_shown_the_greeting_and_clock_live_only_in_it() {
+    fn with_the_name_box_shown_the_greeting_and_long_date_live_only_in_it() {
         let lines = App::open(fixture_state(), 200, 50).screen();
         assert!(!lines[0].contains("octo") && !lines[0].contains("18:42"));
-        assert!(lines[2..9].join("\n").contains("Wed 9 Dec 18:42"));
+        assert!(
+            lines[2..9]
+                .join("\n")
+                .contains("Wednesday 9 December · 18:42")
+        );
+    }
+
+    #[test]
+    fn the_greeting_sits_one_row_below_the_top_of_the_mac_box() {
+        let lines = App::open(fixture_state(), 120, 40).screen();
+        let top = lines
+            .iter()
+            .position(|line| line.contains("┤¹mac├"))
+            .expect("mac");
+        assert!(
+            lines[top + 2].contains(&octo_greeting()),
+            "{}",
+            lines[top + 2]
+        );
+        assert!(lines[top + 3].contains("Wednesday 9 December · 18:42"));
     }
 
     #[test]
@@ -562,18 +554,6 @@ mod tests {
     fn a_narrow_header_still_shows_the_name_beside_the_clock() {
         let header = App::open(fixture_state(), 80, 24).screen()[0].clone();
         assert!(header.contains("octo · Wed 9 Dec 18:42"), "{header}");
-    }
-
-    #[test]
-    fn the_banner_stacks_todays_stats_when_they_do_not_fit_on_one_line() {
-        let mut state = fixture_state();
-        state.owner = Owner {
-            override_name: Some("hyamero".to_string()),
-            account: String::new(),
-        };
-        let lines = App::open(state, 160, 50).screen()[1..14].join("\n");
-        assert!(lines.contains("2-day streak"), "{lines}");
-        assert!(lines.contains("2.0M tokens today"), "{lines}");
     }
 
     #[test]

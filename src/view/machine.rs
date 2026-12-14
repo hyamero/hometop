@@ -1,40 +1,28 @@
-//! The mac box's rows: CPU, GPU, memory, network and disk, one dotted meter each.
+//! The mac box's meter column: CPU, GPU, memory and disk as square meters, the network, and
+//! today's stats.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::core::format::{compact_bytes, uptime_text};
+use crate::collectors::github::calendar_stats;
+use crate::core::format::{compact_bytes, compact_tokens, uptime_text};
 use crate::core::num::{js_number_string, js_round, to_fixed};
-use crate::state::{Pressure, State, SystemSample};
-use crate::ui::text::{text, truncate, width_of};
-use crate::view::palette::{AMBER, Inks, RED, color_ink};
-use crate::view::widgets::{dot_meter, temp_color};
+use crate::core::time::local_day;
+use crate::state::{Pressure, State, SystemSample, visible_tools};
+use crate::ui::text::{text, width_of};
+use crate::view::palette::{AMBER, BLUE, Inks, PANEL, PURPLE, RED, color_ink};
+use crate::view::summaries::summary_across;
+use crate::view::widgets::meter;
 
 struct Row {
     label: &'static str,
     share: Option<f64>,
     value: String,
     value_color: Option<u32>,
-    inline: String,
-    aside: String,
-    degrees: Option<f64>,
-}
-
-impl Row {
-    fn blank(label: &'static str) -> Row {
-        Row {
-            label,
-            share: None,
-            value: String::new(),
-            value_color: None,
-            inline: String::new(),
-            aside: String::new(),
-            degrees: None,
-        }
-    }
 }
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+const NETWORK: &str = "net";
 
 fn pressure_color(pressure: Pressure) -> Option<u32> {
     match pressure {
@@ -52,20 +40,12 @@ pub fn degrees(value: f64) -> String {
     format!("{}°C", js_number_string(js_round(value)))
 }
 
-fn cpu_row(state: &State, sample: &SystemSample) -> Row {
+fn meter_row(label: &'static str, share: f64, value: String) -> Row {
     Row {
-        share: Some(sample.cpu_total / 100.0),
-        value: percent(sample.cpu_total),
-        degrees: state.temps.and_then(|temps| temps.cpu).map(|cpu| cpu.mean),
-        ..Row::blank("CPU")
-    }
-}
-
-fn gpu_row(gpu: f64) -> Row {
-    Row {
-        share: Some(gpu / 100.0),
-        value: percent(gpu),
-        ..Row::blank("GPU")
+        label,
+        share: Some(share),
+        value,
+        value_color: None,
     }
 }
 
@@ -79,48 +59,49 @@ fn memory_row(sample: &SystemSample) -> Row {
     let used = to_fixed(memory.used / GIB, 1);
     let total = js_number_string(js_round(memory.total / GIB));
     Row {
-        share: Some(share),
-        value: format!("{used}/{total}G"),
         value_color: sample.pressure.and_then(pressure_color),
-        ..Row::blank("MEM")
+        ..meter_row("mem", share, format!("{used} / {total}G"))
     }
 }
 
-fn network_row(sample: &SystemSample) -> Row {
-    let inbound = compact_bytes(sample.net_in);
-    let outbound = compact_bytes(sample.net_out);
-    Row {
-        inline: format!("↓ {inbound}/s   ↑ {outbound}/s"),
-        ..Row::blank("NET")
-    }
-}
-
-fn disk_row(state: &State, sample: &SystemSample) -> Row {
+fn disk_row(sample: &SystemSample) -> Row {
     let disk = &sample.disk;
-    let used = if disk.size > 0.0 {
-        (disk.used / disk.size) * 100.0
+    let share = if disk.size > 0.0 {
+        disk.used / disk.size
     } else {
         0.0
     };
+    let free = format!("{} free", compact_bytes(disk.size - disk.used));
+    meter_row("disk", share, free)
+}
+
+fn network_row() -> Row {
     Row {
-        share: Some(used / 100.0),
-        value: percent(used),
-        aside: format!("{} free", compact_bytes(disk.size - disk.used)),
-        degrees: state.temps.and_then(|temps| temps.ssd),
-        ..Row::blank("DISK")
+        label: NETWORK,
+        share: None,
+        value: String::new(),
+        value_color: None,
     }
 }
 
-fn all_rows(state: &State, sample: &SystemSample) -> Vec<Row> {
-    let mut rows = vec![cpu_row(state, sample)];
-    rows.extend(sample.gpu.map(gpu_row));
+fn all_rows(sample: &SystemSample) -> Vec<Row> {
+    let mut rows = vec![meter_row(
+        "cpu",
+        sample.cpu_total / 100.0,
+        percent(sample.cpu_total),
+    )];
+    rows.extend(
+        sample
+            .gpu
+            .map(|gpu| meter_row("gpu", gpu / 100.0, percent(gpu))),
+    );
     rows.push(memory_row(sample));
-    rows.push(network_row(sample));
-    rows.push(disk_row(state, sample));
+    rows.push(disk_row(sample));
+    rows.push(network_row());
     rows
 }
 
-const KEPT_FIRST: [&str; 5] = ["CPU", "MEM", "NET", "GPU", "DISK"];
+const KEPT_FIRST: [&str; 5] = ["cpu", "mem", NETWORK, "gpu", "disk"];
 
 fn rows_that_fit(rows: Vec<Row>, count: usize) -> Vec<Row> {
     let kept: Vec<&str> = KEPT_FIRST
@@ -133,101 +114,113 @@ fn rows_that_fit(rows: Vec<Row>, count: usize) -> Vec<Row> {
         .collect()
 }
 
+/// `2-day streak · 2.0M tokens today · 46°C`, each part only when it is known.
+fn stats_line(state: &State) -> String {
+    let today = local_day(state.now);
+    let mut parts = Vec::new();
+    if let Some(calendar) = &state.github.calendar {
+        let streak = calendar_stats(calendar, &today).current;
+        parts.push(format!("{streak}-day streak"));
+    }
+    let tools = visible_tools(state);
+    let tokens = summary_across(state.usage.as_ref(), &tools, &today, &today).tokens;
+    if tokens > 0.0 {
+        parts.push(format!("{} tokens today", compact_tokens(tokens)));
+    }
+    let cpu = state.temps.and_then(|temps| temps.cpu);
+    parts.extend(cpu.map(|cpu| degrees(cpu.mean)));
+    parts.join(" · ")
+}
+
+/// How many rows, whether blank rows set the network and the stats apart, and whether the stats
+/// show, for a column `height` rows tall: gaps go first, then the stats, then rows.
+fn plan(rows: Vec<Row>, has_stats: bool, height: usize) -> (usize, bool, bool) {
+    let count = rows.len();
+    let stats = usize::from(has_stats);
+    if height >= count + 1 + 2 * stats {
+        (count, true, has_stats)
+    } else if height >= count + stats {
+        (count, false, has_stats)
+    } else {
+        (count.min(height), false, false)
+    }
+}
+
 /// How many rows the mac box may show, fewest first.
 pub const MACHINE_ROWS_LEAST: i32 = 3;
 
 pub fn machine_row_count(state: &State) -> i32 {
-    state
-        .system
-        .as_ref()
-        .map_or(1, |sample| all_rows(state, sample).len() as i32)
+    let Some(sample) = &state.system else {
+        return 1;
+    };
+    let rows = all_rows(sample).len() as i32;
+    let stats = !stats_line(state).is_empty();
+    rows + 1 + 2 * i32::from(stats)
 }
 
 const LABEL_WIDTH: i32 = 5;
-const DEGREES_WIDTH: i32 = 5;
-const GAP: i32 = 2;
+const METER_MOST: i32 = 32;
 
-struct Columns {
-    meter: i32,
-    value: i32,
-    aside: i32,
-    degrees: i32,
-}
-
-fn widest(rows: &[Row], field: impl Fn(&Row) -> &str) -> i32 {
+fn widest_value(rows: &[Row]) -> i32 {
     rows.iter()
-        .map(|row| i32::from(width_of(field(row))))
+        .map(|row| i32::from(width_of(&row.value)))
         .fold(0, i32::max)
 }
 
-fn columns_for(rows: &[Row], columns: i32) -> Columns {
-    let value = widest(rows, |row| &row.value);
-    let aside = widest(rows, |row| &row.aside);
-    let degrees = if rows.iter().any(|row| row.degrees.is_some()) {
-        DEGREES_WIDTH
-    } else {
-        0
-    };
-    let aside_columns = if aside > 0 { GAP + aside } else { 0 };
-    let degrees_columns = if degrees > 0 { GAP + degrees } else { 0 };
-    let meter = (columns - LABEL_WIDTH - 1 - value - aside_columns - degrees_columns).max(4);
-    Columns {
-        meter,
-        value,
-        aside,
-        degrees,
-    }
+fn draw_network(buf: &mut Buffer, x: i32, y: i32, sample: &SystemSample, look: &Inks) {
+    let inbound = format!(" {}/s   ", compact_bytes(sample.net_in));
+    let outbound = format!(" {}/s", compact_bytes(sample.net_out));
+    let x = text(buf, x, y, "↓", &color_ink(BLUE), None);
+    let x = text(buf, x, y, &inbound, &look.plain, None);
+    let x = text(buf, x, y, "↑", &color_ink(PURPLE), None);
+    text(buf, x, y, &outbound, &look.plain, None);
 }
 
-fn draw_row(buf: &mut Buffer, line: Rect, row: &Row, layout: &Columns, look: &Inks) {
+fn draw_row(
+    buf: &mut Buffer,
+    line: Rect,
+    row: &Row,
+    meter_width: i32,
+    sample: &SystemSample,
+    look: &Inks,
+) {
     let (x, y) = (i32::from(line.x), i32::from(line.y));
-    text(buf, x, y, row.label, &look.muted, None);
+    text(buf, x, y, row.label, &look.muted, Some(line));
     let meter_x = x + LABEL_WIDTH;
-    match row.share {
-        Some(share) => {
-            let meter = Rect::new(meter_x as u16, line.y, layout.meter as u16, 1);
-            dot_meter(buf, meter, share, look);
-        }
-        None => {
-            let inline = truncate(&row.inline, layout.meter + 1 + layout.value);
-            text(buf, meter_x, y, &inline, &look.plain, None);
-        }
-    }
-    let value_end = meter_x + layout.meter + 1 + layout.value;
+    let Some(share) = row.share else {
+        draw_network(buf, meter_x, y, sample, look);
+        return;
+    };
+    let cells = Rect::new(meter_x as u16, line.y, meter_width as u16, 1);
+    meter(buf, cells, share, PANEL);
     let value_ink = row.value_color.map_or(look.plain, color_ink);
-    let value_x = value_end - i32::from(width_of(&row.value));
-    text(buf, value_x, y, &row.value, &value_ink, None);
-    if layout.aside > 0 {
-        text(buf, value_end + GAP, y, &row.aside, &look.faint, None);
-    }
-    if let (true, Some(celsius)) = (layout.degrees > 0, row.degrees) {
-        let reading = degrees(celsius);
-        let reading_x = x + i32::from(line.width) - i32::from(width_of(&reading));
-        text(
-            buf,
-            reading_x,
-            y,
-            &reading,
-            &color_ink(temp_color(celsius)),
-            None,
-        );
-    }
+    text(
+        buf,
+        meter_x + meter_width + 1,
+        y,
+        &row.value,
+        &value_ink,
+        Some(line),
+    );
 }
 
 pub fn machine_title(sample: Option<&SystemSample>) -> Option<String> {
     let sample = sample?;
     let mut parts = Vec::new();
     if let Some(battery) = sample.battery {
-        let arrow = if battery.charging { "▴" } else { "▾" };
-        parts.push(format!("BAT{arrow} {}%", js_number_string(battery.percent)));
+        let charging = if battery.charging { " charging" } else { "" };
+        parts.push(format!(
+            "battery {}%{charging}",
+            js_number_string(battery.percent)
+        ));
     }
     parts.push(format!("up {}", uptime_text(sample.uptime)));
     Some(parts.join(" · "))
 }
 
 pub fn draw_machine_rows(buf: &mut Buffer, rect: Rect, state: &State, look: &Inks) {
+    let (x, y) = (i32::from(rect.x), i32::from(rect.y));
     let Some(sample) = &state.system else {
-        let (x, y) = (i32::from(rect.x), i32::from(rect.y));
         text(
             buf,
             x,
@@ -238,17 +231,30 @@ pub fn draw_machine_rows(buf: &mut Buffer, rect: Rect, state: &State, look: &Ink
         );
         return;
     };
-    let rows = rows_that_fit(all_rows(state, sample), usize::from(rect.height));
-    let spare = i32::from(rect.height) - rows.len() as i32;
-    let top = i32::from(rect.y) + spare.div_euclid(2).max(0);
-    let layout = columns_for(&rows, i32::from(rect.width));
-    for (index, row) in rows.iter().enumerate() {
+    let stats = stats_line(state);
+    let height = usize::from(rect.height);
+    let (count, gaps, show_stats) = plan(all_rows(sample), !stats.is_empty(), height);
+    let rows = rows_that_fit(all_rows(sample), count);
+    let used = count + usize::from(show_stats) + if gaps { 1 + usize::from(show_stats) } else { 0 };
+    let top = y + (height.saturating_sub(used) / 2) as i32;
+    let room = i32::from(rect.width) - LABEL_WIDTH - 1 - widest_value(&rows);
+    let meter_width = room.clamp(4, METER_MOST);
+    let mut row_y = top;
+    for row in &rows {
+        if gaps && row.label == NETWORK {
+            row_y += 1;
+        }
         let line = Rect {
-            y: (top + index as i32) as u16,
+            y: row_y as u16,
             height: 1,
             ..rect
         };
-        draw_row(buf, line, row, &layout, look);
+        draw_row(buf, line, row, meter_width, sample, look);
+        row_y += 1;
+    }
+    if show_stats {
+        let stats_y = row_y + i32::from(gaps);
+        text(buf, x, stats_y, &stats, &look.faint, Some(rect));
     }
 }
 
@@ -258,48 +264,50 @@ mod tests {
     use crate::state::{CpuTemps, Temps, fixture_state};
     use crate::view::testing::App;
 
-    const BRAILLE: std::ops::RangeInclusive<char> = '\u{2801}'..='\u{28ff}';
+    const LABELS: [&str; 5] = ["cpu", "gpu", "mem", "disk", "net"];
 
     /// The panel row for `label`: after a border or two spaces, then a meter or the network arrow.
     fn row_of<'a>(lines: &'a [String], label: &str) -> &'a str {
         let starts_row = |line: &&String| {
             ["│ ", "  "].iter().any(|before| {
-                line.match_indices(&format!("{before}{label}"))
+                line.match_indices(&format!("{before}{label} "))
                     .any(|(at, found)| {
                         let rest = line[at + found.len()..].trim_start_matches(' ');
-                        rest.len() < line.len() - at - found.len()
-                            && (rest.starts_with('⠶') || rest.starts_with('↓'))
+                        rest.starts_with('■') || rest.starts_with('↓')
                     })
             })
         };
         lines.iter().find(starts_row).map_or("", String::as_str)
     }
 
-    fn after_label<'a>(row: &'a str, label: &str) -> &'a str {
-        let at = row.find(label).expect(label) + label.len();
-        row[at..].trim_start_matches(' ')
+    fn line_index(lines: &[String], row: &str) -> usize {
+        lines.iter().position(|line| line == row).expect(row)
     }
 
     #[test]
-    fn the_overview_shows_cpu_gpu_memory_network_and_disk_in_one_compact_panel() {
+    fn the_overview_shows_cpu_gpu_memory_disk_and_network_in_one_compact_panel() {
         let lines = App::open(fixture_state(), 120, 40).screen();
         let screen = lines.join("\n");
         assert!(screen.contains("¹mac"));
-        assert!(screen.contains("BAT▾ 84% · up 7d 4h"));
-        assert!(row_of(&lines, "CPU").contains("23%"));
-        assert!(row_of(&lines, "GPU").contains("62%"));
-        let memory = row_of(&lines, "MEM");
-        assert!(memory.contains("14.2/32G"), "{memory}");
+        assert!(screen.contains("battery 84% · up 7d 4h"), "{screen}");
+        assert!(row_of(&lines, "cpu").contains("■ 23%"));
+        assert!(row_of(&lines, "gpu").contains("■ 62%"));
+        let memory = row_of(&lines, "mem");
+        assert!(memory.contains("■ 14.2 / 32G"), "{memory}");
         assert!(
             !memory.contains("normal"),
             "pressure only shows as colour, and only when it is up"
         );
-        let network = row_of(&lines, "NET");
+        let disk = row_of(&lines, "disk");
+        assert!(
+            disk.contains("■ 194G free") && !disk.contains('%'),
+            "{disk}"
+        );
+        let network = row_of(&lines, "net");
         let down = network.find("↓").expect("↓");
         let up = network.find("↑").expect("↑");
         assert!(network[down..up].contains("1.2M/s"), "{network}");
         assert!(network[up..].contains("80K/s"), "{network}");
-        assert!(row_of(&lines, "DISK").contains("61%"));
     }
 
     #[test]
@@ -312,79 +320,69 @@ mod tests {
     fn the_panel_has_no_gpu_row_when_the_gpu_is_unknown() {
         let mut state = fixture_state();
         state.system.as_mut().expect("system").gpu = None;
-        assert_eq!(row_of(&App::open(state, 120, 40).screen(), "GPU"), "");
+        assert_eq!(row_of(&App::open(state, 120, 40).screen(), "gpu"), "");
     }
 
     #[test]
     fn the_80x24_overview_keeps_cpu_memory_and_network_in_the_panel() {
         let lines = App::open(fixture_state(), 80, 24).screen();
-        for label in ["CPU", "MEM", "NET"] {
+        for label in ["cpu", "mem", "net"] {
             assert_ne!(row_of(&lines, label), "", "{label}");
         }
     }
 
     #[test]
-    fn machine_rows_show_no_hover_tip_and_draw_their_history_in_braille_dots() {
+    fn machine_rows_show_no_hover_tip() {
         let mut app = App::open(fixture_state(), 120, 40);
         let before = app.text();
-        let (x, y) = app.find("MEM").expect("MEM");
+        let (x, y) = app.find("mem ").expect("mem");
         app.hover(x + 10, y);
         assert_eq!(app.text(), before);
-        let lines = app.screen();
-        let ai = lines
-            .iter()
-            .position(|line| line.contains("²ai"))
-            .expect("ai");
-        let mac = lines[1..ai].join("\n");
-        assert!(mac.chars().any(|ch| BRAILLE.contains(&ch)));
     }
 
     #[test]
-    fn mac_rows_end_with_the_value_and_temperature_with_no_history_beside_them() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        for label in ["CPU", "GPU", "MEM", "NET"] {
-            let rest = after_label(row_of(&lines, label), label).trim_start_matches('⠶');
-            assert!(
-                !rest
-                    .chars()
-                    .any(|ch| BRAILLE.contains(&ch) || ch == '\u{2800}'),
-                "{label} has no history dots"
-            );
-        }
-    }
-
-    #[test]
-    fn mac_rows_sit_on_consecutive_lines_centred_in_the_box_beside_the_name() {
+    fn meters_come_first_then_the_network_then_todays_stats_each_after_a_blank_row() {
         let lines = App::open(fixture_state(), 200, 50).screen();
-        let at: Vec<usize> = ["CPU", "GPU", "MEM", "NET", "DISK"]
+        let at: Vec<usize> = LABELS
             .iter()
-            .map(|label| {
-                let row = row_of(&lines, label);
-                lines.iter().position(|line| line == row).expect(label)
-            })
+            .map(|label| line_index(&lines, row_of(&lines, label)))
             .collect();
-        let consecutive: Vec<usize> = (0..at.len()).map(|index| at[0] + index).collect();
-        assert_eq!(at, consecutive);
-        let top = lines
+        assert_eq!(at[..4], [at[0], at[0] + 1, at[0] + 2, at[0] + 3]);
+        assert_eq!(at[4], at[3] + 2, "a blank row above the network");
+        let stats = &lines[at[4] + 2];
+        assert!(
+            stats.contains("2-day streak · 2.0M tokens today"),
+            "{stats}"
+        );
+        let label_column = lines[at[0]].find("cpu").expect("cpu");
+        assert_eq!(stats.find("2-day"), Some(label_column));
+    }
+
+    #[test]
+    fn todays_stats_leave_the_greeting_for_the_meter_column() {
+        let lines = App::open(fixture_state(), 200, 50).screen();
+        let stats = lines
             .iter()
-            .position(|line| line.contains("┤¹mac├"))
-            .expect("mac");
-        let bottom = (top + 1..lines.len())
-            .find(|&index| lines[index].starts_with(" ╰"))
-            .expect("bottom");
-        let above = at[0] as i32 - top as i32 - 1;
-        let below = bottom as i32 - at[4] as i32 - 1;
-        assert!((above - below).abs() <= 1, "{above} above, {below} below");
+            .filter(|line| line.contains("2-day streak"))
+            .count();
+        assert_eq!(stats, 1);
     }
 
     #[test]
     fn each_value_sits_one_space_after_its_meter() {
         let lines = App::open(fixture_state(), 120, 40).screen();
-        assert!(row_of(&lines, "MEM").contains("⠶ 14.2/32G"));
+        assert!(row_of(&lines, "mem").contains("■ 14.2 / 32G"));
     }
 
     #[test]
-    fn the_mac_box_shows_the_cpu_and_ssd_temperatures() {
+    fn a_meter_is_at_most_32_squares() {
+        let lines = App::open(fixture_state(), 200, 50).screen();
+        let squares = row_of(&lines, "cpu").matches('■').count();
+        assert_eq!(squares, 32);
+    }
+
+    #[test]
+    fn the_cpu_temperature_ends_todays_stats_and_rows_carry_none() {
         let mut state = fixture_state();
         state.temps = Some(Temps {
             cpu: Some(CpuTemps {
@@ -394,23 +392,16 @@ mod tests {
             ssd: Some(43.0),
             battery: Some(35.1),
         });
-        let lines = App::open(state, 100, 40).screen();
-        let ends_with = |label: &str, tail: &str| {
-            let row = row_of(&lines, label);
-            let row = row.trim_end_matches('│').trim_end();
-            assert!(row.ends_with(tail), "{label}: {row}");
-        };
-        ends_with("CPU", "46°C");
-        ends_with("DISK", "43°C");
-        let disk = row_of(&lines, "DISK");
-        let free = disk.find("194G free").expect("194G free");
-        assert_eq!(
-            disk[free + "194G free".len()..]
-                .trim()
-                .trim_end_matches('│')
-                .trim(),
-            "43°C"
-        );
+        let lines = App::open(state, 120, 40).screen();
+        let stats = lines
+            .iter()
+            .find(|line| line.contains("2-day streak"))
+            .expect("stats");
+        let stats = stats.trim_end_matches('│').trim_end();
+        assert!(stats.ends_with("2.0M tokens today · 46°C"), "{stats}");
+        for label in LABELS {
+            assert!(!row_of(&lines, label).contains("°C"), "{label}");
+        }
     }
 
     #[test]
@@ -426,15 +417,32 @@ mod tests {
         let state = fixture_state();
         let sample = state.system.as_ref().expect("system");
         let labels = |count| -> Vec<&str> {
-            rows_that_fit(all_rows(&state, sample), count)
+            rows_that_fit(all_rows(sample), count)
                 .iter()
                 .map(|row| row.label)
                 .collect()
         };
-        assert_eq!(labels(3), ["CPU", "MEM", "NET"]);
-        assert_eq!(labels(4), ["CPU", "GPU", "MEM", "NET"]);
-        assert_eq!(labels(9), ["CPU", "GPU", "MEM", "NET", "DISK"]);
-        assert_eq!(machine_row_count(&state), 5);
+        assert_eq!(labels(3), ["cpu", "mem", "net"]);
+        assert_eq!(labels(4), ["cpu", "gpu", "mem", "net"]);
+        assert_eq!(labels(9), ["cpu", "gpu", "mem", "disk", "net"]);
+        assert_eq!(
+            machine_row_count(&state),
+            8,
+            "five rows, two gaps and the stats"
+        );
+    }
+
+    #[test]
+    fn a_short_box_drops_the_gaps_then_the_stats_before_any_meter() {
+        let state = fixture_state();
+        let sample = state.system.as_ref().expect("system");
+        let shape = |rows| plan(all_rows(sample), true, rows);
+        assert_eq!(shape(8), (5, true, true));
+        assert_eq!(shape(7), (5, false, true));
+        assert_eq!(shape(6), (5, false, true));
+        assert_eq!(shape(5), (5, false, false));
+        assert_eq!(shape(3), (3, false, false));
+        assert_eq!(plan(all_rows(sample), false, 8), (5, true, false));
     }
 
     #[test]
@@ -443,7 +451,14 @@ mod tests {
         let mut sample = state.system.clone().expect("system");
         assert_eq!(
             machine_title(Some(&sample)).as_deref(),
-            Some("BAT▾ 84% · up 7d 4h")
+            Some("battery 84% · up 7d 4h")
+        );
+        if let Some(battery) = sample.battery.as_mut() {
+            battery.charging = true;
+        }
+        assert_eq!(
+            machine_title(Some(&sample)).as_deref(),
+            Some("battery 84% charging · up 7d 4h")
         );
         sample.battery = None;
         assert_eq!(machine_title(Some(&sample)).as_deref(), Some("up 7d 4h"));

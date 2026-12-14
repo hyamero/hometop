@@ -818,7 +818,7 @@ mod tests {
         let line = border(&app);
         let x = column_of(&line, line.find("scene").unwrap()) + 1;
         let y = row_of(&app, &["┤scene├"]).unwrap() as u16;
-        let menu = app.find("menu").unwrap();
+        let menu = app.find("m menu").unwrap();
         app.tick();
         app.tick();
         assert!(
@@ -828,7 +828,7 @@ mod tests {
         assert_eq!(app.state.config.wallpaper.scene, "ridgeline");
         assert!(
             app.ui.click(menu.0, menu.1, &mut app.state),
-            "the header's menu button"
+            "the hint bar's menu"
         );
         assert!(app.state.menu.is_some());
     }
@@ -836,7 +836,8 @@ mod tests {
     #[test]
     fn a_tip_on_screen_keeps_ticks_full() {
         let mut app = App::open(fixture_state(), 200, 60);
-        app.hover(150, 11);
+        let (x, y) = app.find("tokens · per day").expect("tokens");
+        app.hover(x + 40, y + 4);
         assert!(app.ui.hover.shown(), "the tokens chart's tip");
         if let Some(system) = &mut app.state.system {
             system.cpu_total = 87.0;

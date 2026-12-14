@@ -33,6 +33,43 @@ pub fn clock_text(now: f64) -> String {
     )
 }
 
+/// `Wednesday 9 December · 18:42`, in local time.
+pub fn long_clock_text(now: f64) -> String {
+    let Some(at) = local(now) else {
+        return clock_text(now);
+    };
+    let hours = pad_start(&at.hours.to_string(), 2, "0");
+    let minutes = pad_start(&at.minutes.to_string(), 2, "0");
+    format!(
+        "{} {} {} · {hours}:{minutes}",
+        WEEKDAY_NAMES[at.weekday], at.date, MONTH_NAMES[at.month]
+    )
+}
+
+const WEEKDAY_NAMES: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
 /// `clock` is the time and the name to greet, `None` when a box shows them; `badge` is a tab's
 /// index, a count drawn after its label, and the count's colour.
 pub fn draw_header(
