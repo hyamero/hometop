@@ -113,6 +113,8 @@ impl ProcessLister {
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", test))]
+mod linux_parse;
 #[cfg(target_os = "linux")]
 pub use linux::ProcessLister;
 
