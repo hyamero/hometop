@@ -245,6 +245,17 @@ pub struct State {
     pub gpu_history: Vec<f64>,
     pub mem_history: Vec<f64>,
     pub net_history: Vec<NetPoint>,
+    /// Cached and free memory as percentages of the total, oldest first.
+    #[serde(default)]
+    pub cached_history: Vec<f64>,
+    #[serde(default)]
+    pub free_history: Vec<f64>,
+    /// Bytes a second each volume's disk read and wrote, by mount point, oldest first.
+    #[serde(default)]
+    pub disk_io_history: HashMap<String, Vec<f64>>,
+    /// The CPU's mean temperature, oldest first.
+    #[serde(default)]
+    pub cpu_temp_history: Vec<f64>,
     pub processes: Vec<Proc>,
     pub proc_sort: ProcSort,
     pub proc_offset: usize,
@@ -344,6 +355,55 @@ pub const HISTORY_LENGTH: usize = 120;
 const PROC_HISTORY_LENGTH: usize = 20;
 const RECENT_MS: f64 = 30.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 
+pub fn push_history<T>(history: &mut Vec<T>, value: T) {
+    history.push(value);
+    let over = history.len().saturating_sub(HISTORY_LENGTH);
+    history.drain(..over);
+}
+
+pub fn record_system(state: &mut State, sample: SystemSample) {
+    push_history(&mut state.cpu_history, sample.cpu_total);
+    if let Some(gpu) = sample.gpu {
+        push_history(&mut state.gpu_history, gpu);
+    }
+    let memory = &sample.memory;
+    let share = |bytes: f64| {
+        if memory.total > 0.0 {
+            bytes / memory.total * 100.0
+        } else {
+            0.0
+        }
+    };
+    push_history(&mut state.mem_history, share(memory.used));
+    push_history(&mut state.cached_history, share(memory.cached));
+    push_history(&mut state.free_history, share(memory.free));
+    push_history(
+        &mut state.net_history,
+        NetPoint {
+            inbound: sample.net_in,
+            outbound: sample.net_out,
+        },
+    );
+    let mut disks = HashMap::new();
+    for volume in &sample.volumes {
+        let mut rates = state
+            .disk_io_history
+            .remove(&volume.mount)
+            .unwrap_or_default();
+        push_history(&mut rates, volume.io.unwrap_or(0.0));
+        disks.insert(volume.mount.clone(), rates);
+    }
+    state.disk_io_history = disks;
+    state.system = Some(sample);
+}
+
+pub fn record_temps(state: &mut State, reading: Option<Temps>) {
+    if let Some(cpu) = reading.and_then(|temps| temps.cpu) {
+        push_history(&mut state.cpu_temp_history, cpu.mean);
+    }
+    state.temps = reading;
+}
+
 pub fn record_processes(state: &mut State, processes: Vec<Proc>) {
     let mut history = HashMap::new();
     for proc in &processes {
@@ -366,6 +426,10 @@ pub fn initial_state(now: f64, owner: Owner, config: Config) -> State {
         gpu_history: Vec::new(),
         mem_history: Vec::new(),
         net_history: Vec::new(),
+        cached_history: Vec::new(),
+        free_history: Vec::new(),
+        disk_io_history: HashMap::new(),
+        cpu_temp_history: Vec::new(),
         processes: Vec::new(),
         proc_sort: ProcSort::Cpu,
         proc_offset: 0,
@@ -1343,6 +1407,52 @@ mod tests {
             state.menu.as_ref().map(|menu| menu.page),
             Some(MenuPage::Help)
         );
+    }
+
+    #[test]
+    fn a_system_sample_extends_each_history_and_forgets_gone_volumes() {
+        let mut state = fixture_state();
+        state.disk_io_history = HashMap::from([("/Volumes/Gone".into(), vec![1.0])]);
+        let mut sample = state.system.clone().expect("a sample");
+        sample.memory.total = 400.0;
+        sample.memory.cached = 100.0;
+        sample.memory.free = 50.0;
+        sample.volumes[0].io = Some(2048.0);
+        sample.volumes[1].io = None;
+        let points = state.cpu_history.len();
+        record_system(&mut state, sample.clone());
+        assert_eq!(state.cpu_history.len(), points.min(HISTORY_LENGTH));
+        assert_eq!(state.cached_history.last(), Some(&25.0));
+        assert_eq!(state.free_history.last(), Some(&12.5));
+        assert_eq!(state.disk_io_history["/System/Volumes/Data"], [2048.0]);
+        assert_eq!(state.disk_io_history["/Volumes/Backup"], [0.0]);
+        assert!(!state.disk_io_history.contains_key("/Volumes/Gone"));
+        assert_eq!(state.system.as_ref(), Some(&sample));
+        for _ in 0..HISTORY_LENGTH + 5 {
+            record_system(&mut state, sample.clone());
+        }
+        assert_eq!(
+            state.disk_io_history["/System/Volumes/Data"].len(),
+            HISTORY_LENGTH
+        );
+        assert_eq!(state.cached_history.len(), HISTORY_LENGTH);
+    }
+
+    #[test]
+    fn a_temperature_reading_extends_the_cpu_temperature_history() {
+        let mut state = fixture_state();
+        let reading = Temps {
+            cpu: Some(CpuTemps {
+                mean: 48.0,
+                max: 55.0,
+            }),
+            ssd: None,
+            battery: None,
+        };
+        record_temps(&mut state, Some(reading));
+        record_temps(&mut state, None);
+        assert_eq!(state.cpu_temp_history, [48.0]);
+        assert_eq!(state.temps, None);
     }
 
     #[test]

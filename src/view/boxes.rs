@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use crate::tabs::TabSpec;
 use crate::ui::layout::{Dir, split};
 use crate::view::clicks::Clicks;
 use crate::view::hover::Hover;
@@ -31,6 +32,8 @@ pub struct BoxSize {
 pub struct Placed<'a> {
     pub id: &'a str,
     pub rect: Rect,
+    /// The box on its left it shares a wall with.
+    pub joins: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -57,6 +60,10 @@ pub trait BoxViews {
     /// `None` for an id the tab has no view for.
     fn size(&self, id: &str, columns: i32) -> Option<BoxSize>;
     fn draw(&self, id: &str, rect: Rect, number: u32, out: &mut Surface);
+    /// The colour a box tints its border with, if it has one.
+    fn accent(&self, _id: &str) -> Option<u32> {
+        None
+    }
 }
 
 /// The columns between two boxes in a row.
@@ -68,6 +75,7 @@ struct Planned<'a> {
     id: &'a str,
     x: u16,
     columns: u16,
+    joins: Option<&'a str>,
 }
 
 struct RowPlan<'a> {
@@ -78,29 +86,68 @@ struct RowPlan<'a> {
     grows: bool,
 }
 
-fn row_widths<'a>(
+type Row = Vec<&'static str>;
+
+/// The rows stacked down the area, or a box running down beside the rows below the `top` ones.
+enum Shape {
+    Stacked(Vec<Row>),
+    Beside {
+        top: Vec<Row>,
+        left: Vec<Row>,
+        side: &'static str,
+        left_area: Rect,
+        side_area: Rect,
+    },
+}
+
+fn is_joined(spec: &TabSpec, left: &str, right: &str) -> bool {
+    spec.joined.contains(&(left, right))
+}
+
+fn joins_in(spec: &TabSpec, row: &[&str]) -> i32 {
+    row.windows(2)
+        .filter(|pair| is_joined(spec, pair[0], pair[1]))
+        .count() as i32
+}
+
+fn row_widths(
     area: Rect,
-    row: &[&'a str],
+    row: &[&'static str],
+    spec: &TabSpec,
     sizer: &impl Fn(&str, i32) -> BoxSize,
-) -> Vec<Planned<'a>> {
+) -> Vec<Planned<'static>> {
     let columns = i32::from(area.width);
     let weights: Vec<i32> = row
         .iter()
         .map(|id| -sizer(id, columns).weight.unwrap_or(1))
         .collect();
-    split(Rect { height: 1, ..area }, Dir::Columns, &weights, GAP)
+    let mut planned: Vec<Planned> = split(Rect { height: 1, ..area }, Dir::Columns, &weights, GAP)
         .into_iter()
         .zip(row)
         .map(|(rect, id)| Planned {
             id,
             x: rect.x,
             columns: rect.width,
+            joins: None,
         })
-        .collect()
+        .collect();
+    for index in 1..planned.len() {
+        let left = planned[index - 1].id;
+        if is_joined(spec, left, planned[index].id) {
+            planned[index - 1].columns += GAP + 1;
+            planned[index].joins = Some(left);
+        }
+    }
+    planned
 }
 
-fn plan_row<'a>(area: Rect, row: &[&'a str], sizer: &impl Fn(&str, i32) -> BoxSize) -> RowPlan<'a> {
-    let boxes = row_widths(area, row, sizer);
+fn plan_row(
+    area: Rect,
+    row: &[&'static str],
+    spec: &TabSpec,
+    sizer: &impl Fn(&str, i32) -> BoxSize,
+) -> RowPlan<'static> {
+    let boxes = row_widths(area, row, spec, sizer);
     let sizes: Vec<BoxSize> = boxes
         .iter()
         .map(|planned| sizer(planned.id, i32::from(planned.columns)))
@@ -135,9 +182,14 @@ fn plan_row<'a>(area: Rect, row: &[&'a str], sizer: &impl Fn(&str, i32) -> BoxSi
     }
 }
 
-fn too_narrow(area: Rect, row: &[&str], sizer: &impl Fn(&str, i32) -> BoxSize) -> bool {
+fn too_narrow(
+    area: Rect,
+    row: &[&str],
+    spec: &TabSpec,
+    sizer: &impl Fn(&str, i32) -> BoxSize,
+) -> bool {
     let columns = i32::from(area.width);
-    let gaps = i32::from(GAP) * (row.len() as i32 - 1);
+    let gaps = i32::from(GAP) * (row.len() as i32 - 1) - i32::from(GAP + 1) * joins_in(spec, row);
     let needed: i32 = row
         .iter()
         .map(|id| sizer(id, columns).min_columns)
@@ -178,76 +230,239 @@ fn heights_for(plans: &[RowPlan], available: i32) -> Vec<i32> {
     heights
 }
 
-pub fn layout_boxes<'a>(
+fn visible_rows(spec: &TabSpec, hidden: &HashSet<&str>, dropped: &[&str]) -> Vec<Row> {
+    spec.rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .copied()
+                .filter(|id| !hidden.contains(id) && !dropped.contains(id))
+                .collect::<Row>()
+        })
+        .filter(|row| !row.is_empty())
+        .collect()
+}
+
+fn shape_of(
     area: Rect,
-    rows: &[&[&'a str]],
-    drop: &[&'a str],
-    hidden: &HashSet<&str>,
-    sizer: impl Fn(&str, i32) -> BoxSize,
-) -> Layout<'a> {
-    let mut dropped: Vec<&'a str> = Vec::new();
-    let visible_rows = |dropped: &[&str]| -> Vec<Vec<&'a str>> {
-        rows.iter()
-            .map(|row| {
-                let shown = row
-                    .iter()
-                    .filter(|id| !hidden.contains(*id) && !dropped.contains(id));
-                shown.copied().collect::<Vec<_>>()
-            })
-            .filter(|row| !row.is_empty())
-            .collect()
+    spec: &TabSpec,
+    rows: Vec<Row>,
+    sizer: &impl Fn(&str, i32) -> BoxSize,
+) -> Shape {
+    let Some((at, side)) = spec.span.and_then(|side| {
+        let at = rows.iter().position(|row| row.contains(&side))?;
+        Some((at, side))
+    }) else {
+        return Shape::Stacked(rows);
     };
-    let next_drop = |among: &[&str], dropped: &[&str]| {
-        drop.iter()
+    let own: Row = rows[at].iter().copied().filter(|id| *id != side).collect();
+    let left: Vec<Row> = std::iter::once(own)
+        .chain(rows[at + 1..].iter().cloned())
+        .filter(|row| !row.is_empty())
+        .collect();
+    if left.is_empty() {
+        return Shape::Stacked(rows);
+    }
+    let weight = sizer(side, i32::from(area.width)).weight.unwrap_or(1);
+    let halves = split(
+        Rect { height: 1, ..area },
+        Dir::Columns,
+        &[-1, -weight],
+        GAP,
+    );
+    let column = |half: Rect| Rect {
+        x: half.x,
+        width: half.width,
+        ..area
+    };
+    let (left_area, side_area) = (column(halves[0]), column(halves[1]));
+    let fits = left
+        .iter()
+        .all(|row| !too_narrow(left_area, row, spec, sizer))
+        && sizer(side, i32::from(side_area.width)).min_columns <= i32::from(side_area.width);
+    if fits {
+        Shape::Beside {
+            top: rows[..at].to_vec(),
+            left,
+            side,
+            left_area,
+            side_area,
+        }
+    } else {
+        let mut stacked = rows[..at].to_vec();
+        stacked.extend(left);
+        stacked.push(vec![side]);
+        Shape::Stacked(stacked)
+    }
+}
+
+/// The plan for the side box and the rows beside it, as one row of the column they stand in.
+fn beside_plan(left: &[RowPlan], side: BoxSize) -> RowPlan<'static> {
+    let side_start = match side.rows {
+        Rows::Fixed(rows) => rows.max(side.min_rows),
+        Rows::Grow => side.min_rows,
+    };
+    let side_max = match side.rows {
+        Rows::Fixed(rows) => rows,
+        Rows::Grow => side.max_rows.unwrap_or(UNLIMITED),
+    };
+    let sum = |rows: fn(&RowPlan) -> i32| left.iter().map(rows).fold(0, i32::saturating_add);
+    RowPlan {
+        boxes: Vec::new(),
+        min_rows: sum(|plan| plan.min_rows).max(side.min_rows),
+        max_rows: sum(|plan| plan.max_rows).max(side_max),
+        start_rows: sum(|plan| plan.start_rows).max(side_start),
+        grows: side.rows == Rows::Grow || left.iter().any(|plan| plan.grows),
+    }
+}
+
+/// The next box to drop when the shape doesn't fit, or `None` when it does or nothing can go.
+fn overflow(
+    area: Rect,
+    spec: &TabSpec,
+    shape: &Shape,
+    dropped: &[&str],
+    sizer: &impl Fn(&str, i32) -> BoxSize,
+) -> Option<&'static str> {
+    let next_drop = |among: &[&str]| {
+        spec.drop
+            .iter()
             .copied()
             .find(|id| among.contains(id) && !dropped.contains(id))
     };
-    loop {
-        let current = visible_rows(&dropped);
-        let candidate = match current.iter().find(|row| too_narrow(area, row, &sizer)) {
-            Some(narrow) => next_drop(narrow, &dropped),
-            None => {
-                let min_total: i32 = current
-                    .iter()
-                    .map(|row| plan_row(area, row, &sizer).min_rows)
-                    .sum();
-                if min_total > i32::from(area.height) {
-                    next_drop(&current.concat(), &dropped)
-                } else {
-                    None
-                }
-            }
-        };
-        let Some(candidate) = candidate else {
-            break;
-        };
-        dropped.push(candidate);
+    let (top, all): (&[Row], Row) = match shape {
+        Shape::Stacked(rows) => (rows, rows.concat()),
+        Shape::Beside {
+            top, left, side, ..
+        } => {
+            let mut all = top.concat();
+            all.extend(left.concat());
+            all.push(side);
+            (top, all)
+        }
+    };
+    if let Some(narrow) = top.iter().find(|row| too_narrow(area, row, spec, sizer)) {
+        return next_drop(narrow);
     }
-    let shown = visible_rows(&dropped);
-    let plans: Vec<RowPlan> = shown
-        .iter()
-        .map(|row| plan_row(area, row, &sizer))
-        .collect();
-    let heights = heights_for(&plans, i32::from(area.height));
+    let min_rows = |area: Rect, rows: &[Row]| -> i32 {
+        rows.iter()
+            .map(|row| plan_row(area, row, spec, sizer).min_rows)
+            .sum()
+    };
+    let needed = match shape {
+        Shape::Stacked(rows) => min_rows(area, rows),
+        Shape::Beside {
+            top,
+            left,
+            side,
+            left_area,
+            side_area,
+        } => {
+            let side_rows = sizer(side, i32::from(side_area.width)).min_rows;
+            min_rows(area, top) + min_rows(*left_area, left).max(side_rows)
+        }
+    };
+    (needed > i32::from(area.height))
+        .then(|| next_drop(&all))
+        .flatten()
+}
+
+fn place_rows(
+    layout: &mut Layout<'static>,
+    plans: &[RowPlan<'static>],
+    heights: &[i32],
+    y: &mut i32,
+    bottom: i32,
+) {
+    for (plan, &wanted) in plans.iter().zip(heights) {
+        let height = wanted.min(bottom - *y);
+        if height <= 0 {
+            continue;
+        }
+        for planned in &plan.boxes {
+            layout.placed.push(Placed {
+                id: planned.id,
+                rect: Rect::new(planned.x, *y as u16, planned.columns, height as u16),
+                joins: planned.joins,
+            });
+        }
+        *y += height;
+    }
+}
+
+pub fn layout_boxes(
+    area: Rect,
+    spec: &TabSpec,
+    hidden: &HashSet<&str>,
+    sizer: impl Fn(&str, i32) -> BoxSize,
+) -> Layout<'static> {
+    let mut dropped: Vec<&'static str> = Vec::new();
+    let shape = loop {
+        let shape = shape_of(area, spec, visible_rows(spec, hidden, &dropped), &sizer);
+        match overflow(area, spec, &shape, &dropped, &sizer) {
+            Some(candidate) => dropped.push(candidate),
+            None => break shape,
+        }
+    };
     let mut layout = Layout {
         placed: Vec::new(),
         dropped,
     };
     let bottom = i32::from(area.y) + i32::from(area.height);
     let mut y = i32::from(area.y);
-    for (index, plan) in plans.iter().enumerate() {
-        let height = heights[index].min(bottom - y);
-        if height <= 0 {
-            continue;
+    let plan_all = |area: Rect, rows: &[Row]| -> Vec<RowPlan<'static>> {
+        rows.iter()
+            .map(|row| plan_row(area, row, spec, &sizer))
+            .collect()
+    };
+    match shape {
+        Shape::Stacked(rows) => {
+            let plans = plan_all(area, &rows);
+            let heights = heights_for(&plans, i32::from(area.height));
+            place_rows(&mut layout, &plans, &heights, &mut y, bottom);
         }
-        for planned in &plan.boxes {
-            let rect = Rect::new(planned.x, y as u16, planned.columns, height as u16);
-            layout.placed.push(Placed {
-                id: planned.id,
-                rect,
-            });
+        Shape::Beside {
+            top,
+            left,
+            side,
+            left_area,
+            side_area,
+        } => {
+            let mut plans = plan_all(area, &top);
+            let left_plans = plan_all(left_area, &left);
+            plans.push(beside_plan(
+                &left_plans,
+                sizer(side, i32::from(side_area.width)),
+            ));
+            let heights = heights_for(&plans, i32::from(area.height));
+            let (beside_height, top_heights) = heights
+                .split_last()
+                .map_or((0, &[][..]), |(last, rest)| (*last, rest));
+            place_rows(
+                &mut layout,
+                &plans[..top.len()],
+                top_heights,
+                &mut y,
+                bottom,
+            );
+            let height = beside_height.min(bottom - y);
+            if height > 0 {
+                let mut left_y = y;
+                let left_heights = heights_for(&left_plans, height);
+                place_rows(
+                    &mut layout,
+                    &left_plans,
+                    &left_heights,
+                    &mut left_y,
+                    y + height,
+                );
+                layout.placed.push(Placed {
+                    id: side,
+                    rect: Rect::new(side_area.x, y as u16, side_area.width, height as u16),
+                    joins: None,
+                });
+            }
         }
-        y += height;
     }
     layout
 }
@@ -290,9 +505,8 @@ mod tests {
     }
 
     fn overview(area: Rect, hidden: &[&str], size: impl Fn(&str) -> BoxSize) -> Layout<'static> {
-        let spec = &TABS[0];
         let hidden = hidden.iter().copied().collect();
-        layout_boxes(area, spec.rows, spec.drop, &hidden, |id, _| size(id))
+        layout_boxes(area, &TABS[0], &hidden, |id, _| size(id))
     }
 
     fn rect_of(layout: &Layout, id: &str) -> Option<Rect> {
@@ -320,25 +534,73 @@ mod tests {
         assert_eq!((tokens.x, tokens.width), (60, 40));
     }
 
-    #[test]
-    fn hiding_a_whole_row_hands_its_height_to_the_growing_row() {
-        let size = |id: &str| match id {
-            "cpu" => fixed(5, 20, 8),
-            "mem" | "net" => fixed(6, 20, 9),
-            "disks" => grow(4, 20, 2),
-            "proc" => grow(6, 20, 3),
+    fn system_size(id: &str) -> BoxSize {
+        match id {
+            "cpu" => fixed(5, 40, 8),
+            "gpu" => fixed(5, 30, 8),
+            "mem" => fixed(6, 20, 9),
+            "disks" => fixed(6, 20, 9),
+            "net" => grow(6, 30, 1),
+            "proc" => grow(6, 30, 1),
             other => panic!("no box {other}"),
-        };
-        let spec = &TABS[1];
-        let system = |hidden: &[&'static str]| {
-            let hidden = hidden.iter().copied().collect();
-            layout_boxes(AREA, spec.rows, spec.drop, &hidden, |id, _| size(id))
-        };
-        let all = system(&[]);
-        let hidden = system(&["mem", "net"]);
-        assert_eq!(rect_of(&all, "proc").map(|rect| rect.height), Some(13));
-        let proc = rect_of(&hidden, "proc").expect("proc");
+        }
+    }
+
+    fn system(area: Rect, hidden: &[&'static str]) -> Layout<'static> {
+        let hidden = hidden.iter().copied().collect();
+        layout_boxes(area, &TABS[1], &hidden, |id, _| system_size(id))
+    }
+
+    #[test]
+    fn the_spanning_box_runs_down_beside_the_rows_below_its_own() {
+        let layout = system(AREA, &[]);
+        let proc = rect_of(&layout, "proc").expect("proc");
+        let net = rect_of(&layout, "net").expect("net");
+        let mem = rect_of(&layout, "mem").expect("mem");
         assert_eq!((proc.y, proc.height), (8, 22));
+        assert_eq!((mem.y, mem.height), (8, 9));
+        assert_eq!((net.y, net.height), (17, 13));
+        assert_eq!(net.x, 0);
+        assert_eq!(proc.x, net.right() + GAP);
+        assert_eq!(proc.right(), 100);
+    }
+
+    #[test]
+    fn joined_boxes_share_one_wall_and_the_right_one_knows_it() {
+        let layout = system(AREA, &[]);
+        let mem = rect_of(&layout, "mem").expect("mem");
+        let disks = rect_of(&layout, "disks").expect("disks");
+        assert_eq!(disks.x, mem.right() - 1);
+        assert_eq!(disks.right(), rect_of(&layout, "net").expect("net").right());
+        let joins = |id: &str| {
+            layout
+                .placed
+                .iter()
+                .find(|placed| placed.id == id)
+                .and_then(|placed| placed.joins)
+        };
+        assert_eq!(joins("disks"), Some("mem"));
+        assert_eq!(joins("mem"), None);
+        let alone = system(AREA, &["mem"]);
+        let disks = rect_of(&alone, "disks").expect("disks");
+        assert_eq!(disks.x, 0);
+        assert!(alone.placed.iter().all(|placed| placed.joins.is_none()));
+    }
+
+    #[test]
+    fn hiding_the_rows_beside_the_spanning_box_hands_it_the_whole_width() {
+        let layout = system(AREA, &["mem", "disks", "net"]);
+        assert_eq!(rect_of(&layout, "proc"), Some(Rect::new(0, 8, 100, 22)));
+    }
+
+    #[test]
+    fn too_narrow_to_sit_beside_them_the_spanning_box_goes_below_the_rows() {
+        let narrow = Rect { width: 70, ..AREA };
+        let layout = system(narrow, &[]);
+        let net = rect_of(&layout, "net").expect("net");
+        let proc = rect_of(&layout, "proc").expect("proc");
+        assert_eq!(net.width, 70);
+        assert_eq!((proc.x, proc.y, proc.width), (0, net.bottom(), 70));
     }
 
     #[test]

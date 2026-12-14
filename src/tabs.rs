@@ -24,6 +24,10 @@ pub struct TabSpec {
     pub drop: &'static [&'static str],
     /// The tab shows the wallpaper, numbered after its own boxes.
     pub wallpaper: bool,
+    /// A box that runs from its row to the bottom, beside the rows below it.
+    pub span: Option<&'static str>,
+    /// Neighbours in a row that share one wall instead of a gap.
+    pub joined: &'static [(&'static str, &'static str)],
 }
 
 pub const TABS: [TabSpec; 3] = [
@@ -33,13 +37,17 @@ pub const TABS: [TabSpec; 3] = [
         rows: &[&["mac"], &["agents", "tokens"], &["github"]],
         drop: &["github", "tokens", "agents"],
         wallpaper: true,
+        span: None,
+        joined: &[],
     },
     TabSpec {
         id: TabId::System,
         label: "System",
-        rows: &[&["cpu"], &["mem", "net"], &["disks", "proc"]],
-        drop: &["disks", "net", "mem", "proc"],
+        rows: &[&["cpu", "gpu"], &["mem", "disks", "proc"], &["net"]],
+        drop: &["gpu", "disks", "net", "mem", "proc"],
         wallpaper: false,
+        span: Some("proc"),
+        joined: &[("mem", "disks")],
     },
     TabSpec {
         id: TabId::Ai,
@@ -51,6 +59,8 @@ pub const TABS: [TabSpec; 3] = [
         ],
         drop: &["history", "worktrees", "servers", "limits"],
         wallpaper: false,
+        span: None,
+        joined: &[],
     },
 ];
 
@@ -80,7 +90,7 @@ mod tests {
             box_ids(0),
             ["mac", "agents", "tokens", "github", "wallpaper"]
         );
-        assert_eq!(box_ids(1), ["cpu", "mem", "net", "disks", "proc"]);
+        assert_eq!(box_ids(1), ["cpu", "gpu", "mem", "disks", "proc", "net"]);
         assert_eq!(
             box_ids(2),
             [

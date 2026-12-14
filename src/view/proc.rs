@@ -1,18 +1,22 @@
-//! The process list: PID, program, command, user, memory, a braille CPU history and
-//! CPU, for the sort and selection the state holds.
+//! The process list: PID, program, command, user, a braille CPU history, memory and CPU, for
+//! the sort and selection the state holds. Rows fade the further down the list they sit.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use crate::core::color::mix;
 use crate::core::format::compact_bytes;
 use crate::core::num::{js_max, js_min, js_sort_by, to_fixed};
+use crate::core::types::ToolId;
 use crate::state::{Proc, ProcSort, State};
 use crate::ui::text::{text, truncate, width_of};
 use crate::view::boxes::Surface;
-use crate::view::braille::{braille_columns, heat_color};
+use crate::view::braille::braille_columns;
 use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Button, Segment, draw_box_frame};
-use crate::view::palette::{FAINT, HOTKEY, Inks, MUTED, PANEL, RAISED, TEXT, WHITE, ink};
+use crate::view::palette::{
+    BACKGROUND, FAINT, Inks, MUTED, PANEL, PINK, RAISED, TEXT, WHITE, fade, heat, ink, tool_color,
+};
 
 pub fn sorted_processes(processes: &[Proc], sort: ProcSort, reverse: bool) -> Vec<&Proc> {
     let mut sorted: Vec<&Proc> = processes.iter().collect();
@@ -30,11 +34,11 @@ const PID_WIDTH: i32 = 6;
 const PROGRAM_WIDTH: i32 = 22;
 const USER_WIDTH: i32 = 13;
 const MEM_WIDTH: i32 = 6;
-const HISTORY_WIDTH: i32 = 10;
+const HISTORY_WIDTH: i32 = 12;
 const CPU_WIDTH: i32 = 6;
 const QUIET_CEILING: f64 = 25.0;
-const IDLE_CPU: f64 = 0.5;
-const EMPTY_HISTORY_DOTS: u32 = 0x2e2e2e;
+/// The CPU percentage a history's colour runs to red at.
+const HOT_CPU: f64 = 50.0;
 
 struct Columns {
     program: i32,
@@ -45,7 +49,7 @@ struct Columns {
 
 /// Every cell is followed by one space, as `draw_line` lays them out.
 fn columns_for(width: i32) -> Columns {
-    let history = if width >= 64 { HISTORY_WIDTH } else { 0 };
+    let history = if width >= 50 { HISTORY_WIDTH } else { 0 };
     let user = if width >= 80 { USER_WIDTH } else { 0 };
     let fixed = PID_WIDTH
         + 1
@@ -120,13 +124,19 @@ fn draw_line(buf: &mut Buffer, x: i32, y: i32, cells: &[Cell], background: u32) 
 }
 
 /// One row of braille dots for a process's recent CPU, two samples a cell, scaled to its own peak
-/// so its rhythm shows.
-fn draw_history(buf: &mut Buffer, x: i32, y: i32, values: &[f64], background: u32) {
+/// so its rhythm shows, in a colour from how busy it is now that fades down the list.
+fn draw_history(buf: &mut Buffer, x: i32, y: i32, values: &[f64], depth: f64, background: u32) {
     let dots = HISTORY_WIDTH as usize * 2;
     let recent = &values[values.len().saturating_sub(dots)..];
     let ceiling = recent.iter().fold(QUIET_CEILING, |top, &v| js_max(top, v));
     let mut padded = vec![0.0; dots - recent.len()];
     padded.extend_from_slice(recent);
+    let now = recent.last().copied().unwrap_or(0.0);
+    let color = mix(
+        heat(js_min(1.0, now / HOT_CPU)),
+        BACKGROUND,
+        0.15 + 0.5 * depth,
+    );
     for cell in 0..HISTORY_WIDTH {
         let start = cell as usize * 2;
         let pair = &padded[start..start + 2];
@@ -134,14 +144,7 @@ fn draw_history(buf: &mut Buffer, x: i32, y: i32, values: &[f64], background: u3
             .into_iter()
             .next()
             .unwrap_or_else(|| " ".to_string());
-        let blank = glyph == " ";
-        let color = if blank {
-            EMPTY_HISTORY_DOTS
-        } else {
-            let highest = js_max(pair[0], pair[1]);
-            heat_color(js_min(1.0, highest / 100.0))
-        };
-        let shown = if blank { "⣀" } else { glyph.as_str() };
+        let shown = if glyph == " " { "⣀" } else { glyph.as_str() };
         text(
             buf,
             x + cell,
@@ -160,83 +163,52 @@ fn sort_name(sort: ProcSort) -> &'static str {
     }
 }
 
+/// The sorted column is bright, and marked only when the order is reversed.
 fn header(state: &State, layout: &Columns) -> Vec<Cell> {
-    let mark = if state.proc_reverse { "▲" } else { "▼" };
-    let label = |name: &str, sort: ProcSort| {
-        if sort == state.proc_sort {
-            format!("{mark}{name}")
+    let sorted = |name: &str, sort: ProcSort, width: i32| {
+        let chosen = sort == state.proc_sort;
+        let mark = if chosen && state.proc_reverse {
+            "▲"
         } else {
-            name.to_string()
-        }
-    };
-    let color = |sort: ProcSort| {
-        if sort == state.proc_sort {
-            HOTKEY
-        } else {
-            MUTED
-        }
+            ""
+        };
+        let color = if chosen { WHITE } else { FAINT };
+        Cell::new(format!("{mark}{name}"), width, color)
+            .right()
+            .bold(chosen)
     };
     vec![
-        Cell::new("PID", PID_WIDTH, MUTED).right(),
-        Cell::new("PROGRAM", layout.program, MUTED),
-        Cell::new("COMMAND", layout.command, MUTED),
-        Cell::new("USER", layout.user, MUTED),
-        Cell::new(
-            label("MEM", ProcSort::Mem),
-            MEM_WIDTH + 1,
-            color(ProcSort::Mem),
-        )
-        .right()
-        .bold(state.proc_sort == ProcSort::Mem),
-        Cell::new("", layout.history, MUTED),
-        Cell::new(
-            label("CPU%", ProcSort::Cpu),
-            CPU_WIDTH + 1,
-            color(ProcSort::Cpu),
-        )
-        .right()
-        .bold(state.proc_sort == ProcSort::Cpu),
+        Cell::new("PID", PID_WIDTH, FAINT).right(),
+        Cell::new("PROGRAM", layout.program, FAINT),
+        Cell::new("COMMAND", layout.command, FAINT),
+        Cell::new("USER", layout.user, FAINT),
+        Cell::new("CPU HISTORY", layout.history, FAINT),
+        sorted("MEM", ProcSort::Mem, MEM_WIDTH + 1),
+        sorted("CPU%", ProcSort::Cpu, CPU_WIDTH + 1),
     ]
 }
 
-fn row(proc: &Proc, layout: &Columns, selected: bool) -> Vec<Cell> {
-    let idle = proc.cpu < IDLE_CPU;
-    let pick = |chosen: u32, quiet: u32, busy: u32| {
-        if selected {
-            chosen
-        } else if idle {
-            quiet
-        } else {
-            busy
-        }
-    };
-    let cpu_color = if idle {
-        FAINT
-    } else {
-        heat_color(js_min(1.0, proc.cpu / 100.0))
-    };
+/// A coding agent's own process takes its tool's colour.
+fn program_color(proc: &Proc, depth: f64) -> u32 {
+    ToolId::from_name(&proc.name).map_or_else(|| fade(depth, WHITE), tool_color)
+}
+
+/// `depth` runs from 0 at the top of the list to 1 at its foot.
+fn row(proc: &Proc, layout: &Columns, selected: bool, depth: f64) -> Vec<Cell> {
+    let quiet = |color: u32| if selected { WHITE } else { fade(depth, color) };
     vec![
+        Cell::new(proc.pid.to_string(), PID_WIDTH, quiet(MUTED)).right(),
         Cell::new(
-            proc.pid.to_string(),
-            PID_WIDTH,
-            if selected { WHITE } else { MUTED },
+            proc.name.as_str(),
+            layout.program,
+            program_color(proc, depth),
         )
-        .right(),
-        Cell::new(proc.name.as_str(), layout.program, pick(WHITE, MUTED, TEXT)).bold(selected),
+        .bold(selected),
         Cell::new(proc.command.as_str(), layout.command, FAINT),
-        Cell::new(
-            proc.user.as_str(),
-            layout.user,
-            if idle { FAINT } else { MUTED },
-        ),
-        Cell::new(
-            compact_bytes(proc.rss),
-            MEM_WIDTH + 1,
-            if idle { MUTED } else { TEXT },
-        )
-        .right(),
+        Cell::new(proc.user.as_str(), layout.user, quiet(MUTED)),
         Cell::new("", layout.history, MUTED),
-        Cell::new(to_fixed(proc.cpu, 1), CPU_WIDTH + 1, cpu_color).right(),
+        Cell::new(compact_bytes(proc.rss), MEM_WIDTH + 1, quiet(MUTED)).right(),
+        Cell::new(to_fixed(proc.cpu, 1), CPU_WIDTH + 1, quiet(TEXT)).right(),
     ]
 }
 
@@ -262,21 +234,14 @@ pub fn draw_processes(out: &mut Surface, rect: Rect, number: u32, state: &State,
     let title = BoxTitle {
         number: Some(number),
         name: "proc",
-        buttons: vec![
-            Button {
-                label: &sort_label,
-                hotkey: Some("←→"),
-                on_press: Some(Action::CycleSort),
-            },
-            Button {
-                label: "reverse",
-                hotkey: Some("r"),
-                on_press: Some(Action::ReverseProcs),
-            },
-        ],
+        buttons: vec![Button {
+            label: &sort_label,
+            hotkey: Some("←→"),
+            on_press: Some(Action::CycleSort),
+        }],
         right: vec![Segment::muted(&count)],
         border: None,
-        accent: None,
+        accent: Some(PINK),
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
     let (left, top) = (i32::from(inner.x), i32::from(inner.y));
@@ -300,13 +265,13 @@ pub fn draw_processes(out: &mut Surface, rect: Rect, number: u32, state: &State,
         } else {
             0
         }
-        + if layout.user > 0 { layout.user + 1 } else { 0 }
-        + MEM_WIDTH
-        + 2;
+        + if layout.user > 0 { layout.user + 1 } else { 0 };
     let sorted = sorted_processes(&state.processes, state.proc_sort, state.proc_reverse);
     let shown = sorted.iter().skip(offset as usize).take(visible as usize);
+    let foot = (visible - 1).max(1) as f64;
     for (index, proc) in shown.enumerate() {
         let y = top + 1 + index as i32;
+        let depth = js_min(1.0, index as f64 / foot);
         let chosen = offset + index as i64 == selected;
         let background = if chosen { RAISED } else { PANEL };
         if chosen {
@@ -320,14 +285,20 @@ pub fn draw_processes(out: &mut Surface, rect: Rect, number: u32, state: &State,
                 None,
             );
         }
-        draw_line(out.buf, left, y, &row(proc, &layout, chosen), background);
+        draw_line(
+            out.buf,
+            left,
+            y,
+            &row(proc, &layout, chosen, depth),
+            background,
+        );
         if layout.history > 0 {
             let alone = [proc.cpu];
             let values = state
                 .proc_history
                 .get(&proc.pid)
                 .map_or(&alone[..], Vec::as_slice);
-            draw_history(out.buf, history_x, y, values, background);
+            draw_history(out.buf, history_x, y, values, depth, background);
         }
     }
     let counter = format!("{}/{}", selected + 1, state.processes.len());
@@ -336,7 +307,7 @@ pub fn draw_processes(out: &mut Surface, rect: Rect, number: u32, state: &State,
 
 #[cfg(test)]
 mod tests {
-    use crate::state::{fixture_state, record_processes};
+    use crate::state::{Proc, fixture_state, record_processes};
     use crate::view::testing::App;
 
     fn system_tab(columns: u16, rows: u16) -> App {
@@ -362,15 +333,24 @@ mod tests {
 
     fn proc_bottom(lines: &[String], header: usize) -> usize {
         (header + 1..lines.len())
-            .find(|&index| lines[index].contains('╰'))
+            .find(|&index| lines[index].trim_end().ends_with("├╯"))
             .expect("the bottom border")
     }
 
     #[test]
-    fn a_wide_proc_box_shows_pid_program_command_user_memory_and_cpu() {
-        let lines = system_tab(200, 50).screen();
+    fn a_wide_proc_box_shows_pid_program_command_user_history_memory_and_cpu() {
+        let mut state = fixture_state();
+        state.tab = 1;
+        for id in ["mem", "disks", "net"] {
+            crate::state::toggle_box(&mut state, id);
+        }
+        let lines = App::open(state, 200, 50).screen();
         let header = header_row(&lines);
-        assert!(squeezed(&lines[header]).contains("PID PROGRAM COMMAND USER MEM ▼CPU%"));
+        let squeezed_header = squeezed(&lines[header]);
+        assert!(
+            squeezed_header.contains("PID PROGRAM COMMAND USER CPU HISTORY MEM CPU%"),
+            "{squeezed_header}"
+        );
         let first = &lines[header + 1];
         assert!(first.contains("409 WindowServer "), "{first}");
         assert!(
@@ -378,23 +358,34 @@ mod tests {
             "{first}"
         );
         let cells = squeezed(first);
-        assert!(cells.contains("_windowserver 70M "), "{first}");
-        assert!(cells.contains("45.7"), "{first}");
+        assert!(cells.contains(" _windowserver ⣀"), "{first}");
+        assert!(cells.ends_with(" 70M 45.7 │"), "{first}");
     }
 
     #[test]
-    fn a_narrow_proc_box_keeps_pid_program_memory_and_cpu() {
-        let lines = system_tab(80, 30).screen();
+    fn a_narrow_proc_box_keeps_pid_program_history_memory_and_cpu() {
+        let lines = system_tab(120, 40).screen();
         let header = squeezed(&lines[header_row(&lines)]);
-        assert!(header.contains("PID PROGRAM MEM ▼CPU%"), "{header}");
+        assert!(
+            header.contains("PID PROGRAM CPU HISTORY MEM CPU%"),
+            "{header}"
+        );
         assert!(!header.contains("COMMAND") && !header.contains("USER"));
     }
 
     #[test]
-    fn the_sorted_column_is_marked_and_r_reverses_the_order() {
+    fn the_sorted_column_is_bright_and_r_reverses_the_order_with_a_mark() {
         let mut app = system_tab(200, 50);
         let lines = app.screen();
-        assert!(lines[header_row(&lines)].contains("▼CPU%"));
+        let header = header_row(&lines);
+        assert!(!lines[header].contains('▲') && !lines[header].contains('▼'));
+        let at = lines[header].find("CPU%").expect("CPU%");
+        let column = crate::view::testing::column_of(&lines[header], at);
+        let cell = &app.buf[(column, header as u16)];
+        assert_eq!(
+            cell.fg,
+            crate::ui::draw::color(Some(crate::view::palette::WHITE))
+        );
         app.press("r");
         let lines = app.screen();
         let header = header_row(&lines);
@@ -435,25 +426,41 @@ mod tests {
     fn the_scroll_offset_follows_a_selection_below_the_visible_rows() {
         let mut state = fixture_state();
         state.tab = 1;
-        state.proc_selected = 7;
+        let more = state.processes.iter().map(|proc| Proc {
+            pid: proc.pid + 100_000,
+            cpu: proc.cpu / 10.0,
+            ..proc.clone()
+        });
+        state.processes = state.processes.iter().cloned().chain(more).collect();
+        state.proc_selected = 15;
         let mut app = App::open(state, 100, 20);
         assert!(app.state.proc_offset > 0);
         let lines = app.screen();
         let header = header_row(&lines);
-        assert!(lines[proc_bottom(&lines, header)].contains("┤8/8├"));
+        assert!(lines[proc_bottom(&lines, header)].contains("┤16/16├"));
         app.press("up");
         assert!(app.state.proc_offset > 0);
     }
 
     #[test]
-    fn the_title_buttons_cycle_the_sort_and_reverse_the_order() {
+    fn the_title_button_cycles_the_sort() {
         let mut app = system_tab(120, 40);
+        assert!(app.find("reverse").is_none());
         let (x, y) = app.find("cpu →").expect("sort button");
         assert!(app.ui.click(x, y, &mut app.state));
         assert_eq!(app.state.proc_sort, crate::state::ProcSort::Mem);
-        let (x, y) = app.find("reverse").expect("reverse button");
-        assert!(app.ui.click(x, y, &mut app.state));
-        assert!(app.state.proc_reverse);
+    }
+
+    #[test]
+    fn a_coding_agents_process_takes_its_tools_colour() {
+        let mut state = fixture_state();
+        state.tab = 1;
+        state.processes[1].name = "claude".into();
+        let app = App::open(state, 120, 40);
+        let (x, y) = app.find(" claude ").expect("claude row");
+        let cell = &app.buf[(x + 1, y)];
+        let clay = crate::view::palette::tool_color(crate::core::types::ToolId::Claude);
+        assert_eq!(cell.fg, crate::ui::draw::color(Some(clay)));
     }
 
     #[test]

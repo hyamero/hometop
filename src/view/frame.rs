@@ -196,6 +196,20 @@ pub fn box_inner(rect: Rect) -> Rect {
     )
 }
 
+/// The wall two joined boxes share: tees where it meets their top and bottom borders.
+pub fn draw_shared_wall(buf: &mut Buffer, right_box: Rect, wall: &Ink) {
+    if right_box.height < 2 {
+        return;
+    }
+    let (x, top) = (i32::from(right_box.x), i32::from(right_box.y));
+    let bottom = top + i32::from(right_box.height) - 1;
+    text(buf, x, top, "┬", wall, None);
+    for y in top + 1..bottom {
+        text(buf, x, y, "│", wall, None);
+    }
+    text(buf, x, bottom, "┴", wall, None);
+}
+
 pub fn menu_button() -> Button<'static> {
     Button {
         label: "menu",

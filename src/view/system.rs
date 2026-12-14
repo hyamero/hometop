@@ -1,33 +1,70 @@
-//! The System tab's boxes: cpu, mem, net, disks and proc.
+//! The System tab's boxes: cpu and gpu, mem and disks in one frame over net, and proc beside them.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use crate::core::color::mix;
 use crate::core::format::compact_bytes;
-use crate::core::num::{
-    js_max, js_min, js_number_string, js_round, pad_end, pad_start, to_fixed, utf16_len,
-};
+use crate::core::num::{js_max, js_number_string, js_round, pad_start, to_fixed, utf16_len};
 use crate::core::time::local;
-use crate::state::{State, SystemSample};
+use crate::state::{Memory, Pressure, State, SystemSample, Volume};
 use crate::ui::draw::Ink;
-use crate::ui::layout::{Dir, split};
 use crate::ui::text::{text, truncate};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
-use crate::view::braille::{BrailleOptions, draw_braille};
-use crate::view::chart::{ChartSpec, ChartStyle, Series, draw_chart, draw_legend, plot_chart};
-use crate::view::frame::{BoxTitle, Button, Segment, draw_box_frame, menu_button};
+use crate::view::braille::{braille_bits, braille_glyph};
+use crate::view::chart::{
+    ChartSpec, ChartStyle, Glow, Series, TickRow, glow, nice_ceiling, plot_chart, resample,
+};
+use crate::view::frame::{BoxTitle, Segment, box_inner, draw_box_frame};
+use crate::view::hover::{Tip, TipLine};
 use crate::view::machine::degrees;
-use crate::view::palette::{AMBER, BLUE, Inks, PANEL, PURPLE, TEAL, color_ink};
+use crate::view::palette::{
+    AMBER, BACKGROUND, BLUE, FAINT, GREEN, GRID_DOTS, Inks, MUTED, PANEL, PINK, PURPLE, RED, TEAL,
+    TEXT, WHITE, color_ink, fade, heat, ink, tint,
+};
 use crate::view::proc::draw_processes;
-use crate::view::widgets::{dot_meter, tone_ink};
+use crate::view::widgets::meter;
 
 const DATA_VOLUME: &str = "/System/Volumes/Data";
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
-const CORES_PANEL_WIDTH: i32 = 42;
-const CHART_BESIDE_COLUMNS: i32 = 80;
-const MEMORY_ROWS: i32 = 7;
-const MIN_CHART_HEIGHT: i32 = 6;
+const MIB: f64 = 1024.0 * 1024.0;
 const WAITING: &str = "collecting system stats…";
+
+const CORE_METER: i32 = 4;
+const CORE_GAP: i32 = 1;
+const CORES_BESIDE_GAP: i32 = 3;
+const CHART_BESIDE_CORES: i32 = 56;
+const LEAST_CPU_ROWS: i32 = 7;
+const TEMP_METER: i32 = 10;
+/// Degrees below the coolest reading a temperature trace starts from.
+const TEMP_SWING_FLOOR: f64 = 2.0;
+
+const MEM_ROWS: i32 = 13;
+const MEM_MAX_ROWS: i32 = 15;
+const MEM_TEXT_ROWS: i32 = 6;
+/// Which chart takes the next spare row: used, cached, free, used, cached, and round again.
+const MEM_CHART_TURNS: [usize; 5] = [0, 1, 2, 0, 1];
+
+const VOLUME_ROWS: i32 = 3;
+const BATTERY: &str = "battery";
+const NET_PANEL: i32 = 22;
+const NET_PANEL_ROWS: i32 = 9;
+const NET_CHART_LEAST: i32 = 16;
+
+const CPU_STYLE: ChartStyle = ChartStyle {
+    stacked: false,
+    ticks: &[1.0, 0.5],
+    glow: Glow::Background,
+    label_gap: 1,
+    tick_row: TickRow::Above,
+    labelled: true,
+};
+const GPU_STYLE: ChartStyle = ChartStyle {
+    labelled: false,
+    label_gap: 0,
+    ticks: &[1.0],
+    ..CPU_STYLE
+};
 
 fn share(used: f64, size: f64) -> f64 {
     if size > 0.0 { used / size * 100.0 } else { 0.0 }
@@ -41,89 +78,120 @@ fn percent(value: f64) -> String {
     format!("{}%", js_number_string(js_round(value)))
 }
 
-/// A run of `count` copies of `glyph`; a NaN or negative count is none, as in `"x".repeat`.
-fn repeated(glyph: &str, count: f64) -> String {
-    if count.is_nan() || count < 0.0 {
-        String::new()
-    } else {
-        glyph.repeat(count as usize)
+/// A percentage right-aligned in four columns, as the meters end.
+fn percent_cell(value: f64) -> String {
+    pad_start(&percent(value), 4, " ")
+}
+
+fn rate(bytes: f64) -> String {
+    format!("{}/s", compact_bytes(bytes))
+}
+
+fn temp_color(celsius: f64) -> u32 {
+    heat(((celsius - 35.0) / 65.0).clamp(0.0, 1.0))
+}
+
+fn bold_ink(color: u32) -> Ink {
+    ink(color, PANEL, true, false)
+}
+
+fn row_at(rect: Rect, y: i32) -> Rect {
+    Rect {
+        y: y.clamp(0, i32::from(u16::MAX)) as u16,
+        height: 1,
+        ..rect
     }
 }
 
-/// `x` is a JS number: NaN draws nothing, as `text` ignores a NaN column.
-fn draw_at(buf: &mut Buffer, x: f64, y: i32, value: &str, ink: &Ink) {
-    if !x.is_nan() {
-        text(buf, x.clamp(-1e6, 1e6) as i32, y, value, ink, None);
+fn right(rect: Rect) -> i32 {
+    i32::from(rect.x) + i32::from(rect.width)
+}
+
+fn put_right(buf: &mut Buffer, end: i32, y: i32, value: &str, ink: &Ink) {
+    text(buf, end - utf16_len(value) as i32, y, value, ink, None);
+}
+
+/// How an area chart shades: brightest at its top, brightest at its bottom, or flat.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shade {
+    Rising,
+    Hanging,
+    Flat,
+}
+
+/// Turns a cell's dots upside down, so an area can hang from the top of its rows.
+fn flipped(bits: u32) -> u32 {
+    const PAIRS: [(u32, u32); 4] = [(0x01, 0x40), (0x02, 0x04), (0x08, 0x80), (0x10, 0x20)];
+    PAIRS.iter().fold(0, |out, &(a, b)| {
+        out | if bits & a != 0 { b } else { 0 } | if bits & b != 0 { a } else { 0 }
+    })
+}
+
+/// `values` stretched across `rect` as braille dots under `ceiling`.
+fn draw_area(buf: &mut Buffer, rect: Rect, values: &[f64], ceiling: f64, color: u32, shade: Shade) {
+    if rect.width == 0 || rect.height == 0 || values.is_empty() {
+        return;
     }
-}
-
-fn percent_meter(buf: &mut Buffer, rect: Rect, label: &str, used: f64, look: &Inks, suffix: &str) {
-    let suffix_text = pad_start(&percent(used), 4, " ") + suffix;
-    let label_width = utf16_len(label) as i32;
-    let meter_x = i32::from(rect.x) + label_width + 1;
-    let meter_width =
-        (i32::from(rect.width) - label_width - utf16_len(&suffix_text) as i32 - 2).max(0);
-    let y = i32::from(rect.y);
-    text(buf, i32::from(rect.x), y, label, &look.muted, None);
-    let tone = tone_ink(used, PANEL);
-    let meter = Rect::new(
-        meter_x.clamp(0, i32::from(u16::MAX)) as u16,
-        rect.y,
-        meter_width as u16,
-        1,
-    );
-    dot_meter(buf, meter, used / 100.0, look);
-    text(
-        buf,
-        meter_x + meter_width + 1,
-        y,
-        &suffix_text,
-        &tone,
-        Some(rect),
-    );
-}
-
-fn core_columns(columns: i32) -> usize {
-    if columns >= 60 { 3 } else { 2 }
-}
-
-fn draw_cores(buf: &mut Buffer, rect: Rect, sample: &SystemSample, columns: usize, look: &Inks) {
-    let row = Rect { height: 1, ..rect };
-    let slots = split(row, Dir::Columns, &vec![-1; columns], 2);
-    let label_width = (sample.cpu_cores.len() as i64 - 1).to_string().len();
-    for (index, &used) in sample.cpu_cores.iter().enumerate() {
-        let line = index / columns;
-        let Some(slot) = slots.get(index % columns) else {
-            continue;
-        };
-        if line >= usize::from(rect.height) {
-            continue;
+    let rows = usize::from(rect.height);
+    let samples = resample(values, i64::from(rect.width) * 2);
+    let mut grid = braille_bits(&samples, ceiling, rows);
+    if shade == Shade::Hanging {
+        grid.reverse();
+        for line in &mut grid {
+            for bits in line.iter_mut() {
+                *bits = flipped(*bits);
+            }
         }
-        let slot = Rect {
-            y: rect.y + line as u16,
-            ..*slot
+    }
+    for (row, line) in grid.iter().enumerate() {
+        let tone = match shade {
+            Shade::Rising => glow(color, row, rows),
+            Shade::Hanging => glow(color, rows - 1 - row, rows),
+            Shade::Flat => color,
         };
-        let label = pad_start(&index.to_string(), label_width, " ");
-        percent_meter(buf, slot, &label, used, look, "");
+        for (cell, &bits) in line.iter().enumerate() {
+            if bits != 0 {
+                let glyph = braille_glyph(bits).to_string();
+                let (x, y) = (
+                    i32::from(rect.x) + cell as i32,
+                    i32::from(rect.y) + row as i32,
+                );
+                text(buf, x, y, &glyph, &color_ink(tone), None);
+            }
+        }
     }
 }
 
-fn cpu_series(state: &State, sample: &SystemSample) -> Vec<Series> {
-    let mut series = vec![Series {
-        name: "CPU".to_string(),
-        color: BLUE,
-        values: state.cpu_history.clone(),
-        legend: Some(format!("CPU {}", percent(sample.cpu_total))),
-    }];
-    if let Some(gpu) = sample.gpu.filter(|_| !state.gpu_history.is_empty()) {
-        series.push(Series {
-            name: "GPU".to_string(),
-            color: PURPLE,
-            values: state.gpu_history.clone(),
-            legend: Some(format!("GPU {}", percent(gpu))),
-        });
+/// A ceiling a little over the peak, so a chart of small shares still shows its shape.
+fn headroom(values: &[f64]) -> f64 {
+    js_max(1.0, peak(values.iter().copied()) * 1.15)
+}
+
+/// `values` measured from just under their lowest, with the ceiling to plot them under.
+fn swing(values: &[f64]) -> (Vec<f64>, f64) {
+    let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let floor = low - TEMP_SWING_FLOOR;
+    let lifted: Vec<f64> = values.iter().map(|value| value - floor).collect();
+    let ceiling = headroom(&lifted);
+    (lifted, ceiling)
+}
+
+fn spark(buf: &mut Buffer, rect: Rect, values: &[f64], ceiling: f64, color: u32) {
+    draw_area(
+        buf,
+        Rect { height: 1, ..rect },
+        values,
+        ceiling,
+        color,
+        Shade::Flat,
+    );
+}
+
+fn dotted_line(buf: &mut Buffer, x: i32, y: i32, width: i32) {
+    let dots = color_ink(GRID_DOTS);
+    for column in (x + 1..x + width).step_by(2) {
+        text(buf, column, y, "·", &dots, None);
     }
-    series
 }
 
 fn clock_time(ms: f64) -> String {
@@ -152,6 +220,142 @@ fn point_label(state: &State, sample: &SystemSample, points: usize) -> impl Fn(u
     move |index| clock_time(at - (points as f64 - 1.0 - index as f64) * every)
 }
 
+fn history_chart(
+    out: &mut Surface,
+    rect: Rect,
+    state: &State,
+    sample: &SystemSample,
+    series: Series,
+    style: ChartStyle,
+    look: &Inks,
+) {
+    let points = series.values.len();
+    let label = point_label(state, sample, points);
+    let axis = if style.labelled {
+        history_axis(points, state.config.interval_ms.ms() as f64)
+    } else {
+        Vec::new()
+    };
+    let spec = ChartSpec {
+        series: vec![series],
+        format: &percent,
+        point_label: &label,
+        axis,
+        ceiling: Some(100.0),
+        extra: None,
+        style,
+    };
+    plot_chart(out.buf, out.hover, rect, &spec, look);
+}
+
+fn accent_title<'a>(
+    number: u32,
+    name: &'a str,
+    accent: u32,
+    right: Vec<Segment<'a>>,
+) -> BoxTitle<'a> {
+    BoxTitle {
+        number: Some(number),
+        name,
+        right,
+        accent: Some(accent),
+        ..BoxTitle::default()
+    }
+}
+
+/// The cpu box's label: the chip, its cores, its fans and how busy it is.
+fn cpu_label(sample: &SystemSample) -> String {
+    let mut parts: Vec<String> = sample.cpu_name.iter().cloned().collect();
+    parts.push(format!("{} cores", sample.cpu_cores.len()));
+    if !sample.fans.is_empty() {
+        let mean = sample.fans.iter().sum::<f64>() / sample.fans.len() as f64;
+        parts.push(format!("fans {} rpm", js_number_string(js_round(mean))));
+    }
+    parts.push(percent(sample.cpu_total));
+    parts.join(" · ")
+}
+
+fn label_width(cores: usize) -> i32 {
+    (cores.saturating_sub(1).to_string().len() as i32).max(2)
+}
+
+fn core_entry(cores: usize) -> i32 {
+    label_width(cores) + 1 + CORE_METER + 4
+}
+
+fn draw_core(buf: &mut Buffer, x: i32, y: i32, index: usize, used: f64, cores: usize) {
+    let label = pad_start(&index.to_string(), label_width(cores) as usize, " ");
+    let mut cursor = text(buf, x, y, &label, &color_ink(FAINT), None) + 1;
+    let bar = Rect::new(cursor.max(0) as u16, y.max(0) as u16, CORE_METER as u16, 1);
+    meter(buf, bar, used / 100.0, PANEL);
+    cursor += CORE_METER;
+    let busy = fade(1.0 - used / 45.0, TEXT);
+    text(buf, cursor, y, &percent_cell(used), &color_ink(busy), None);
+}
+
+/// Cores in `columns` columns, counting down each column first.
+fn draw_core_columns(buf: &mut Buffer, rect: Rect, sample: &SystemSample, columns: usize) -> i32 {
+    let cores = sample.cpu_cores.len();
+    let rows = cores.div_ceil(columns.max(1)).max(1);
+    let step = core_entry(cores) + CORE_GAP;
+    for (index, &used) in sample.cpu_cores.iter().enumerate() {
+        let (column, row) = (index / rows, index % rows);
+        if row >= usize::from(rect.height) {
+            continue;
+        }
+        let x = i32::from(rect.x) + column as i32 * step;
+        draw_core(buf, x, i32::from(rect.y) + row as i32, index, used, cores);
+    }
+    rows as i32
+}
+
+fn load_text(sample: &SystemSample) -> Option<String> {
+    let load = sample.load?;
+    Some(format!(
+        "load {}",
+        load.map(|value| to_fixed(value, 2)).join(" ")
+    ))
+}
+
+/// The rows under the cores: the temperature meter and its history, then the load.
+fn cpu_extras(state: &State, sample: &SystemSample) -> i32 {
+    let temps = state.temps.and_then(|temps| temps.cpu).map_or(0, |_| 2);
+    temps + i32::from(sample.load.is_some())
+}
+
+fn draw_cpu_extras(buf: &mut Buffer, rect: Rect, state: &State, sample: &SystemSample) {
+    let (x, mut y) = (i32::from(rect.x), i32::from(rect.y));
+    let bottom = y + i32::from(rect.height);
+    let width = i32::from(rect.width);
+    if let Some(cpu) = state.temps.and_then(|temps| temps.cpu) {
+        if y < bottom {
+            let cursor = text(buf, x, y, "temp", &color_ink(MUTED), None) + 1;
+            let bar = Rect::new(cursor as u16, y as u16, TEMP_METER as u16, 1);
+            meter(buf, bar, (cpu.mean - 20.0) / 80.0, PANEL);
+            let heat = bold_ink(temp_color(cpu.mean));
+            text(
+                buf,
+                cursor + TEMP_METER + 1,
+                y,
+                &degrees(cpu.mean),
+                &heat,
+                None,
+            );
+            y += 1;
+        }
+        if y < bottom && !state.cpu_temp_history.is_empty() {
+            let tone = mix(temp_color(cpu.mean), BACKGROUND, 0.3);
+            let line = Rect::new(x as u16, y as u16, width as u16, 1);
+            let (swing, ceiling) = swing(&state.cpu_temp_history);
+            spark(buf, line, &swing, ceiling, tone);
+            y += 1;
+        }
+    }
+    if let Some(load) = load_text(sample).filter(|_| y < bottom) {
+        text(buf, x, y, &load, &color_ink(FAINT), Some(rect));
+    }
+}
+
 fn draw_cpu(
     out: &mut Surface,
     rect: Rect,
@@ -160,67 +364,221 @@ fn draw_cpu(
     sample: &SystemSample,
     look: &Inks,
 ) {
-    let series = cpu_series(state, sample);
-    let temp_label = state
-        .temps
-        .and_then(|temps| temps.cpu)
-        .map(|cpu| format!("{} max {}", degrees(cpu.mean), degrees(cpu.max)));
-    let mut buttons = vec![menu_button()];
-    buttons.extend(temp_label.as_deref().map(|label| Button {
-        label,
-        ..Button::default()
-    }));
-    let title = BoxTitle {
-        number: Some(number),
-        name: "cpu",
-        buttons,
-        ..BoxTitle::default()
-    };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks);
-    draw_legend(out.buf, rect, inner.title_end, &series, look);
-    let inner = inner.rect;
-    if i32::from(inner.width) < CHART_BESIDE_COLUMNS {
-        let columns = core_columns(i32::from(inner.width));
-        draw_cores(out.buf, inner, sample, columns, look);
+    let label = cpu_label(sample);
+    let title = accent_title(number, "cpu", GREEN, vec![Segment::muted(&label)]);
+    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let cores = sample.cpu_cores.len();
+    let width = i32::from(inner.width);
+    let panel = 2 * core_entry(cores) + CORE_GAP;
+    if width >= CHART_BESIDE_CORES {
+        let chart_width = width - panel - CORES_BESIDE_GAP;
+        let chart = Rect {
+            width: chart_width as u16,
+            ..inner
+        };
+        let series = Series {
+            name: "CPU".to_string(),
+            color: GREEN,
+            values: state.cpu_history.clone(),
+            legend: None,
+        };
+        history_chart(out, chart, state, sample, series, CPU_STYLE, look);
+        let side = Rect {
+            x: (right(inner) - panel) as u16,
+            width: panel as u16,
+            ..inner
+        };
+        let rows = draw_core_columns(out.buf, side, sample, 2);
+        let below = Rect {
+            y: side.y + rows as u16,
+            height: side.height.saturating_sub(rows as u16),
+            ..side
+        };
+        draw_cpu_extras(out.buf, below, state, sample);
         return;
     }
-    let halves = split(inner, Dir::Columns, &[-1, CORES_PANEL_WIDTH], 3);
-    if let Some(&cores) = halves.get(1) {
-        draw_cores(out.buf, cores, sample, 2, look);
+    let columns = ((width + CORE_GAP) / (core_entry(cores) + CORE_GAP)).max(1) as usize;
+    let rows = draw_core_columns(out.buf, inner, sample, columns);
+    let y = i32::from(inner.y) + rows;
+    if y < right_bottom(inner) {
+        let mut parts = Vec::new();
+        if let Some(cpu) = state.temps.and_then(|temps| temps.cpu) {
+            parts.push(format!("temp {}", degrees(cpu.mean)));
+        }
+        parts.extend(load_text(sample));
+        text(
+            out.buf,
+            i32::from(inner.x),
+            y,
+            &parts.join(" · "),
+            &look.faint,
+            Some(inner),
+        );
     }
-    let Some(&chart) = halves.first() else {
-        return;
-    };
-    let points = series
-        .iter()
-        .map(|entry| entry.values.len())
-        .max()
-        .unwrap_or(0);
-    let label = point_label(state, sample, points);
-    let spec = ChartSpec {
-        series,
-        format: &percent,
-        point_label: &label,
-        axis: history_axis(points, state.config.interval_ms.ms() as f64),
-        ceiling: Some(100.0),
-        extra: None,
-        style: ChartStyle::CLASSIC,
-    };
-    plot_chart(out.buf, out.hover, chart, &spec, look);
+}
+
+fn right_bottom(rect: Rect) -> i32 {
+    i32::from(rect.y) + i32::from(rect.height)
 }
 
 fn cpu_rows(state: &State, columns: i32) -> i32 {
-    let cores = state
-        .system
-        .as_ref()
-        .map_or(1, |sample| sample.cpu_cores.len()) as i32;
-    let inner = columns - 4;
-    let per_row = if inner < CHART_BESIDE_COLUMNS {
-        core_columns(inner) as i32
-    } else {
-        2
+    let Some(sample) = &state.system else {
+        return LEAST_CPU_ROWS + 2;
     };
-    2 + (cores + per_row - 1).div_euclid(per_row).max(4)
+    let cores = sample.cpu_cores.len().max(1) as i32;
+    let inner = columns - 4;
+    let extras = cpu_extras(state, sample);
+    if inner >= CHART_BESIDE_CORES {
+        return ((cores + 1) / 2 + extras).max(LEAST_CPU_ROWS) + 2;
+    }
+    let entry = core_entry(cores as usize) + CORE_GAP;
+    let per_row = ((inner + CORE_GAP) / entry).max(1);
+    (cores + per_row - 1) / per_row + i32::from(extras > 0) + 2
+}
+
+fn gpu_label(sample: &SystemSample) -> String {
+    let mut parts: Vec<String> = sample
+        .gpu_cores
+        .iter()
+        .map(|cores| format!("{cores} cores"))
+        .collect();
+    parts.extend(sample.gpu.map(percent));
+    parts.join(" · ")
+}
+
+fn gpu_clock(sample: &SystemSample) -> Option<String> {
+    let clock = sample
+        .gpu_mhz
+        .map(|mhz| format!("{} GHz", to_fixed(mhz / 1000.0, 1)));
+    let power = sample
+        .gpu_watts
+        .map(|watts| format!("{} W", to_fixed(watts, 1)));
+    let parts: Vec<String> = clock.into_iter().chain(power).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+fn draw_gpu(
+    out: &mut Surface,
+    rect: Rect,
+    number: u32,
+    state: &State,
+    sample: &SystemSample,
+    look: &Inks,
+) {
+    let label = gpu_label(sample);
+    let title = accent_title(number, "gpu", PURPLE, vec![Segment::muted(&label)]);
+    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let (x, top) = (i32::from(inner.x), i32::from(inner.y));
+    let Some(used) = sample.gpu else {
+        text(out.buf, x, top, "no GPU reading", &look.faint, Some(inner));
+        return;
+    };
+    let clock = gpu_clock(sample);
+    let mut bottom = right_bottom(inner);
+    if let Some(clock) = clock.filter(|_| inner.height >= 2) {
+        bottom -= 1;
+        text(out.buf, x, bottom, &clock, &look.faint, Some(inner));
+    }
+    bottom -= 1;
+    let width = i32::from(inner.width);
+    text(out.buf, x, bottom, "usage", &look.muted, Some(inner));
+    let bar_width = (width - 9 - 5).max(0);
+    meter(
+        out.buf,
+        Rect::new((x + 9) as u16, bottom as u16, bar_width as u16, 1),
+        used / 100.0,
+        PANEL,
+    );
+    put_right(
+        out.buf,
+        right(inner),
+        bottom,
+        &percent_cell(used),
+        &look.plain,
+    );
+    let chart_rows = bottom - top;
+    if chart_rows >= 2 {
+        let chart = Rect {
+            height: chart_rows as u16,
+            ..inner
+        };
+        dotted_line(out.buf, x, top, width);
+        let series = Series {
+            name: "GPU".to_string(),
+            color: PURPLE,
+            values: state.gpu_history.clone(),
+            legend: None,
+        };
+        history_chart(out, chart, state, sample, series, GPU_STYLE, look);
+    }
+}
+
+fn pressure_label(pressure: Option<Pressure>) -> Option<Segment<'static>> {
+    let (word, color) = match pressure? {
+        Pressure::Normal => ("normal", MUTED),
+        Pressure::Warn => ("warn", AMBER),
+        Pressure::Critical => ("critical", RED),
+    };
+    Some(Segment {
+        text: format!("pressure {word}").into(),
+        color,
+    })
+}
+
+/// A label on the left, a value ending five columns from the right and a percentage after it.
+fn value_row(
+    buf: &mut Buffer,
+    rect: Rect,
+    y: i32,
+    label: &str,
+    value: &str,
+    used: Option<f64>,
+    look: &Inks,
+) {
+    text(buf, i32::from(rect.x), y, label, &look.muted, None);
+    let end = right(rect) - if used.is_some() { 5 } else { 0 };
+    put_right(buf, end, y, value, &look.plain);
+    if let Some(used) = used {
+        put_right(buf, right(rect), y, &percent_cell(used), &look.plain);
+    }
+}
+
+/// How many of the spare rows each memory chart takes: used, cached and free.
+fn mem_chart_rows(spare: i32) -> [i32; 3] {
+    let mut rows = [0; 3];
+    for turn in 0..spare.max(0) as usize {
+        rows[MEM_CHART_TURNS[turn % MEM_CHART_TURNS.len()]] += 1;
+    }
+    rows
+}
+
+fn memory_parts(memory: &Memory) -> [String; 3] {
+    [
+        ("app", memory.app),
+        ("wired", memory.wired),
+        ("cmp", memory.compressed),
+    ]
+    .map(|(name, bytes)| format!("{name} {}", to_fixed(bytes / GIB, 1)))
+}
+
+/// Parts two spaces apart, or one when that's all the room there is.
+fn fitted(parts: &[String], width: i32) -> String {
+    let wide = parts.join("  ");
+    if utf16_len(&wide) as i32 <= width {
+        wide
+    } else {
+        parts.join(" ")
+    }
+}
+
+fn swap_text(sample: &SystemSample) -> String {
+    let memory = &sample.memory;
+    format!(
+        "{} / {}G · {}/s",
+        to_fixed(memory.swap_used / GIB, 1),
+        to_fixed(memory.swap_total / GIB, 1),
+        js_number_string(js_round(sample.swap_rate))
+    )
 }
 
 fn draw_memory(
@@ -231,80 +589,389 @@ fn draw_memory(
     sample: &SystemSample,
     look: &Inks,
 ) {
+    let right_label: Vec<Segment> = pressure_label(sample.pressure).into_iter().collect();
+    let title = accent_title(number, "mem", BLUE, right_label);
+    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
     let memory = &sample.memory;
-    let right = format!(
-        "{}/{}G",
+    let height = i32::from(inner.height);
+    let full = height >= MEM_TEXT_ROWS;
+    let charts = mem_chart_rows(height - MEM_TEXT_ROWS);
+    let mut y = i32::from(inner.y);
+    let used = format!(
+        "{} of {}G",
         gib(memory.used),
         js_number_string(js_round(memory.total / GIB))
     );
-    let title = BoxTitle {
-        number: Some(number),
-        name: "mem",
-        right: vec![Segment::muted(&right)],
-        ..BoxTitle::default()
-    };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
-    let (left, top) = (f64::from(inner.x), i32::from(inner.y));
-    let end = left + f64::from(inner.width);
-    let parts = [
-        (memory.app, BLUE, "app"),
-        (memory.wired, AMBER, "wired"),
-        (memory.compressed, PURPLE, "compressed"),
-        (memory.cached, TEAL, "cached"),
-    ];
-    let mut x = left;
-    for &(bytes, color, _) in &parts {
-        let width = js_round(bytes / js_max(1.0, memory.total) * f64::from(inner.width));
-        let run = repeated("━", js_max(0.0, js_min(width, end - x)));
-        draw_at(out.buf, x, top, &run, &color_ink(color));
-        x += width;
-    }
-    if x < end {
-        draw_at(out.buf, x, top, &repeated("─", end - x), &look.track);
-    }
-    let mut legend: Vec<(String, String, Ink)> = parts
-        .iter()
-        .map(|&(bytes, color, label)| (label.to_string(), gib(bytes), color_ink(color)))
-        .collect();
-    legend.push(("free".to_string(), gib(memory.free), look.faint));
-    let swap = format!("{}/{}", gib(memory.swap_used), gib(memory.swap_total));
-    legend.push(("swap".to_string(), swap, look.faint));
-    let rows = i32::from(inner.height);
-    let legend_columns: usize = if rows > legend.len() as i32 { 1 } else { 2 };
-    let slots = split(
-        Rect { height: 1, ..inner },
-        Dir::Columns,
-        &vec![-1; legend_columns],
-        2,
+    value_row(
+        out.buf,
+        inner,
+        y,
+        "used",
+        &used,
+        Some(share(memory.used, memory.total)),
+        look,
     );
-    for (index, (label, value, color)) in legend.iter().enumerate() {
-        let Some(slot) = slots.get(index % legend_columns) else {
-            continue;
-        };
-        let y = top + 1 + (index / legend_columns) as i32;
-        if y >= top + rows {
-            continue;
-        }
-        let slot_x = i32::from(slot.x);
-        text(out.buf, slot_x, y, "● ", color, None);
-        text(out.buf, slot_x + 2, y, label, &look.muted, None);
-        let value_x = slot_x + i32::from(slot.width) - utf16_len(value) as i32;
-        text(out.buf, value_x, y, value, &look.plain, None);
-    }
-    let legend_rows = 1 + legend.len().div_ceil(legend_columns) as i32;
-    let strip_rows = rows - legend_rows;
-    if strip_rows > 0 {
-        let strip = Rect {
-            y: inner.y + legend_rows as u16,
-            height: strip_rows as u16,
-            ..inner
-        };
-        draw_braille(
+    y += 1;
+    if height >= MEM_TEXT_ROWS - 1 {
+        let parts = fitted(&memory_parts(memory), i32::from(inner.width));
+        text(
             out.buf,
-            strip,
-            &state.mem_history,
-            &BrailleOptions::new(100.0),
+            i32::from(inner.x),
+            y,
+            &parts,
+            &look.faint,
+            Some(inner),
         );
+        y += 1;
+    }
+    let area =
+        |buf: &mut Buffer, y: &mut i32, rows: i32, values: &[f64], color: u32, shade: Shade| {
+            if rows > 0 {
+                let rect = Rect {
+                    y: *y as u16,
+                    height: rows as u16,
+                    ..inner
+                };
+                draw_area(buf, rect, values, headroom(values), color, shade);
+                *y += rows;
+            }
+        };
+    area(
+        out.buf,
+        &mut y,
+        charts[0],
+        &state.mem_history,
+        BLUE,
+        Shade::Rising,
+    );
+    let cached = share(memory.cached, memory.total);
+    value_row(
+        out.buf,
+        inner,
+        y,
+        "cached",
+        &gib(memory.cached),
+        Some(cached),
+        look,
+    );
+    y += 1;
+    area(
+        out.buf,
+        &mut y,
+        charts[1],
+        &state.cached_history,
+        TEAL,
+        Shade::Rising,
+    );
+    let free = share(memory.free, memory.total);
+    value_row(
+        out.buf,
+        inner,
+        y,
+        "free",
+        &gib(memory.free),
+        Some(free),
+        look,
+    );
+    y += 1;
+    area(
+        out.buf,
+        &mut y,
+        charts[2],
+        &state.free_history,
+        FAINT,
+        Shade::Flat,
+    );
+    let swap_y = if full { right_bottom(inner) - 1 } else { y };
+    if swap_y < right_bottom(inner) {
+        value_row(
+            out.buf,
+            inner,
+            swap_y,
+            "swap",
+            &swap_text(sample),
+            None,
+            look,
+        );
+    }
+}
+
+pub fn volume_name(mount: &str) -> &str {
+    if mount == DATA_VOLUME {
+        "/"
+    } else {
+        mount.strip_prefix("/Volumes/").unwrap_or(mount)
+    }
+}
+
+/// `used/size` with the unit written once when both share it: `300/494G`.
+fn space_text(volume: &Volume) -> String {
+    let (used, size) = (compact_bytes(volume.used), compact_bytes(volume.size));
+    match (used.chars().last(), size.chars().last()) {
+        (Some(a), Some(b)) if a == b && !a.is_ascii_digit() => {
+            format!("{}/{size}", &used[..used.len() - a.len_utf8()])
+        }
+        _ => format!("{used}/{size}"),
+    }
+}
+
+/// The lines under the volumes: the SSD's temperature with the disks' rates, then the battery.
+fn disk_footer(state: &State, sample: &SystemSample, width: i32) -> Vec<Vec<(String, Ink)>> {
+    let faint = color_ink(FAINT);
+    let mut lines = Vec::new();
+    let mut ssd: Vec<(String, Ink)> = Vec::new();
+    if let Some(celsius) = state.temps.and_then(|temps| temps.ssd) {
+        ssd.push(("ssd ".into(), color_ink(MUTED)));
+        ssd.push((degrees(celsius), bold_ink(temp_color(celsius))));
+    }
+    if let (Some(read), Some(write)) = (sample.disk_read, sample.disk_write) {
+        let lead = if ssd.is_empty() { "" } else { " · " };
+        let (read, write) = (compact_bytes(read), compact_bytes(write));
+        ssd.push((format!("{lead}r {read} · w {write}"), faint));
+    }
+    if !ssd.is_empty() {
+        lines.push(ssd);
+    }
+    if let Some(battery) = sample.battery {
+        let mut line = vec![(format!(" {}%", js_number_string(battery.percent)), faint)];
+        if battery.charging {
+            line.push((" · charging".into(), faint));
+        } else if let Some(minutes) = battery.minutes_left {
+            let minutes = js_round(minutes) as i64;
+            line.push((format!(" · {}h{:02}m", minutes / 60, minutes % 60), faint));
+        }
+        if let Some(celsius) = state.temps.and_then(|temps| temps.battery) {
+            line.push((" · ".into(), faint));
+            line.push((degrees(celsius), color_ink(temp_color(celsius))));
+        }
+        let rest: i32 = line.iter().map(|(part, _)| utf16_len(part) as i32).sum();
+        let label = if rest + BATTERY.len() as i32 <= width {
+            BATTERY
+        } else {
+            "bat"
+        };
+        line.insert(0, (label.into(), faint));
+        lines.push(line);
+    }
+    lines
+}
+
+fn io_ceiling(values: &[f64]) -> f64 {
+    js_max(
+        MIB,
+        nice_ceiling(values.iter().fold(0.0, |top, &value| js_max(top, value))),
+    )
+}
+
+fn draw_volume(
+    buf: &mut Buffer,
+    inner: Rect,
+    y: i32,
+    rows: i32,
+    volume: &Volume,
+    state: &State,
+    look: &Inks,
+) {
+    let (x, width) = (i32::from(inner.x), i32::from(inner.width));
+    let used = share(volume.used, volume.size);
+    let space = space_text(volume);
+    let name_room = width - utf16_len(&space) as i32 - 1;
+    let name = truncate(volume_name(&volume.mount), name_room.max(1));
+    if rows == 1 {
+        let name_width = width.min(8);
+        text(
+            buf,
+            x,
+            y,
+            &truncate(&name, name_width - 1),
+            &look.bold,
+            None,
+        );
+        let bar_width = (width - name_width - 5 - utf16_len(&space) as i32 - 1).max(0);
+        meter(
+            buf,
+            Rect::new((x + name_width) as u16, y as u16, bar_width as u16, 1),
+            used / 100.0,
+            PANEL,
+        );
+        text(
+            buf,
+            x + name_width + bar_width,
+            y,
+            &percent_cell(used),
+            &look.plain,
+            None,
+        );
+        put_right(buf, right(inner), y, &space, &look.muted);
+        return;
+    }
+    text(buf, x, y, &name, &look.bold, None);
+    put_right(buf, right(inner), y, &space, &look.muted);
+    let mut bar_y = y + 1;
+    if rows >= VOLUME_ROWS {
+        text(buf, x, bar_y, "io", &look.faint, None);
+        let history = state
+            .disk_io_history
+            .get(&volume.mount)
+            .map_or(&[][..], Vec::as_slice);
+        let line = Rect::new((x + 3) as u16, bar_y as u16, (width - 3).max(0) as u16, 1);
+        spark(
+            buf,
+            line,
+            history,
+            io_ceiling(history),
+            mix(AMBER, BACKGROUND, 0.45),
+        );
+        bar_y += 1;
+    }
+    let bar = Rect::new(x as u16, bar_y as u16, (width - 5).max(0) as u16, 1);
+    meter(buf, bar, used / 100.0, PANEL);
+    put_right(buf, right(inner), bar_y, &percent_cell(used), &look.plain);
+}
+
+/// Rows a volume takes, and whether a blank row parts the volumes from the lines under them.
+fn volume_plan(height: i32, volumes: i32, footer: i32) -> (i32, bool) {
+    for rows in [VOLUME_ROWS, 2, 1] {
+        let needed = volumes * rows + footer;
+        if needed < height && footer > 0 {
+            return (rows, true);
+        }
+        if needed <= height {
+            return (rows, false);
+        }
+    }
+    (1, false)
+}
+
+fn disks_rows(state: &State, sample: &SystemSample) -> i32 {
+    let footer = disk_footer(state, sample, i32::MAX).len() as i32;
+    sample.volumes.len() as i32 * VOLUME_ROWS + footer + i32::from(footer > 0) + 2
+}
+
+fn draw_disks(
+    out: &mut Surface,
+    rect: Rect,
+    number: u32,
+    state: &State,
+    sample: &SystemSample,
+    look: &Inks,
+) {
+    let title = accent_title(number, "disks", AMBER, Vec::new());
+    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let footer = disk_footer(state, sample, i32::from(inner.width));
+    let height = i32::from(inner.height);
+    let count = sample.volumes.len() as i32;
+    let (rows, gap) = volume_plan(height, count, footer.len() as i32);
+    let mut y = i32::from(inner.y);
+    let bottom = right_bottom(inner);
+    for volume in &sample.volumes {
+        if y + rows > bottom {
+            break;
+        }
+        draw_volume(out.buf, inner, y, rows, volume, state, look);
+        y += rows;
+    }
+    y += i32::from(gap);
+    for line in footer {
+        if y >= bottom {
+            break;
+        }
+        let mut x = i32::from(inner.x);
+        for (part, ink) in &line {
+            x = text(out.buf, x, y, part, ink, Some(row_at(inner, y)));
+        }
+        y += 1;
+    }
+}
+
+fn peak(values: impl Iterator<Item = f64>) -> f64 {
+    values.fold(0.0, js_max)
+}
+
+struct NetLine {
+    arrow: Option<(&'static str, u32)>,
+    label: &'static str,
+    value: String,
+}
+
+/// The download and upload figures beside the net chart, most wanted first when rows run short.
+fn net_lines(state: &State, sample: &SystemSample, rows: i32) -> Vec<Option<NetLine>> {
+    let top_in = peak(state.net_history.iter().map(|point| point.inbound));
+    let top_out = peak(state.net_history.iter().map(|point| point.outbound));
+    let line = |arrow, label, value| {
+        Some(NetLine {
+            arrow,
+            label,
+            value,
+        })
+    };
+    let down = Some(("↓", BLUE));
+    let up = Some(("↑", PURPLE));
+    let full = vec![
+        line(down, "now", rate(sample.net_in)),
+        line(None, "top", rate(top_in)),
+        line(None, "boot", compact_bytes(sample.net_received)),
+        None,
+        line(up, "now", rate(sample.net_out)),
+        line(None, "top", rate(top_out)),
+        line(None, "boot", compact_bytes(sample.net_sent)),
+    ];
+    let keep: &[usize] = match rows {
+        7.. => &[0, 1, 2, 3, 4, 5, 6],
+        6 => &[0, 1, 2, 4, 5, 6],
+        4 | 5 => &[0, 1, 4, 5],
+        2 | 3 => &[0, 4],
+        _ => &[],
+    };
+    full.into_iter()
+        .enumerate()
+        .filter(|(index, _)| keep.contains(index))
+        .map(|(_, line)| line)
+        .collect()
+}
+
+fn draw_net_panel(
+    buf: &mut Buffer,
+    panel: Rect,
+    state: &State,
+    sample: &SystemSample,
+    look: &Inks,
+) {
+    let (x, top) = (i32::from(panel.x), i32::from(panel.y));
+    let (width, height) = (i32::from(panel.width), i32::from(panel.height));
+    let bottom = top + height - 1;
+    let edge = color_ink(tint(TEAL));
+    let heading = bold_ink(WHITE);
+    let tab = |buf: &mut Buffer, y: i32, open: &str, name: &str, close: &str| {
+        let mut cursor = text(buf, x, y, &format!("{open}─┤"), &edge, None);
+        cursor = text(buf, cursor, y, name, &heading, None);
+        cursor = text(buf, cursor, y, "├", &edge, None);
+        let rule = "─".repeat((x + width - 1 - cursor).max(0) as usize);
+        cursor = text(buf, cursor, y, &rule, &edge, None);
+        text(buf, cursor, y, close, &edge, None);
+    };
+    tab(buf, top, "╭", "download", "╮");
+    tab(buf, bottom, "╰", "upload", "╯");
+    for y in top + 1..bottom {
+        text(buf, x, y, "│", &edge, None);
+        text(buf, x + width - 1, y, "│", &edge, None);
+    }
+    for (index, line) in net_lines(state, sample, height - 2).into_iter().enumerate() {
+        let Some(line) = line else {
+            continue;
+        };
+        let y = top + 1 + index as i32;
+        if let Some((arrow, color)) = line.arrow {
+            text(buf, x + 2, y, arrow, &color_ink(color), None);
+        }
+        let now = line.label == "now";
+        let (label_ink, value_ink) = if now {
+            (look.plain, bold_ink(TEXT))
+        } else {
+            (look.muted, look.muted)
+        };
+        text(buf, x + 4, y, line.label, &label_ink, None);
+        put_right(buf, x + width - 2, y, &line.value, &value_ink);
     }
 }
 
@@ -316,147 +983,99 @@ fn draw_network(
     sample: &SystemSample,
     look: &Inks,
 ) {
-    let series = vec![
-        Series {
-            name: "download".to_string(),
-            color: BLUE,
-            values: state
-                .net_history
-                .iter()
-                .map(|point| point.inbound)
-                .collect(),
-            legend: Some(format!("↓ {}/s", compact_bytes(sample.net_in))),
-        },
-        Series {
-            name: "upload".to_string(),
-            color: TEAL,
-            values: state
-                .net_history
-                .iter()
-                .map(|point| point.outbound)
-                .collect(),
-            legend: Some(format!("↑ {}/s", compact_bytes(sample.net_out))),
-        },
-    ];
-    let points = state.net_history.len();
-    let label = point_label(state, sample, points);
-    let format = |value: f64| format!("{}/s", compact_bytes(value));
-    let spec = ChartSpec {
-        series,
-        format: &format,
-        point_label: &label,
-        axis: history_axis(points, state.config.interval_ms.ms() as f64),
-        ceiling: None,
-        extra: None,
-        style: ChartStyle::CLASSIC,
+    let (width, height) = {
+        let inner = box_inner(rect);
+        (i32::from(inner.width), i32::from(inner.height))
     };
-    let title = BoxTitle {
-        number: Some(number),
-        name: "net",
-        ..BoxTitle::default()
-    };
-    draw_chart(out.buf, out.clicks, out.hover, rect, &title, &spec, look);
-}
-
-pub fn volume_name(mount: &str) -> &str {
-    if mount == DATA_VOLUME {
-        "/"
+    let with_panel = width >= NET_PANEL + 2 + NET_CHART_LEAST && height >= 4;
+    let rates = format!("↓ {}  ↑ {}", rate(sample.net_in), rate(sample.net_out));
+    let right = if with_panel {
+        Vec::new()
     } else {
-        mount.strip_prefix("/Volumes/").unwrap_or(mount)
-    }
-}
-
-fn draw_disks(
-    out: &mut Surface,
-    rect: Rect,
-    number: u32,
-    state: &State,
-    sample: &SystemSample,
-    look: &Inks,
-) {
-    let ssd = state.temps.and_then(|temps| temps.ssd);
-    let ssd_label = ssd.map(|ssd| format!("ssd {}", degrees(ssd)));
-    let title = BoxTitle {
-        number: Some(number),
-        name: "disks",
-        buttons: ssd_label
-            .as_deref()
-            .map(|label| Button {
-                label,
-                ..Button::default()
-            })
-            .into_iter()
-            .collect(),
-        ..BoxTitle::default()
+        vec![Segment::muted(&rates)]
     };
+    let title = accent_title(number, "net", TEAL, right);
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
-    let widest = sample
-        .volumes
-        .iter()
-        .map(|volume| utf16_len(volume_name(&volume.mount)))
-        .fold(4, usize::max);
-    let name_width = widest.min(14);
-    for (index, volume) in sample.volumes.iter().enumerate() {
-        if index >= usize::from(inner.height) {
-            break;
-        }
-        let size = format!(
-            " {}/{}",
-            compact_bytes(volume.used),
-            compact_bytes(volume.size)
+    let (x, top) = (i32::from(inner.x), i32::from(inner.y));
+    let chart_width = if with_panel {
+        width - NET_PANEL - 2
+    } else {
+        width
+    };
+    if with_panel {
+        let rows = height.min(NET_PANEL_ROWS);
+        let panel = Rect::new(
+            (x + width - NET_PANEL) as u16,
+            top as u16,
+            NET_PANEL as u16,
+            rows as u16,
         );
-        let row = Rect {
-            y: inner.y + index as u16,
-            height: 1,
-            ..inner
-        };
-        let name = truncate(volume_name(&volume.mount), name_width as i32);
-        let label = pad_end(&name, name_width, " ");
-        percent_meter(
-            out.buf,
-            row,
-            &label,
-            share(volume.used, volume.size),
-            look,
-            &size,
-        );
+        draw_net_panel(out.buf, panel, state, sample, look);
     }
-    let row = i32::from(inner.y) + sample.volumes.len() as i32;
-    let Some(battery) = sample
-        .battery
-        .filter(|_| row < i32::from(inner.y) + i32::from(inner.height))
-    else {
+    if height < 2 || chart_width < 2 {
+        return;
+    }
+    dotted_line(out.buf, x, top, chart_width);
+    let rising = height / 2 + 1;
+    let inbound: Vec<f64> = state
+        .net_history
+        .iter()
+        .map(|point| point.inbound)
+        .collect();
+    let outbound: Vec<f64> = state
+        .net_history
+        .iter()
+        .map(|point| point.outbound)
+        .collect();
+    let chart = |y: i32, rows: i32| Rect::new(x as u16, y as u16, chart_width as u16, rows as u16);
+    let ceiling = |values: &[f64]| nice_ceiling(peak(values.iter().copied()));
+    draw_area(
+        out.buf,
+        chart(top, rising),
+        &inbound,
+        ceiling(&inbound),
+        BLUE,
+        Shade::Rising,
+    );
+    let hanging = chart(top + rising, height - rising);
+    draw_area(
+        out.buf,
+        hanging,
+        &outbound,
+        ceiling(&outbound),
+        PURPLE,
+        Shade::Hanging,
+    );
+    let points = state.net_history.len();
+    let Some((pointer_x, _)) = out.hover.pointer_in(chart(top, height)) else {
         return;
     };
-    let heat = state
-        .temps
-        .and_then(|temps| temps.battery)
-        .map_or(String::new(), |celsius| format!(" · {}", degrees(celsius)));
-    let mode = if battery.charging {
-        "charging"
-    } else {
-        "on battery"
-    };
-    let line = format!(
-        "battery {}% {mode}{heat}",
-        js_number_string(battery.percent)
-    );
-    text(
-        out.buf,
-        i32::from(inner.x),
-        row,
-        &line,
-        &look.muted,
-        Some(inner),
-    );
+    if points == 0 {
+        return;
+    }
+    let across =
+        f64::from(pointer_x - x) * (points as f64 - 1.0) / f64::from((chart_width - 1).max(1));
+    let index = (js_round(across) as usize).min(points - 1);
+    let point = state.net_history[index];
+    out.hover.show(Tip {
+        title: point_label(state, sample, points)(index),
+        lines: vec![
+            TipLine {
+                label: "download".into(),
+                value: rate(point.inbound),
+                color: Some(BLUE),
+            },
+            TipLine {
+                label: "upload".into(),
+                value: rate(point.outbound),
+                color: Some(PURPLE),
+            },
+        ],
+    });
 }
 
-fn draw_waiting(out: &mut Surface, rect: Rect, number: u32, name: &str, look: &Inks) {
-    let title = BoxTitle {
-        number: Some(number),
-        name,
-        ..BoxTitle::default()
-    };
+fn draw_waiting(out: &mut Surface, rect: Rect, number: u32, name: &str, accent: u32, look: &Inks) {
+    let title = accent_title(number, name, accent, Vec::new());
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
     text(
         out.buf,
@@ -466,6 +1085,18 @@ fn draw_waiting(out: &mut Surface, rect: Rect, number: u32, name: &str, look: &I
         &look.faint,
         Some(inner),
     );
+}
+
+fn accent_of(id: &str) -> Option<u32> {
+    Some(match id {
+        "cpu" => GREEN,
+        "gpu" => PURPLE,
+        "mem" => BLUE,
+        "disks" => AMBER,
+        "proc" => PINK,
+        "net" => TEAL,
+        _ => return None,
+    })
 }
 
 /// The System tab's boxes for one frame of `state`.
@@ -482,31 +1113,32 @@ impl<'a> System<'a> {
 
 impl BoxViews for System<'_> {
     fn size(&self, id: &str, columns: i32) -> Option<BoxSize> {
-        let fixed = |min_rows, min_columns, rows| BoxSize {
+        let fixed = |min_rows, min_columns, rows, weight| BoxSize {
             min_rows,
             min_columns,
             rows: Rows::Fixed(rows),
             max_rows: None,
-            weight: None,
+            weight: Some(weight),
         };
-        let grow = |min_rows, min_columns, weight| BoxSize {
+        let grow = |min_rows, min_columns, max_rows| BoxSize {
             min_rows,
             min_columns,
             rows: Rows::Grow,
-            max_rows: None,
-            weight: Some(weight),
+            max_rows,
+            weight: None,
         };
-        let volumes = self
-            .state
+        let state = self.state;
+        let disks = state
             .system
             .as_ref()
-            .map_or(1, |sample| sample.volumes.len()) as i32;
+            .map_or(MEM_ROWS, |sample| disks_rows(state, sample));
         let size = match id {
-            "cpu" => fixed(5, 40, cpu_rows(self.state, columns)),
-            "mem" => fixed(5, 30, MEMORY_ROWS + 2),
-            "net" => fixed(MIN_CHART_HEIGHT, 30, MEMORY_ROWS + 2),
-            "disks" => grow(4.min(volumes + 3), 26, 2),
-            "proc" => grow(5, 40, 3),
+            "cpu" => fixed(5, 64, cpu_rows(state, columns), 2),
+            "gpu" => fixed(5, 34, cpu_rows(state, columns), 1),
+            "mem" => grow(6, 26, Some(MEM_MAX_ROWS)),
+            "disks" => fixed(5, 24, disks.max(MEM_ROWS), 1),
+            "net" => grow(6, 30, None),
+            "proc" => grow(5, 34, None),
             _ => return None,
         };
         Some(size)
@@ -519,43 +1151,59 @@ impl BoxViews for System<'_> {
             return;
         }
         let Some(sample) = &state.system else {
-            if matches!(id, "cpu" | "mem" | "net" | "disks") {
-                draw_waiting(out, rect, number, id, look);
+            if let Some(accent) = accent_of(id) {
+                draw_waiting(out, rect, number, id, accent, look);
             }
             return;
         };
         match id {
             "cpu" => draw_cpu(out, rect, number, state, sample, look),
+            "gpu" => draw_gpu(out, rect, number, state, sample, look),
             "mem" => draw_memory(out, rect, number, state, sample, look),
-            "net" => draw_network(out, rect, number, state, sample, look),
             "disks" => draw_disks(out, rect, number, state, sample, look),
+            "net" => draw_network(out, rect, number, state, sample, look),
             _ => {}
         }
+    }
+
+    fn accent(&self, id: &str) -> Option<u32> {
+        accent_of(id)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::state::fixture_state;
+    use crate::state::{CpuTemps, State, Temps, fixture_state};
     use crate::view::testing::App;
 
-    fn system_tab(columns: u16, rows: u16) -> App {
+    fn system_state() -> State {
         let mut state = fixture_state();
         state.tab = 1;
-        App::open(state, columns, rows)
+        state
     }
 
-    /// Whether `text` holds a number, optionally with one decimal, then `K` or `M`, then `/s`.
-    fn has_rate_label(text: &str) -> bool {
-        text.split_whitespace().any(|word| {
-            let digits = word
-                .strip_suffix("K/s")
-                .or_else(|| word.strip_suffix("M/s"))
-                .unwrap_or("");
-            !digits.is_empty()
-                && digits.chars().all(|ch| ch.is_ascii_digit() || ch == '.')
-                && digits.chars().last().is_some_and(|ch| ch.is_ascii_digit())
-        })
+    fn system_tab(columns: u16, rows: u16) -> App {
+        App::open(system_state(), columns, rows)
+    }
+
+    fn with_sensors(mut state: State) -> State {
+        state.temps = Some(Temps {
+            cpu: Some(CpuTemps {
+                mean: 58.0,
+                max: 63.0,
+            }),
+            ssd: Some(41.0),
+            battery: Some(33.0),
+        });
+        state.cpu_temp_history = vec![55.0, 57.0, 58.0];
+        state
+    }
+
+    fn line_with<'a>(screen: &'a str, needle: &str) -> &'a str {
+        screen
+            .lines()
+            .find(|line| line.contains(needle))
+            .unwrap_or_else(|| panic!("no line with {needle:?} in\n{screen}"))
     }
 
     /// Whether `from` is followed, after any spaces, by `next`.
@@ -565,35 +1213,162 @@ mod tests {
     }
 
     #[test]
-    fn the_system_tab_network_chart_labels_its_axis_in_bytes_per_second() {
-        assert!(has_rate_label(&system_tab(120, 40).text()));
+    fn the_cpu_title_names_the_chip_its_cores_fans_and_load() {
+        let screen = system_tab(120, 40).text();
+        assert!(
+            screen.contains("┤M4 · 10 cores · fans 2400 rpm · 23%├"),
+            "{screen}"
+        );
+        assert!(screen.contains("load 2.41 2.10 1.97"), "{screen}");
+        assert!(
+            screen.contains("100%") && screen.contains(" 50%"),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn readings_the_mac_lacks_are_left_out() {
+        let mut state = system_state();
+        let sample = state.system.as_mut().expect("a sample");
+        sample.fans.clear();
+        sample.load = None;
+        sample.cpu_name = None;
+        sample.gpu_mhz = None;
+        sample.gpu_watts = None;
+        sample.disk_read = None;
+        let screen = App::open(state, 120, 40).text();
+        assert!(screen.contains("┤10 cores · 23%├"), "{screen}");
+        for gone in ["fans", "load 2", "GHz", "8.1 W", "r 12M", "temp", "ssd"] {
+            assert!(!screen.contains(gone), "{gone:?} in\n{screen}");
+        }
+    }
+
+    #[test]
+    fn the_gpu_box_shows_its_cores_usage_clock_and_power() {
+        let screen = system_tab(120, 40).text();
+        assert!(screen.contains("┤10 cores · 62%├"), "{screen}");
+        assert!(
+            followed_by(line_with(&screen, "usage"), "■", "62%"),
+            "{screen}"
+        );
+        assert!(screen.contains("1.4 GHz · 8.1 W"), "{screen}");
+    }
+
+    #[test]
+    fn temperatures_show_beside_the_cpu_ssd_and_battery() {
+        let screen = App::open(with_sensors(system_state()), 120, 40).text();
+        assert!(
+            followed_by(line_with(&screen, "temp ■"), "■", "58°C"),
+            "{screen}"
+        );
+        assert!(screen.contains("ssd 41°C · r 12M · w 3.0M"), "{screen}");
+        assert!(screen.contains("84% · 3h10m · 33°C"), "{screen}");
+        let wide = App::open(with_sensors(system_state()), 154, 59).text();
+        assert!(wide.contains("battery 84% · 3h10m · 33°C"), "{wide}");
+    }
+
+    #[test]
+    fn memory_lists_its_parts_pressure_and_swap() {
+        let screen = system_tab(120, 40).text();
+        assert!(screen.contains("┤pressure normal├"), "{screen}");
+        assert!(
+            followed_by(line_with(&screen, "used"), "14.2G of 32G", "44%"),
+            "{screen}"
+        );
+        assert!(screen.contains("app 6.1 wired 3.4 cmp 4.7"), "{screen}");
+        assert!(
+            followed_by(line_with(&screen, "cached"), "9.3G", "29%"),
+            "{screen}"
+        );
+        assert!(screen.contains("1.5 / 3.0G · 0/s"), "{screen}");
+    }
+
+    #[test]
+    fn mem_and_disks_share_one_wall() {
+        let screen = system_tab(120, 40).text();
+        let top = line_with(&screen, "³mem");
+        assert!(top.contains("├─┬─┤⁴disks├"), "{top}");
+        let lines: Vec<&str> = screen.lines().collect();
+        let row = lines
+            .iter()
+            .position(|line| line.contains("³mem"))
+            .expect("mem");
+        let wall = top.chars().position(|ch| ch == '┬').expect("a tee");
+        let bottom = lines[row + 1..]
+            .iter()
+            .find(|line| line.chars().nth(wall) != Some('│'))
+            .expect("the bottom border");
+        assert_eq!(bottom.chars().nth(wall), Some('┴'), "{screen}");
+    }
+
+    #[test]
+    fn each_volume_shows_its_space_io_and_share() {
+        let screen = system_tab(120, 40).text();
+        assert!(
+            followed_by(line_with(&screen, "Backup"), "Backup", "700/1000G"),
+            "{screen}"
+        );
+        assert!(
+            screen.lines().filter(|line| line.contains("│ io ")).count() >= 2,
+            "{screen}"
+        );
+        assert!(followed_by(&screen, "■", "70%"), "{screen}");
+    }
+
+    #[test]
+    fn the_net_panel_has_now_top_and_since_boot_for_each_direction() {
+        let screen = system_tab(120, 40).text();
+        assert!(
+            screen.contains("┤download├") && screen.contains("┤upload├"),
+            "{screen}"
+        );
+        assert!(
+            followed_by(line_with(&screen, "↓ now"), "now", "1.2M/s"),
+            "{screen}"
+        );
+        assert!(
+            followed_by(line_with(&screen, "↑ now"), "now", "80K/s"),
+            "{screen}"
+        );
+        assert_eq!(screen.matches(" top ").count(), 2, "{screen}");
+        assert!(followed_by(&screen, "boot", "3.1G"), "{screen}");
+    }
+
+    #[test]
+    fn a_narrow_net_box_carries_its_rates_in_the_title() {
+        let screen = system_tab(80, 24).text();
+        assert!(screen.contains("┤↓ 1.2M/s  ↑ 80K/s├"), "{screen}");
+        assert!(!system_tab(120, 40).text().contains("┤↓ 1.2M/s"));
+    }
+
+    #[test]
+    fn proc_runs_down_beside_mem_disks_and_net() {
+        let lines = system_tab(120, 40).screen();
+        let mem = lines
+            .iter()
+            .position(|line| line.contains("³mem"))
+            .expect("mem");
+        let net = lines
+            .iter()
+            .position(|line| line.contains("⁶net"))
+            .expect("net");
+        assert!(lines[mem].contains("⁵proc"), "{}", lines[mem]);
+        assert!(
+            net > mem && lines[net].trim_end().ends_with('│'),
+            "{}",
+            lines[net]
+        );
     }
 
     #[test]
     fn hovering_the_cpu_chart_shows_the_samples_time_and_value() {
         let mut app = system_tab(120, 40);
         let (x, y) = app.find("¹cpu").expect("¹cpu");
-        app.hover(x + 30, y + 2);
+        app.hover(x + 20, y + 3);
         let screen = app.text();
-        let clock = screen
-            .match_indices(':')
-            .find(|&(at, _)| {
-                let digits = |from: usize, to: usize| {
-                    screen
-                        .get(from..to)
-                        .is_some_and(|part| part.chars().all(|ch| ch.is_ascii_digit()))
-                };
-                at >= 2
-                    && digits(at - 2, at)
-                    && digits(at + 1, at + 3)
-                    && screen[at + 3..].starts_with(':')
-                    && digits(at + 4, at + 6)
-            })
-            .map(|(at, _)| at)
-            .expect("hh:mm:ss");
-        let after = &screen[clock..];
-        let cpu = after.find("● CPU").expect("● CPU");
-        let value = after[cpu + "● CPU".len()..].trim_start();
+        assert!(followed_by(&screen, "● CPU", ""), "{screen}");
+        let after = &screen[screen.find("● CPU").expect("● CPU") + "● CPU".len()..];
+        let value = after.trim_start();
         let digits: String = value.chars().take_while(char::is_ascii_digit).collect();
         assert!(
             !digits.is_empty() && value[digits.len()..].starts_with('%'),
@@ -602,29 +1377,22 @@ mod tests {
     }
 
     #[test]
-    fn a_short_chart_labels_each_axis_row_once() {
-        let screen = system_tab(100, 24).text();
-        assert!(!screen.contains("175%"));
-        assert!(screen.contains("100%"));
+    fn hovering_the_net_chart_shows_both_directions() {
+        let mut app = system_tab(120, 40);
+        let (x, y) = app.find("⁶net").expect("⁶net");
+        app.hover(x + 10, y + 3);
+        let screen = app.text();
+        assert!(
+            screen.contains("● download") && screen.contains("● upload"),
+            "{screen}"
+        );
     }
 
     #[test]
-    fn a_shorter_series_lines_up_with_the_others_at_the_newest_sample() {
-        let mut state = fixture_state();
-        state.tab = 1;
-        state.gpu_history = vec![60.0; 110];
-        let mut app = App::open(state, 120, 40);
-        let lines = app.screen();
-        let top = lines
-            .iter()
-            .position(|line| line.contains("¹cpu"))
-            .expect("¹cpu");
-        let plot_row = &lines[top + 4];
-        let newest = plot_row.rfind('⣿').expect("a full cell");
-        let column = crate::view::testing::column_of(plot_row, newest);
-        app.hover(column, top as u16 + 4);
-        let screen = app.text();
-        assert!(followed_by(&screen, "● GPU", "60%"), "{screen}");
+    fn a_short_chart_labels_each_axis_row_once() {
+        let screen = system_tab(100, 24).text();
+        assert!(!screen.contains("175%"));
+        assert!(screen.contains("100%"), "{screen}");
     }
 
     #[test]
@@ -633,32 +1401,8 @@ mod tests {
     }
 
     #[test]
-    fn the_system_tab_shows_cpu_ssd_and_battery_temperatures() {
-        let mut state = fixture_state();
-        state.tab = 1;
-        state.temps = Some(crate::state::Temps {
-            cpu: Some(crate::state::CpuTemps {
-                mean: 46.3,
-                max: 51.3,
-            }),
-            ssd: Some(43.0),
-            battery: Some(35.1),
-        });
-        let screen = App::open(state, 120, 40).text();
-        assert!(screen.contains("┤46°C max 51°C├"), "{screen}");
-        assert!(screen.contains("┤ssd 43°C├"), "{screen}");
-        let battery = screen
-            .lines()
-            .find(|line| line.contains("battery 84%"))
-            .expect("battery line");
-        assert!(battery.contains("35°C"), "{battery}");
-    }
-
-    #[test]
     fn meters_token_rows_and_processes_show_no_hover_tip() {
-        let mut state = fixture_state();
-        state.tab = 1;
-        let mut app = App::open(state, 80, 24);
+        let mut app = system_tab(80, 24);
         let before = app.text();
         let (x, y) = app.find("  409 ").expect("  409 ");
         app.hover(x + 2, y);
@@ -673,22 +1417,44 @@ mod tests {
     }
 
     #[test]
-    fn a_long_volume_name_is_cut_with_an_ellipsis_and_padded_by_utf16_length() {
-        let mut state = fixture_state();
-        state.tab = 1;
+    fn a_long_volume_name_is_cut_with_an_ellipsis() {
+        let mut state = system_state();
         let sample = state.system.as_mut().expect("system");
-        sample.volumes[0].mount = "/Volumes/a-very-long-volume-name".to_string();
+        sample.volumes[0].mount = "/Volumes/a-very-long-volume-name-for-this".to_string();
         let screen = App::open(state, 120, 40).text();
-        assert!(screen.contains("a-very-long-v…"), "{screen}");
+        assert!(screen.contains("a-very-long-vol…"), "{screen}");
+    }
+
+    #[test]
+    fn spare_memory_rows_go_to_the_charts_used_and_cached_first() {
+        assert_eq!(super::mem_chart_rows(0), [0, 0, 0]);
+        assert_eq!(super::mem_chart_rows(5), [2, 2, 1]);
+        assert_eq!(super::mem_chart_rows(7), [3, 3, 1]);
+    }
+
+    #[test]
+    fn a_swing_starts_just_under_the_lowest_value() {
+        let (lifted, ceiling) = super::swing(&[50.0, 54.0]);
+        assert_eq!(lifted, [2.0, 6.0]);
+        assert!(ceiling > 6.0);
+    }
+
+    #[test]
+    fn a_hanging_area_turns_each_cell_upside_down() {
+        assert_eq!(super::flipped(0x40 | 0x80), 0x01 | 0x08);
+        assert_eq!(super::flipped(0x01 | 0x02 | 0x04 | 0x40), 0x47);
     }
 
     #[test]
     fn without_a_sample_the_boxes_wait_but_the_process_list_draws() {
-        let mut state = fixture_state();
-        state.tab = 1;
+        let mut state = system_state();
         state.system = None;
-        let screen = App::open(state, 120, 40).text();
-        assert_eq!(screen.matches("collecting system stats…").count(), 4);
+        let screen = App::open(state, 154, 59).text();
+        assert_eq!(
+            screen.matches("collecting system stats…").count(),
+            5,
+            "{screen}"
+        );
         assert!(screen.contains("WindowServer"));
     }
 }
