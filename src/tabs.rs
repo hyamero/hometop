@@ -22,8 +22,8 @@ pub struct TabSpec {
     pub rows: &'static [&'static [&'static str]],
     /// Boxes to give up, in order, when the terminal is too small for all of them.
     pub drop: &'static [&'static str],
-    /// The wallpaper fills leftover rows above this box, or at the end when it is `None` or hidden.
-    pub wallpaper_before: Option<&'static str>,
+    /// The tab shows the wallpaper, numbered after its own boxes.
+    pub wallpaper: bool,
 }
 
 pub const TABS: [TabSpec; 3] = [
@@ -32,14 +32,14 @@ pub const TABS: [TabSpec; 3] = [
         label: "Overview",
         rows: &[&["mac"], &["agents", "tokens"], &["github"]],
         drop: &["github", "tokens", "agents"],
-        wallpaper_before: Some("github"),
+        wallpaper: true,
     },
     TabSpec {
         id: TabId::System,
         label: "System",
         rows: &[&["cpu"], &["mem", "net"], &["disks", "proc"]],
         drop: &["disks", "net", "mem", "proc"],
-        wallpaper_before: None,
+        wallpaper: false,
     },
     TabSpec {
         id: TabId::Ai,
@@ -50,19 +50,23 @@ pub const TABS: [TabSpec; 3] = [
             &["limits", "history"],
         ],
         drop: &["history", "worktrees", "servers", "limits"],
-        wallpaper_before: None,
+        wallpaper: false,
     },
 ];
 
-/// Numbered after a tab's own boxes, so its number hides and shows it like any other box.
+/// The wallpaper's number hides and shows it like any other box.
 pub const WALLPAPER_BOX: &str = "wallpaper";
 pub const SESSION_BOX: &str = "session";
 
 pub fn box_ids(tab: usize) -> Vec<&'static str> {
-    let own = TABS.get(tab).map_or(&[][..], |spec| spec.rows);
-    own.iter()
+    let Some(spec) = TABS.get(tab) else {
+        return Vec::new();
+    };
+    let wallpaper = spec.wallpaper.then_some(WALLPAPER_BOX);
+    spec.rows
+        .iter()
         .flat_map(|row| row.iter().copied())
-        .chain([WALLPAPER_BOX])
+        .chain(wallpaper)
         .collect()
 }
 
@@ -71,15 +75,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn box_ids_end_with_the_wallpaper() {
+    fn only_the_overview_numbers_a_wallpaper_after_its_boxes() {
         assert_eq!(
             box_ids(0),
             ["mac", "agents", "tokens", "github", "wallpaper"]
         );
-        assert_eq!(
-            box_ids(1),
-            ["cpu", "mem", "net", "disks", "proc", "wallpaper"]
-        );
+        assert_eq!(box_ids(1), ["cpu", "mem", "net", "disks", "proc"]);
         assert_eq!(
             box_ids(2),
             [
@@ -89,15 +90,13 @@ mod tests {
                 "worktrees",
                 "limits",
                 "history",
-                "wallpaper"
             ]
         );
-        assert_eq!(box_ids(3), ["wallpaper"]);
+        assert!(box_ids(3).is_empty());
         assert_eq!(
             TABS.map(|tab| tab.id.as_str()),
             ["overview", "system", "ai"]
         );
         assert_eq!(TABS.map(|tab| tab.label), ["Overview", "System", "Agents"]);
-        assert_eq!(TABS[0].wallpaper_before, Some("github"));
     }
 }

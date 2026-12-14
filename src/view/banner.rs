@@ -506,7 +506,9 @@ mod tests {
 
     #[test]
     fn a_wide_overview_greets_the_user_by_name_in_the_mac_box_with_no_pixel_lettering() {
-        let lines = App::open(fixture_state(), 200, 50).screen()[2..9].join("\n");
+        let mut state = fixture_state();
+        state.config.wallpaper.scene = "none".to_string();
+        let lines = App::open(state, 200, 50).screen()[2..9].join("\n");
         assert!(lines.contains(&octo_greeting()));
         let blocks = ['█', '▀', '▄'];
         let chars: Vec<char> = lines.chars().collect();

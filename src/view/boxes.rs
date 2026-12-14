@@ -1,5 +1,5 @@
 //! Where a tab's boxes go: rows of boxes sharing the width by weight, boxes dropped
-//! in the tab's order when the screen can't hold them, and leftover rows for a filler.
+//! in the tab's order when the screen can't hold them.
 
 use std::collections::HashSet;
 
@@ -33,18 +33,10 @@ pub struct Placed<'a> {
     pub rect: Rect,
 }
 
-/// Leftover rows to fill, above the row holding `before` or at the end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Filler<'a> {
-    pub before: Option<&'a str>,
-    pub min_rows: i32,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Layout<'a> {
     pub placed: Vec<Placed<'a>>,
     pub dropped: Vec<&'a str>,
-    pub filler: Option<Rect>,
 }
 
 /// What a box draws into: the screen, and the frame's click targets and tip.
@@ -56,6 +48,8 @@ pub struct Surface<'a> {
     pub greeted: bool,
     /// The scroll offset the process list settled on while drawing.
     pub proc_offset: Option<usize>,
+    /// Where a box left room for the wallpaper.
+    pub window: Option<Rect>,
 }
 
 /// A tab's boxes (`BoxView`): how big each wants to be, and how it draws once placed.
@@ -190,7 +184,6 @@ pub fn layout_boxes<'a>(
     drop: &[&'a str],
     hidden: &HashSet<&str>,
     sizer: impl Fn(&str, i32) -> BoxSize,
-    filler: Option<Filler<'a>>,
 ) -> Layout<'a> {
     let mut dropped: Vec<&'a str> = Vec::new();
     let visible_rows = |dropped: &[&str]| -> Vec<Vec<&'a str>> {
@@ -236,33 +229,13 @@ pub fn layout_boxes<'a>(
         .map(|row| plan_row(area, row, &sizer))
         .collect();
     let heights = heights_for(&plans, i32::from(area.height));
-    let spare = i32::from(area.height) - heights.iter().sum::<i32>();
-    let filler_rows = match filler {
-        Some(filler) if spare >= filler.min_rows => spare,
-        _ => 0,
-    };
-    let before_row = filler
-        .and_then(|filler| filler.before)
-        .and_then(|before| shown.iter().position(|row| row.contains(&before)));
-    let filler_at = before_row.unwrap_or(plans.len());
     let mut layout = Layout {
         placed: Vec::new(),
         dropped,
-        filler: None,
     };
     let bottom = i32::from(area.y) + i32::from(area.height);
     let mut y = i32::from(area.y);
-    let place_filler = |y: &mut i32, layout: &mut Layout| {
-        if filler_rows == 0 {
-            return;
-        }
-        layout.filler = Some(Rect::new(area.x, *y as u16, area.width, filler_rows as u16));
-        *y += filler_rows;
-    };
     for (index, plan) in plans.iter().enumerate() {
-        if index == filler_at {
-            place_filler(&mut y, &mut layout);
-        }
         let height = heights[index].min(bottom - y);
         if height <= 0 {
             continue;
@@ -275,9 +248,6 @@ pub fn layout_boxes<'a>(
             });
         }
         y += height;
-    }
-    if filler_at == plans.len() {
-        place_filler(&mut y, &mut layout);
     }
     layout
 }
@@ -322,7 +292,7 @@ mod tests {
     fn overview(area: Rect, hidden: &[&str], size: impl Fn(&str) -> BoxSize) -> Layout<'static> {
         let spec = &TABS[0];
         let hidden = hidden.iter().copied().collect();
-        layout_boxes(area, spec.rows, spec.drop, &hidden, |id, _| size(id), None)
+        layout_boxes(area, spec.rows, spec.drop, &hidden, |id, _| size(id))
     }
 
     fn rect_of(layout: &Layout, id: &str) -> Option<Rect> {
@@ -362,7 +332,7 @@ mod tests {
         let spec = &TABS[1];
         let system = |hidden: &[&'static str]| {
             let hidden = hidden.iter().copied().collect();
-            layout_boxes(AREA, spec.rows, spec.drop, &hidden, |id, _| size(id), None)
+            layout_boxes(AREA, spec.rows, spec.drop, &hidden, |id, _| size(id))
         };
         let all = system(&[]);
         let hidden = system(&["mem", "net"]);
@@ -428,41 +398,5 @@ mod tests {
         assert_eq!(rect_of(&layout, "tokens").map(|rect| rect.height), Some(14));
         let github = rect_of(&layout, "github").expect("github");
         assert_eq!((github.y, github.height), (9 + 14, 9));
-    }
-
-    const TALL: Rect = Rect::new(0, 0, 40, 20);
-    const PAIR: [&[&str]; 2] = [&["a"], &["b"]];
-
-    fn pair(area: Rect, hidden: &[&str]) -> Layout<'static> {
-        let size = |id: &str, _| match id {
-            "a" => fixed(5, 10, 5),
-            _ => fixed(3, 10, 3),
-        };
-        let hidden = hidden.iter().copied().collect();
-        let filler = Filler {
-            before: Some("b"),
-            min_rows: 5,
-        };
-        layout_boxes(area, &PAIR, &[], &hidden, size, Some(filler))
-    }
-
-    #[test]
-    fn leftover_rows_become_a_filler_above_the_named_box() {
-        let layout = pair(TALL, &[]);
-        assert_eq!(layout.filler, Some(Rect::new(0, 5, 40, 12)));
-        assert_eq!(rect_of(&layout, "b").map(|rect| rect.y), Some(17));
-    }
-
-    #[test]
-    fn too_few_leftover_rows_leave_no_filler() {
-        let layout = pair(Rect { height: 12, ..TALL }, &[]);
-        assert_eq!(layout.filler, None);
-        assert_eq!(rect_of(&layout, "b").map(|rect| rect.y), Some(5));
-    }
-
-    #[test]
-    fn a_filler_before_a_hidden_box_goes_to_the_end() {
-        let layout = pair(TALL, &["b"]);
-        assert_eq!(layout.filler, Some(Rect::new(0, 5, 40, 15)));
     }
 }

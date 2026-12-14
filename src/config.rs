@@ -3,7 +3,6 @@
 use crate::core::paths::Env;
 use crate::core::types::ToolId;
 use crate::tabs::{TABS, TabId, box_ids};
-use crate::wallpaper::fish::FishSetting;
 use crate::wallpaper::mood::MoodSetting;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -71,7 +70,6 @@ impl Hidden {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct WallpaperConfig {
     pub scene: String,
-    pub fish: FishSetting,
     pub mood: MoodSetting,
 }
 
@@ -93,16 +91,25 @@ pub fn default_config() -> Config {
         temps: None,
         interval_ms: Interval::Ms2000,
         wallpaper: WallpaperConfig {
-            scene: "nebula".to_string(),
-            fish: FishSetting::Auto,
+            scene: "lighthouse".to_string(),
             mood: MoodSetting::Auto,
         },
     }
 }
 
-/// Ponds that have been taken out; their users move to the lily pond.
-const RETIRED_SCENES: [&str; 5] = ["garden", "lanterns", "frozen", "stream", "zen"];
-const RETIRED_SCENE_HOME: &str = "lily";
+/// The 0.1 scenes, taken out with the day and night set; their users move to the default scene.
+const RETIRED_SCENES: [&str; 10] = [
+    "nebula",
+    "ridgeline",
+    "meadow",
+    "lily",
+    "shallows",
+    "maple",
+    "lanterns",
+    "frozen",
+    "stream",
+    "zen",
+];
 
 /// The Agents tab's box for an id the AI tab used: its models and chart boxes became history.
 pub fn migrate_ai_box(id: &str) -> &str {
@@ -197,7 +204,7 @@ pub fn parse_config(text: &str, defaults: Config) -> Config {
         .and_then(Value::as_str)
         .filter(|scene| !scene.is_empty());
     let scene = match saved {
-        Some(scene) if RETIRED_SCENES.contains(&scene) => RETIRED_SCENE_HOME.to_string(),
+        Some(scene) if RETIRED_SCENES.contains(&scene) => defaults.wallpaper.scene,
         Some(scene) => scene.to_string(),
         None => defaults.wallpaper.scene,
     };
@@ -219,11 +226,6 @@ pub fn parse_config(text: &str, defaults: Config) -> Config {
             .unwrap_or(defaults.interval_ms),
         wallpaper: WallpaperConfig {
             scene,
-            fish: wallpaper
-                .get("fish")
-                .and_then(Value::as_str)
-                .and_then(FishSetting::from_name)
-                .unwrap_or(defaults.wallpaper.fish),
             mood: wallpaper
                 .get("mood")
                 .and_then(Value::as_str)
@@ -281,17 +283,16 @@ mod tests {
         default_config()
     }
 
-    fn wallpaper(scene: &str, fish: FishSetting, mood: MoodSetting) -> WallpaperConfig {
+    fn wallpaper(scene: &str, mood: MoodSetting) -> WallpaperConfig {
         WallpaperConfig {
             scene: scene.to_string(),
-            fish,
             mood,
         }
     }
 
-    const SAVED_0_1_0: &str = "{\n  \"hidden\": {\n    \"overview\": [\n      \"github\",\n      \"tokens\"\n    ],\n    \"system\": [],\n    \"ai\": [\n      \"wallpaper\"\n    ]\n  },\n  \"untickedTools\": [\n    \"copilot\",\n    \"gemini\"\n  ],\n  \"temps\": true,\n  \"intervalMs\": 5000,\n  \"wallpaper\": {\n    \"scene\": \"custom:lava\",\n    \"fish\": \"ducks\",\n    \"mood\": \"night\"\n  }\n}\n";
+    const SAVED: &str = "{\n  \"hidden\": {\n    \"overview\": [\n      \"github\",\n      \"tokens\"\n    ],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [\n    \"copilot\",\n    \"gemini\"\n  ],\n  \"temps\": true,\n  \"intervalMs\": 5000,\n  \"wallpaper\": {\n    \"scene\": \"custom:lava\",\n    \"mood\": \"night\"\n  }\n}\n";
 
-    const DEFAULT_0_1_0: &str = "{\n  \"hidden\": {\n    \"overview\": [],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [],\n  \"temps\": null,\n  \"intervalMs\": 2000,\n  \"wallpaper\": {\n    \"scene\": \"nebula\",\n    \"fish\": \"auto\",\n    \"mood\": \"auto\"\n  }\n}\n";
+    const DEFAULT: &str = "{\n  \"hidden\": {\n    \"overview\": [],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [],\n  \"temps\": null,\n  \"intervalMs\": 2000,\n  \"wallpaper\": {\n    \"scene\": \"lighthouse\",\n    \"mood\": \"auto\"\n  }\n}\n";
 
     #[test]
     fn a_saved_config_loads_back_the_same() {
@@ -366,69 +367,75 @@ mod tests {
     }
 
     #[test]
-    fn the_wallpaper_defaults_to_the_nebula_following_the_clock() {
-        let nebula = wallpaper("nebula", FishSetting::Auto, MoodSetting::Auto);
-        assert_eq!(default_config().wallpaper, nebula);
-        assert_eq!(parse_config("{}", defaults()).wallpaper, nebula);
+    fn the_wallpaper_defaults_to_the_lighthouse_following_the_clock() {
+        let lighthouse = wallpaper("lighthouse", MoodSetting::Auto);
+        assert_eq!(default_config().wallpaper, lighthouse);
+        assert_eq!(parse_config("{}", defaults()).wallpaper, lighthouse);
         assert_eq!(
-            parse_config(
-                r#"{"wallpaper":{"scene":"","fish":"sharks","mood":"stormy"}}"#,
-                defaults()
-            )
-            .wallpaper,
-            nebula
+            parse_config(r#"{"wallpaper":{"scene":"","mood":"stormy"}}"#, defaults()).wallpaper,
+            lighthouse
         );
         assert_eq!(
             parse_config(
-                r#"{"wallpaper":{"scene":"maple","fish":"ducks","mood":"night"}}"#,
+                r#"{"wallpaper":{"scene":"harbor","fish":"ducks","mood":"night"}}"#,
                 defaults()
             )
             .wallpaper,
-            wallpaper("maple", FishSetting::Ducks, MoodSetting::Night)
+            wallpaper("harbor", MoodSetting::Night)
         );
     }
 
     #[test]
-    fn retired_scene_moves_to_lily() {
-        for scene in ["garden", "lanterns", "frozen", "stream", "zen"] {
-            let text =
-                format!(r#"{{"wallpaper":{{"scene":"{scene}","fish":"ducks","mood":"night"}}}}"#);
+    fn a_0_1_scene_moves_to_the_lighthouse_and_rain_to_auto() {
+        for scene in ["nebula", "lily", "maple", "zen"] {
+            let text = format!(r#"{{"wallpaper":{{"scene":"{scene}","mood":"rain"}}}}"#);
             assert_eq!(
                 parse_config(&text, defaults()).wallpaper,
-                wallpaper("lily", FishSetting::Ducks, MoodSetting::Night)
+                wallpaper("lighthouse", MoodSetting::Auto)
             );
         }
+        let garden = r#"{"wallpaper":{"scene":"garden","mood":"day"}}"#;
+        assert_eq!(
+            parse_config(garden, defaults()).wallpaper,
+            wallpaper("garden", MoodSetting::Day)
+        );
     }
 
     #[test]
     fn a_wallpaper_name_hometop_does_not_know_yet_is_kept_for_a_script_added_later() {
         assert_eq!(
             parse_config(
-                r#"{"wallpaper":{"scene":"custom:lava","mood":"rain"}}"#,
+                r#"{"wallpaper":{"scene":"custom:lava","mood":"night"}}"#,
                 defaults()
             )
             .wallpaper,
-            wallpaper("custom:lava", FishSetting::Auto, MoodSetting::Rain)
+            wallpaper("custom:lava", MoodSetting::Night)
         );
     }
 
     #[test]
-    fn round_trips_a_0_1_0_file() {
-        let config = parse_config(SAVED_0_1_0, defaults());
+    fn a_0_1_0_file_loads_and_saves_back_without_the_fish_or_an_agents_wallpaper() {
+        let saved_by_0_1_0 = SAVED
+            .replace(
+                "\"custom:lava\",\n",
+                "\"custom:lava\",\n    \"fish\": \"ducks\",\n",
+            )
+            .replace("\"ai\": []", "\"ai\": [\n      \"wallpaper\"\n    ]");
+        let config = parse_config(&saved_by_0_1_0, defaults());
         assert_eq!(config.hidden.overview, ["github", "tokens"]);
-        assert_eq!(config.hidden.ai, ["wallpaper"]);
+        assert!(config.hidden.ai.is_empty());
         assert_eq!(config.unticked_tools, [ToolId::Copilot, ToolId::Gemini]);
         assert_eq!(config.temps, Some(true));
         assert_eq!(config.interval_ms, Interval::Ms5000);
         assert_eq!(
             config.wallpaper,
-            wallpaper("custom:lava", FishSetting::Ducks, MoodSetting::Night)
+            wallpaper("custom:lava", MoodSetting::Night)
         );
         let path = crate::core::test_dir("config").join("config.json");
         save_config(&path, &config).expect("save");
-        assert_eq!(std::fs::read_to_string(&path).expect("read"), SAVED_0_1_0);
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), SAVED);
         save_config(&path, &defaults()).expect("save defaults");
-        assert_eq!(std::fs::read_to_string(&path).expect("read"), DEFAULT_0_1_0);
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), DEFAULT);
     }
 
     #[test]

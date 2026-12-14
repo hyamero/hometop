@@ -30,7 +30,7 @@ const HELP_ROWS: [(&str, &str); 14] = [
     ("⋯", "A box with no room right now"),
     ("m  esc", "Open or close this menu"),
     ("?  h", "Show this help"),
-    ("c  f  d", "Next wallpaper place, fish, mood"),
+    ("c  d", "Next wallpaper scene, mood"),
     ("↑  ↓  j  k", "Select a process, agent or row"),
     ("x", "Stop a dev server (x again to confirm)"),
     ("r", "Reverse the process order"),
@@ -275,7 +275,6 @@ mod tests {
     use crate::menu::option_rows;
     use crate::state::{MenuPage, fixture_state};
     use crate::view::testing::App;
-    use crate::wallpaper::fish::FishSetting;
     use crate::wallpaper::mood::MoodSetting;
 
     fn open(columns: u16, rows: u16) -> App {
@@ -401,27 +400,14 @@ mod tests {
     }
 
     #[test]
-    fn the_options_list_the_wallpaper_scene_fish_and_mood() {
+    fn the_options_list_the_wallpaper_scene_and_mood() {
         let mut app = open(100, 40);
         app.press("m");
         app.press("o");
         let screen = app.text();
         assert!(screen.contains("Wallpaper"));
-        assert!(shows_row(&screen, "Scene", "◂ Nebula ▸"), "{screen}");
-        assert!(shows_row(&screen, "Fish", "◂ Auto ▸"));
+        assert!(shows_row(&screen, "Scene", "◂ Lighthouse ▸"), "{screen}");
         assert!(shows_row(&screen, "Mood", "◂ Auto ▸"));
-    }
-
-    #[test]
-    fn on_a_pond_the_fish_row_names_the_ponds_own_fish() {
-        let mut state = fixture_state();
-        state.config.wallpaper.scene = "lily".to_string();
-        let mut app = App::open(state, 100, 40);
-        app.press("m");
-        app.press("o");
-        let screen = app.text();
-        assert!(shows_row(&screen, "Scene", "◂ Lily cover ▸"));
-        assert!(shows_row(&screen, "Fish", "◂ Auto · koi ▸"));
     }
 
     #[test]
@@ -433,15 +419,6 @@ mod tests {
         app.press("left");
         assert_eq!(app.state.config.wallpaper.scene, "none");
         assert!(app.text().contains("◂ None ▸"));
-    }
-
-    #[test]
-    fn the_fish_row_redraws_each_fish() {
-        let mut app = open(100, 40);
-        open_row(&mut app, "Fish");
-        app.press("right");
-        assert_eq!(app.state.config.wallpaper.fish, FishSetting::Koi);
-        assert!(shows_row(&app.text(), "Fish", "◂ Koi ▸"));
     }
 
     #[test]

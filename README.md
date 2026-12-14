@@ -72,9 +72,8 @@ HOMETOP_NAME=dale npx hometop
 | `1`–`7` | Hide or show a box, the wallpaper included |
 | `m`, `Esc` | Open the menu |
 | `?`, `h` | Help |
-| `c` / `f` / `d` | Next wallpaper scene / fish / mood |
-| click | Play with the wallpaper: ripple a pond, flare a star, put up birds, scatter butterflies, send glints along the planet's edge |
-| move the mouse | Ripple a pond |
+| `c` / `d` | Next wallpaper scene / mood |
+| click the wallpaper | Next wallpaper scene |
 | `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Select a process (System tab) |
 | `r` | Reverse the process order (System tab) |
@@ -89,51 +88,50 @@ Charts and contribution days show details when you hover them.
 The menu (`m`) has Options, Help and Quit. Options lets you untick AI tools you
 don't want to see: an unticked tool disappears from every tab and hometop stops
 checking its limits. You can also turn temperatures on or off, set how often
-system stats refresh (1, 2 or 5 seconds), and pick the wallpaper, its fish and
-its mood.
+system stats refresh (1, 2 or 5 seconds), and pick the wallpaper and its mood.
 
 Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 `$XDG_CONFIG_HOME/hometop/config.json`).
 
 ## Wallpaper
 
-When a tab has rows no box needs, an animated pixel wallpaper fills them: above
-github on the Overview, below the boxes elsewhere. Pick it under
+On the Overview, an animated pixel scene fills a window on the left of the mac
+box, beside the meters, with your greeting and the date over it. It fades into
+the box on its right edge. Box 5 hides it, and it steps aside when the
+terminal is too narrow for it and the meters. Pick it under
 Options → Wallpaper:
 
-- **Scene:** Nebula, Ridgeline, Meadow, Orbit, three ponds (Lily cover, Clear
-  shallows, Maple bridge), None, or one of your own.
-- **Fish:** what swims in a pond. Koi, goldfish, medaka, turtles, frogs and
-  tadpoles, catfish, ducks, axolotls, or a mix. Auto gives each pond its own:
-  koi under the lilies, a mix in the shallows, ducks by the maple bridge.
-- **Mood:** Auto follows your clock and fades through dawn and dusk. Day and
-  Night hold the light. Rain keeps the clock's light and adds rain, or snow on
-  the ridgeline.
+- **Scene:** Lighthouse, Dunes, Northern pines, Viaduct, Harbor, Summit, Stone
+  garden, Koi pond, Observatory, Orbit, None, or one of your own. Each has a
+  day and a night: gulls and a sweeping beam at the lighthouse, a caravan
+  under the stars in the dunes, an aurora over the pines, a lit train on the
+  viaduct, and so on.
+- **Mood:** Auto shows day or night by your clock. Day and Night hold one.
 
-The wallpaper pauses while the menu is open, slows to one frame a second after
-five minutes without input, and costs nothing when there is no room for it.
+The wallpaper pauses while the menu is open and slows to one frame a second
+after five minutes without input.
 
 ### Make your own
 
 A wallpaper is a [Luau](https://luau.org) script in
 `~/.config/hometop/wallpapers/` (or `$XDG_CONFIG_HOME/hometop/wallpapers/`),
-saved with the `.luau` extension. It shows up under Scene the next time you
-open Options. Files with other extensions, `.js` included, are ignored.
+saved with the `.luau` extension. It paints the same window as the built-in
+scenes, 58 × 16 pixels, and shows up under Scene the next time you open
+Options. Files with other extensions, `.js` included, are ignored.
 
 The script returns a table:
 
 ```lua
 return {
   name = "Dusk", -- optional: the name in Options
-  surface = "water", -- optional: rain makes ripples on it
 
   -- Called about eight times a second. Paint every pixel, in daylight colours:
-  -- hometop darkens them for night and adds rain afterwards.
+  -- hometop darkens them for night afterwards.
   draw = function(canvas, seconds, mood)
     -- canvas.width, canvas.height: pixels; each terminal cell is two pixels tall
     -- canvas:set(x, y, 0xrrggbb), canvas:get(x, y), canvas:fill(0xrrggbb)
     -- canvas:light(x, y, 0xrrggbb): a pixel that glows, so night leaves it bright
-    -- mood.daylight, mood.rain, mood.warmth: 0 to 1, for scenes that react to them
+    -- mood.daylight, mood.warmth: 0 to 1, for scenes that react to them
     local sway = math.sin(seconds * 0.5) * 0.05
     for y = 0, canvas.height - 1 do
       local t = y / canvas.height + sway
@@ -155,7 +153,7 @@ extension. Colours are numbers like `0xff6a3d`, pixels are square, and
 Scripts run in a sandbox: `math`, `string`, `table` and `bit32` are there, but
 no `io`, `os` or `require`, so a script can't read files or run programs.
 A wallpaper that errors, takes more than 25 ms a frame on average, or 250 ms in
-a single frame is turned off until you edit the file, and its box says why. A
+a single frame is turned off until you edit the file, and its window says why. A
 script that hasn't finished loading after 2 seconds is skipped, as is one over
 1 MiB.
 
@@ -163,15 +161,15 @@ To have an agent write one, give it this prompt:
 
 > Write a hometop wallpaper: one Luau script saved as
 > `~/.config/hometop/wallpapers/<name>.luau` that returns a table
-> `{ name = "...", surface = "water", draw = function(canvas, seconds, mood) ... end }`
-> where `name` and `surface` are optional. `canvas` has `width` and `height`
+> `{ name = "...", draw = function(canvas, seconds, mood) ... end }`
+> where `name` is optional. `canvas` has `width` and `height`
 > fields and the methods `canvas:set(x, y, color)`, `canvas:get(x, y)`,
 > `canvas:fill(color)` and `canvas:light(x, y, color)`; colours are `0xrrggbb`
 > numbers and pixels are square (a terminal cell is two pixels tall). `mood`
-> has `daylight`, `rain` and `warmth`, each 0 to 1. Paint every pixel each
+> has `daylight` and `warmth`, each 0 to 1. Paint every pixel each
 > call, in daylight colours, and animate from `seconds`. Only `math`, `string`,
 > `table` and `bit32` exist: no `io`, `os` or `require`. Keep each call under
-> 5 ms for a 200 × 60 canvas: no allocation in the pixel loops. The scene is:
+> 5 ms for the 58 × 16 canvas: no allocation in the pixel loops. The scene is:
 > <describe it>.
 
 ## Temperatures

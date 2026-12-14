@@ -1,40 +1,22 @@
 //! What a wallpaper scene is, and the registry of built-in and custom scenes.
 
-use crate::config::WallpaperConfig;
 use crate::wallpaper::canvas::Canvas;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, scene_choices};
-use crate::wallpaper::fish::{FishKind, FishSetting};
 use crate::wallpaper::mood::Mood;
-use crate::wallpaper::places;
-use crate::wallpaper::pond::Pond;
+use crate::wallpaper::set;
 
-/// A wallpaper: built in, or a script in the wallpapers folder. hometop grades the light and adds rain
-/// afterwards.
+/// A wallpaper: built in, or a script in the wallpapers folder.
 pub trait Scene {
     fn id(&self) -> &str;
     fn name(&self) -> &str;
-    /// Water scenes get ripple rings when it rains.
-    fn water(&self) -> bool;
-    /// Snow scenes get snow instead of rain.
-    fn snows(&self) -> bool;
     fn draw(&mut self, canvas: &mut Canvas, seconds: f64, mood: Mood);
-    /// Lanterns and other lights, drawn after grading so night does not dim them.
-    fn lights(&mut self, _canvas: &mut Canvas, _seconds: f64, _mood: Mood) {}
-    /// Where ripples can run, once the scene has drawn at this size.
-    fn wet(&self, _x: i32, _y: i32) -> bool {
+    /// Whether hometop grades the scene's light by the mood after it draws. The built-ins paint
+    /// their own day and night.
+    fn graded(&self) -> bool {
         true
     }
-    /// Whether a click on this scene reaches `touch`. Wallpaper scripts have no touch, so a click on
-    /// one is no click at all.
-    fn touches(&self) -> bool {
-        false
-    }
-    /// A click on a scene not on water, in canvas pixels. Water scenes ripple instead.
-    fn touch(&mut self, _x: i32, _y: i32) {}
-    /// True while a touch is still playing out, so the wallpaper draws at full speed.
-    fn busy(&self) -> bool {
-        false
-    }
+    /// Lanterns and other lights, drawn after grading so night does not dim them.
+    fn lights(&mut self, _canvas: &mut Canvas, _seconds: f64, _mood: Mood) {}
     /// Which load of its script a custom scene is. A scan that finds the file unchanged hands back
     /// the same scene, so the same number; built-ins are never reloaded.
     fn loading(&self) -> u64 {
@@ -44,26 +26,48 @@ pub trait Scene {
     fn failure(&self) -> Option<&str> {
         None
     }
-    /// The pond this scene is, so it can be stocked with other fish.
-    fn as_pond(&mut self) -> Option<&mut dyn Pond> {
-        None
+}
+
+/// Below half daylight a built-in shows its night.
+const NIGHT_BELOW: f64 = 0.5;
+
+/// One of the built-in day and night paintings, anchored to the canvas's bottom left so a shorter
+/// window keeps the ground.
+struct Painting {
+    index: usize,
+}
+
+impl Scene for Painting {
+    fn id(&self) -> &str {
+        set::SCENES[self.index].id
+    }
+
+    fn name(&self) -> &str {
+        set::SCENES[self.index].name
+    }
+
+    fn draw(&mut self, canvas: &mut Canvas, seconds: f64, mood: Mood) {
+        let night = mood.daylight < NIGHT_BELOW;
+        let frame = set::paint(self.index, night, seconds);
+        let skipped = set::HEIGHT.saturating_sub(canvas.height);
+        let columns = canvas.width.min(set::WIDTH);
+        canvas.fill(0);
+        for (row, line) in frame.chunks(set::WIDTH).skip(skipped).enumerate() {
+            let Some(target) = canvas.pixels.get_mut(row * canvas.width..) else {
+                break;
+            };
+            for (pixel, &color) in target.iter_mut().zip(&line[..columns]) {
+                *pixel = color;
+            }
+        }
+    }
+
+    fn graded(&self) -> bool {
+        false
     }
 }
 
-type Build = fn() -> Box<dyn Scene>;
-
-/// How to make each built-in scene, by its catalog id.
-const BUILDERS: &[(&str, Build)] = &[
-    ("nebula", places::nebula::create),
-    ("ridgeline", places::ridgeline::create),
-    ("meadow", places::meadow::create),
-    ("orbit", places::orbit::create),
-    ("lily", places::lily::create),
-    ("shallows", places::shallows::create),
-    ("maple", places::maple::create),
-];
-
-/// The scenes the wallpaper can show, made fresh for each registry.
+/// The scenes the wallpaper can show.
 pub struct Scenes {
     builtins: Vec<Box<dyn Scene>>,
     customs: Vec<Box<dyn Scene>>,
@@ -76,12 +80,10 @@ impl Default for Scenes {
 }
 
 impl Scenes {
-    /// A fresh instance of every built-in scene, in the catalog's order.
+    /// Every built-in scene, in the catalog's order.
     pub fn new() -> Scenes {
-        let builtins = builtin_scenes()
-            .iter()
-            .filter_map(|info| BUILDERS.iter().find(|(id, _)| *id == info.id))
-            .map(|(_, build)| build())
+        let builtins = (0..set::SCENES.len())
+            .map(|index| Box::new(Painting { index }) as Box<dyn Scene>)
             .collect();
         Scenes::with_builtins(builtins)
     }
@@ -98,7 +100,6 @@ impl Scenes {
         let customs = self.customs.iter().map(|scene| SceneInfo {
             id: scene.id().to_string(),
             name: scene.name().to_string(),
-            pond_fish: None,
         });
         builtin_scenes().into_iter().chain(customs).collect()
     }
@@ -129,16 +130,6 @@ impl Scenes {
         scene.map(|scene| scene.as_mut() as &mut dyn Scene)
     }
 
-    /// The scene the wallpaper shows, with its pond stocked with the chosen fish.
-    pub fn wallpaper_scene(&mut self, wallpaper: &WallpaperConfig) -> Option<&mut dyn Scene> {
-        let scene = self.find(&wallpaper.scene)?;
-        let fish = fish_shown_in(scene, wallpaper.fish);
-        if let (Some(fish), Some(pond)) = (fish, scene.as_pond()) {
-            pond.stock(fish);
-        }
-        Some(scene)
-    }
-
     /// The custom scene `id`, with no fallback.
     pub fn custom(&self, id: &str) -> Option<&dyn Scene> {
         self.customs
@@ -152,21 +143,10 @@ impl Scenes {
     }
 }
 
-/// The fish `fish` puts in `scene`, or `None` when it is no pond. Asks the scene itself, so a frame
-/// builds no list of scenes.
-pub fn fish_shown_in(scene: &mut dyn Scene, fish: FishSetting) -> Option<FishKind> {
-    let pond = scene.as_pond()?;
-    match fish {
-        FishSetting::Auto => Some(pond.fish()),
-        chosen => chosen.kind(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::default_config;
-    use crate::wallpaper::catalog::{no_scene, shown_fish};
+    use crate::wallpaper::catalog::no_scene;
 
     struct Flat {
         id: &'static str,
@@ -181,12 +161,6 @@ mod tests {
         fn name(&self) -> &str {
             self.name
         }
-        fn water(&self) -> bool {
-            false
-        }
-        fn snows(&self) -> bool {
-            false
-        }
         fn draw(&mut self, canvas: &mut Canvas, _seconds: f64, _mood: Mood) {
             canvas.fill(self.color);
         }
@@ -200,15 +174,45 @@ mod tests {
         choices.iter().map(|choice| choice.id.as_str()).collect()
     }
 
+    fn light(daylight: f64) -> Mood {
+        Mood {
+            daylight,
+            warmth: 0.0,
+        }
+    }
+
     #[test]
     fn registered_builtins_follow_the_catalog() {
-        let catalog = builtin_scenes();
         let mut scenes = Scenes::new();
-        for (id, _) in BUILDERS {
-            let info = catalog.iter().find(|info| info.id == *id).unwrap();
-            let scene = scenes.find(id).unwrap();
-            assert_eq!((scene.id(), scene.name()), (*id, info.name.as_str()));
+        for info in builtin_scenes() {
+            let scene = scenes.find(&info.id).expect("a built-in");
+            assert_eq!(
+                (scene.id(), scene.name()),
+                (info.id.as_str(), info.name.as_str())
+            );
+            assert!(!scene.graded());
         }
+    }
+
+    #[test]
+    fn a_built_in_paints_its_day_or_night_by_the_light() {
+        let mut scenes = Scenes::new();
+        let scene = scenes.find("harbor").expect("harbor");
+        let mut canvas = Canvas::new(set::WIDTH, set::HEIGHT);
+        scene.draw(&mut canvas, 20.0, light(1.0));
+        assert_eq!(canvas.pixels, set::paint(4, false, 20.0));
+        scene.draw(&mut canvas, 20.0, light(0.2));
+        assert_eq!(canvas.pixels, set::paint(4, true, 20.0));
+    }
+
+    #[test]
+    fn a_shorter_canvas_keeps_the_bottom_of_the_painting() {
+        let mut scenes = Scenes::new();
+        let scene = scenes.find("koi").expect("koi");
+        let mut canvas = Canvas::new(set::WIDTH, 10);
+        scene.draw(&mut canvas, 0.0, light(1.0));
+        let full = set::paint(7, false, 0.0);
+        assert_eq!(canvas.pixels[..], full[6 * set::WIDTH..]);
     }
 
     #[test]
@@ -220,23 +224,28 @@ mod tests {
         expected.extend(["custom:lava".to_string(), "none".to_string()]);
         assert_eq!(ids(&choices), expected);
         assert_eq!(choices[choices.len() - 2].name, "Lava");
-        assert_eq!(choices.last().unwrap(), &no_scene());
+        assert_eq!(choices.last(), Some(&no_scene()));
     }
 
     #[test]
     fn none_shows_nothing() {
-        let mut scenes = Scenes::with_builtins(vec![flat("nebula", "Nebula")]);
+        let mut scenes = Scenes::with_builtins(vec![flat("dunes", "Dunes")]);
         assert!(scenes.find("none").is_none());
     }
 
     #[test]
     fn an_unknown_id_falls_back_on_the_first_builtin() {
-        let mut scenes =
-            Scenes::with_builtins(vec![flat("nebula", "Nebula"), flat("orbit", "Orbit")]);
+        let mut scenes = Scenes::with_builtins(vec![flat("dunes", "Dunes"), flat("koi", "Koi")]);
         scenes.set_custom(vec![flat("custom:lava", "Lava")]);
-        assert_eq!(scenes.find("orbit").unwrap().id(), "orbit");
-        assert_eq!(scenes.find("custom:lava").unwrap().id(), "custom:lava");
-        assert_eq!(scenes.find("custom:gone").unwrap().id(), "nebula");
+        assert_eq!(scenes.find("koi").map(|scene| scene.id()), Some("koi"));
+        assert_eq!(
+            scenes.find("custom:lava").map(|scene| scene.id()),
+            Some("custom:lava")
+        );
+        assert_eq!(
+            scenes.find("custom:gone").map(|scene| scene.id()),
+            Some("dunes")
+        );
     }
 
     #[test]
@@ -244,7 +253,10 @@ mod tests {
         let mut scenes = Scenes::with_builtins(Vec::new());
         scenes.set_custom(vec![flat("custom:lava", "Lava")]);
         assert!(scenes.find("custom:gone").is_none());
-        assert_eq!(scenes.find("custom:lava").unwrap().name(), "Lava");
+        assert_eq!(
+            scenes.find("custom:lava").map(|scene| scene.name()),
+            Some("Lava")
+        );
     }
 
     #[test]
@@ -254,99 +266,5 @@ mod tests {
         scenes.set_custom(vec![flat("custom:b", "B")]);
         assert!(scenes.find("custom:a").is_none());
         assert!(scenes.find("custom:b").is_some());
-    }
-
-    fn pond_picture(scene: &mut dyn Scene) -> Vec<u32> {
-        let mut canvas = Canvas::new(120, 40);
-        for seconds in [0.0, 0.5, 1.0] {
-            scene.draw(
-                &mut canvas,
-                seconds,
-                Mood {
-                    daylight: 1.0,
-                    rain: 0.0,
-                    warmth: 0.0,
-                },
-            );
-        }
-        canvas.pixels
-    }
-
-    #[test]
-    fn the_wallpaper_scene_stocks_its_pond_with_the_chosen_fish() {
-        let mut config = default_config().wallpaper;
-        config.scene = "maple".to_string();
-        config.fish = FishSetting::Frogs;
-        let mut shown = Scenes::new();
-        let frogs = pond_picture(shown.wallpaper_scene(&config).unwrap());
-        let mut stocked = Scenes::new();
-        let maple = stocked.find("maple").unwrap();
-        maple.as_pond().unwrap().stock(FishKind::Frogs);
-        assert_eq!(frogs, pond_picture(maple));
-        config.fish = FishSetting::Auto;
-        let ducks = pond_picture(Scenes::new().wallpaper_scene(&config).unwrap());
-        assert_eq!(ducks, pond_picture(Scenes::new().find("maple").unwrap()));
-        assert_ne!(ducks, frogs);
-    }
-
-    #[test]
-    fn the_fish_a_frame_shows_matches_the_listed_scenes() {
-        let mut scenes = Scenes::new();
-        scenes.set_custom(vec![flat("custom:lava", "Lava")]);
-        let ids = [
-            "nebula",
-            "lily",
-            "shallows",
-            "maple",
-            "custom:lava",
-            "custom:gone",
-            "none",
-        ];
-        let mut config = default_config().wallpaper;
-        for id in ids {
-            for fish in FishSetting::ALL {
-                config.scene = id.to_string();
-                config.fish = fish;
-                let listed = shown_fish(&config, &scenes.listed());
-                let shown = scenes.find(id).and_then(|scene| fish_shown_in(scene, fish));
-                assert_eq!(shown, listed, "{id} {fish:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn each_pond_draws_the_fish_its_catalog_entry_names() {
-        let mut scenes = Scenes::new();
-        for info in builtin_scenes() {
-            let scene = scenes.find(&info.id).unwrap();
-            let own = scene.as_pond().map(|pond| pond.fish());
-            assert_eq!(own, info.pond_fish, "{}", info.id);
-        }
-    }
-
-    #[test]
-    fn the_wallpaper_scene_is_the_configured_one_and_draws() {
-        let mut scenes = Scenes::with_builtins(vec![Box::new(Flat {
-            id: "nebula",
-            name: "Nebula",
-            color: 0x123456,
-        })]);
-        let mut config = default_config().wallpaper;
-        config.scene = "nebula".to_string();
-        let scene = scenes.wallpaper_scene(&config).unwrap();
-        let mut canvas = Canvas::new(2, 2);
-        scene.draw(
-            &mut canvas,
-            0.0,
-            Mood {
-                daylight: 1.0,
-                rain: 0.0,
-                warmth: 0.0,
-            },
-        );
-        assert!(scene.wet(0, 0) && !scene.busy() && scene.failure().is_none());
-        assert_eq!(canvas.pixels, [0x123456; 4]);
-        config.scene = NO_SCENE_ID.to_string();
-        assert!(scenes.wallpaper_scene(&config).is_none());
     }
 }

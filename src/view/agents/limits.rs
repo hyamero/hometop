@@ -339,6 +339,7 @@ mod tests {
             hover: &mut hover,
             greeted: false,
             proc_offset: None,
+            window: None,
         };
         let rect = out.buf.area;
         draw_limits(&mut out, rect, 3, state, tools, inks());

@@ -48,18 +48,17 @@ pub fn now_ms() -> f64 {
 }
 
 /// When the next wallpaper tick is due, measured from this one; `None` when no wallpaper moves or
-/// the menu is open. `setTimeout` waits whole milliseconds, so 1000/30 becomes 34.
+/// the menu is open. `setTimeout` waits whole milliseconds, so a delay rounds up.
 pub fn next_deadline(
     now: Instant,
     wallpaper_shown: bool,
     menu_open: bool,
     idle_ms: u64,
-    busy: bool,
 ) -> Option<Instant> {
     if !wallpaper_shown || menu_open {
         return None;
     }
-    let delay = delay_ms(idle_ms, busy).ceil();
+    let delay = delay_ms(idle_ms).ceil();
     Some(now + Duration::from_millis(delay as u64))
 }
 
@@ -245,9 +244,8 @@ impl Dashboard {
             self.ui.request_wallpaper_frame();
             self.dirty = true;
         }
-        let busy = self.ui.wallpaper_busy(&self.state);
         let menu = self.state.menu.is_some();
-        self.wallpaper_due = next_deadline(now, shown, menu, self.idle_ms(now), busy);
+        self.wallpaper_due = next_deadline(now, shown, menu, self.idle_ms(now));
     }
 
     /// Draws the frame. A wallpaper that stopped moving stops the timer; one that starts arms it.
@@ -258,9 +256,8 @@ impl Dashboard {
             self.wallpaper_due = None;
         } else if self.wallpaper_due.is_none() {
             let now = Instant::now();
-            let busy = self.ui.wallpaper_busy(&self.state);
             let menu = self.state.menu.is_some();
-            self.wallpaper_due = next_deadline(now, true, menu, self.idle_ms(now), busy);
+            self.wallpaper_due = next_deadline(now, true, menu, self.idle_ms(now));
         }
     }
 }
@@ -607,38 +604,25 @@ mod tests {
     #[test]
     fn deadline_none_without_wallpaper() {
         let now = Instant::now();
-        assert_eq!(next_deadline(now, false, false, 0, false), None);
-        assert_eq!(next_deadline(now, false, false, 0, true), None);
+        assert_eq!(next_deadline(now, false, false, 0), None);
     }
 
     #[test]
-    fn deadline_8fps_active_1fps_idle_30fps_busy() {
+    fn deadline_8fps_active_1fps_idle() {
         let now = Instant::now();
-        assert_eq!(
-            next_deadline(now, true, false, 0, false),
-            Some(now + ms(125))
-        );
+        assert_eq!(next_deadline(now, true, false, 0), Some(now + ms(125)));
         let idle = 5 * MINUTE;
         assert_eq!(
-            next_deadline(now, true, false, idle - 1, false),
+            next_deadline(now, true, false, idle - 1),
             Some(now + ms(125))
         );
-        assert_eq!(
-            next_deadline(now, true, false, idle, false),
-            Some(now + ms(1000))
-        );
-        assert_eq!(next_deadline(now, true, false, 0, true), Some(now + ms(34)));
-        assert_eq!(
-            next_deadline(now, true, false, idle, true),
-            Some(now + ms(34))
-        );
+        assert_eq!(next_deadline(now, true, false, idle), Some(now + ms(1000)));
     }
 
     #[test]
     fn deadline_none_while_menu_open() {
         let now = Instant::now();
-        assert_eq!(next_deadline(now, true, true, 0, false), None);
-        assert_eq!(next_deadline(now, true, true, 0, true), None);
+        assert_eq!(next_deadline(now, true, true, 0), None);
     }
 
     fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Input {
@@ -926,9 +910,7 @@ mod tests {
 
     #[test]
     fn moves_redraw_only_where_the_pointer_matters() {
-        let mut state = fixture_state();
-        state.config.wallpaper.scene = "lily".to_string();
-        let mut dashboard = sized(state, 200, 50);
+        let mut dashboard = sized(fixture_state(), 200, 50);
         let now = Instant::now();
         let (x, y) = find(&dashboard, "Overview");
         let header = dashboard.input(&mouse(MouseEventKind::Moved, x, y), now);
@@ -937,18 +919,17 @@ mod tests {
             "nothing under the header follows the pointer"
         );
         assert_eq!(dashboard.pointer, Some((x, y)));
-        let is_pond =
-            |at: Option<crate::view::Action>| matches!(at, Some(crate::view::Action::Stir(_)));
+        let is_window = |at| at == Some(crate::view::Action::NextScene);
         let area = dashboard.buf.area;
-        let (px, py) = area
+        let (wx, wy) = area
             .positions()
             .map(|at| (at.x, at.y))
-            .find(|&(x, y)| is_pond(dashboard.ui.clicks.at(x, y)))
-            .expect("a pond on screen");
-        let over = dashboard.input(&mouse(MouseEventKind::Moved, px, py), now);
-        assert!(over.redraw, "the pond trails the pointer");
-        let leaving = dashboard.input(&mouse(MouseEventKind::Moved, x, y), now);
-        assert!(leaving.redraw, "leaving the pond is drawn too");
+            .find(|&(x, y)| is_window(dashboard.ui.clicks.at(x, y)))
+            .expect("a wallpaper window on screen");
+        let over = dashboard.input(&mouse(MouseEventKind::Moved, wx, wy), now);
+        assert!(!over.redraw, "the wallpaper ignores the pointer");
+        let chart = dashboard.input(&mouse(MouseEventKind::Moved, 196, 20), now);
+        assert!(chart.redraw, "the token chart follows the pointer");
     }
 
     #[test]

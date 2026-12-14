@@ -17,12 +17,6 @@ pub enum Action {
     MenuItem(usize),
     OptionPress(usize),
     NextScene,
-    NextFish,
-    StepMood,
-    /// A click on the water of the wallpaper whose pixels fill this rect drops a ripple.
-    Stir(Rect),
-    /// A click on a wallpaper not on water, whose pixels fill this rect, touches its scene.
-    Touch(Rect),
 }
 
 #[derive(Debug, Default)]

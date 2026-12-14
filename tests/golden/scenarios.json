@@ -19,8 +19,5 @@
   { "name": "proc-select-reverse", "columns": 120, "rows": 40, "patch": { "scene": "none" }, "keys": ["s", "down", "down", "r"] },
   { "name": "hover-tokens-chart", "columns": 120, "rows": 40, "patch": { "scene": "none" }, "hover": [116, 18] },
   { "name": "hover-github-day", "columns": 120, "rows": 40, "patch": { "scene": "none" }, "hover": [58, 28] },
-  { "name": "limit-red-95", "columns": 120, "rows": 40, "patch": { "scene": "none", "tweak": "limit-red-95" } },
-  { "name": "wallpaper-nebula-200x50", "columns": 200, "rows": 50, "patch": { "scene": "nebula" }, "frames": 3 },
-  { "name": "wallpaper-lily-click-120x40", "columns": 120, "rows": 40, "patch": { "scene": "lily" }, "click": [60, 24], "frames": 4 },
-  { "name": "wallpaper-night-rain-120x40", "columns": 120, "rows": 40, "patch": { "scene": "maple", "mood": "rain", "nowOffsetMs": 10800000 } }
+  { "name": "limit-red-95", "columns": 120, "rows": 40, "patch": { "scene": "none", "tweak": "limit-red-95" } }
 ]
