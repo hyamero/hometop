@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_bar_offers_no_x_with_the_session_box_hidden() {
+    fn the_hint_bar_offers_no_x_with_the_agents_box_hidden() {
         use crate::state::{Selected, toggle_box};
         use crate::view::agents::fixtures::{SIX, with_agents};
         let mut state = with_agents(SIX);
@@ -237,7 +237,7 @@ mod tests {
             pid: 30877,
             port: 5173,
         });
-        toggle_box(&mut state, "session");
+        toggle_box(&mut state, "agents");
         let line = Screen::from_buffer(&hint_bar(&state, 120, &[])).text[0].clone();
         assert!(!line.contains("x stop"), "{line}");
     }

@@ -1,57 +1,30 @@
 //! The Agents tab: the running sessions and the selected one, plan limits, and token history.
 
+mod detail;
 pub mod glance;
 mod history;
 mod limits;
 mod list;
-mod server;
+mod runs;
 mod servers;
-mod session;
-mod worktree;
 mod worktrees;
 
 use ratatui::layout::Rect;
 
 use crate::core::types::ToolId;
-use crate::state::{
-    State, selected_server, selected_worktree, server_order, visible_tools, worktree_order,
-};
+use crate::state::{State, agent_order, server_order, visible_tools, worktree_order};
 use crate::view::ai::{ModelRow, model_rows};
-use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
+use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
 use crate::view::palette::Inks;
 
-const LEFT_MIN_COLUMNS: i32 = 34;
-const LEFT_MAX_COLUMNS: i32 = 48;
-/// What a 60-column screen leaves beside a list at its narrowest.
-const SESSION_MIN_COLUMNS: i32 = 23;
+/// Taller than this, the table scrolls rather than push the boxes under it off the screen.
+const AGENTS_SCROLLS_PAST: i32 = 16;
+const AGENTS_MIN_COLUMNS: i32 = 40;
+/// Room for a plan's window, its meter, percent and reset.
+const MIDDLE_MIN_COLUMNS: i32 = 24;
 /// Room for a model name such as `claude-sonnet-5-5` beside its 30-day tokens and cost.
 const HISTORY_MIN_COLUMNS: i32 = 37;
-/// Room for the list's groups and the session's state, context, tokens and a few calls; the
-/// sessions row starts here and shares spare rows with the row below.
-const SESSIONS_MIN_ROWS: i32 = 11;
 const HISTORY_MIN_ROWS: i32 = 6;
-/// The limits and history row stops growing here, so spare rows go to the sessions above it.
-const BOTTOM_MAX_ROWS: i32 = 12;
-
-/// The left box's width in a row `columns` wide: a third, between its min and max widths. Each
-/// box's weight is its width, so the boxes get exactly these widths.
-fn left_weight(columns: i32) -> Option<i32> {
-    Some(((columns - i32::from(GAP)) / 3).clamp(LEFT_MIN_COLUMNS, LEFT_MAX_COLUMNS))
-}
-
-/// Servers take the odd column of their row: at 80 columns that is what keeps their stale mark.
-fn servers_weight(columns: i32) -> Option<i32> {
-    Some((columns - i32::from(GAP) - worktrees_weight(columns).unwrap_or(1)).max(1))
-}
-
-fn worktrees_weight(columns: i32) -> Option<i32> {
-    Some(((columns - i32::from(GAP)) / 2).max(1))
-}
-
-fn right_weight(columns: i32) -> Option<i32> {
-    let left = left_weight(columns).unwrap_or(LEFT_MIN_COLUMNS);
-    Some((columns - i32::from(GAP) - left).max(1))
-}
 
 pub struct Agents<'a> {
     state: &'a State,
@@ -76,49 +49,43 @@ impl<'a> Agents<'a> {
 impl BoxViews for Agents<'_> {
     fn size(&self, id: &str, columns: i32) -> Option<BoxSize> {
         let size = match id {
-            "agents" => BoxSize {
-                min_rows: SESSIONS_MIN_ROWS,
-                min_columns: LEFT_MIN_COLUMNS,
+            "agents" => {
+                let rows = list::agents_rows(agent_order(self.state).len());
+                BoxSize {
+                    min_rows: rows.min(AGENTS_SCROLLS_PAST),
+                    min_columns: AGENTS_MIN_COLUMNS,
+                    rows: Rows::Grow,
+                    max_rows: Some(rows),
+                    weight: None,
+                }
+            }
+            "limits" => BoxSize {
+                min_rows: limits::MIN_ROWS,
+                min_columns: MIDDLE_MIN_COLUMNS,
                 rows: Rows::Grow,
-                max_rows: None,
-                weight: left_weight(columns),
-            },
-            "session" => BoxSize {
-                min_rows: SESSIONS_MIN_ROWS,
-                min_columns: SESSION_MIN_COLUMNS,
-                rows: Rows::Grow,
-                max_rows: None,
-                weight: right_weight(columns),
+                max_rows: Some(limits::limits_rows(self.state, &self.tools, columns)),
+                weight: None,
             },
             "servers" => BoxSize {
                 min_rows: servers::MIN_ROWS,
-                min_columns: LEFT_MIN_COLUMNS,
-                rows: Rows::Fixed(servers::servers_rows(server_order(self.state).len())),
+                min_columns: MIDDLE_MIN_COLUMNS,
+                rows: Rows::Fixed(servers::servers_rows(&server_order(self.state))),
                 max_rows: Some(servers::MAX_ROWS),
-                weight: servers_weight(columns),
+                weight: None,
             },
             "worktrees" => BoxSize {
                 min_rows: worktrees::MIN_ROWS,
-                min_columns: LEFT_MIN_COLUMNS,
+                min_columns: MIDDLE_MIN_COLUMNS,
                 rows: Rows::Fixed(worktrees::worktrees_rows(worktree_order(self.state).len())),
                 max_rows: Some(worktrees::MAX_ROWS),
-                weight: worktrees_weight(columns),
-            },
-            "limits" => BoxSize {
-                min_rows: limits::MIN_ROWS,
-                min_columns: LEFT_MIN_COLUMNS,
-                rows: Rows::Grow,
-                max_rows: Some(
-                    limits::limits_rows(self.state, &self.tools, columns).min(BOTTOM_MAX_ROWS),
-                ),
-                weight: left_weight(columns),
+                weight: None,
             },
             "history" => BoxSize {
                 min_rows: HISTORY_MIN_ROWS,
                 min_columns: HISTORY_MIN_COLUMNS,
                 rows: Rows::Grow,
-                max_rows: Some(BOTTOM_MAX_ROWS),
-                weight: right_weight(columns),
+                max_rows: None,
+                weight: None,
             },
             _ => return None,
         };
@@ -129,13 +96,6 @@ impl BoxViews for Agents<'_> {
         let (state, look) = (self.state, self.look);
         match id {
             "agents" => list::draw_list(out, rect, number, state, look),
-            "session" if selected_worktree(state).is_some() => {
-                worktree::draw_worktree(out, rect, number, state, look)
-            }
-            "session" if selected_server(state).is_some() => {
-                server::draw_server(out, rect, number, state, look)
-            }
-            "session" => session::draw_session(out, rect, number, state, &self.tools, look),
             "servers" => servers::draw_servers(out, rect, number, state, look),
             "worktrees" => worktrees::draw_worktrees(out, rect, number, state, look),
             "limits" => limits::draw_limits(out, rect, number, state, &self.tools, look),
@@ -212,7 +172,7 @@ mod tests {
     use crate::collectors::agents::model::AgentState;
     use crate::state::{Selected, State, agent_order};
     use crate::ui::screen::Screen;
-    use crate::view::palette::AMBER;
+    use crate::view::palette::{AMBER, PANEL, RAISED};
     use crate::view::testing::App;
 
     fn selected(app: &App) -> Option<&str> {
@@ -274,10 +234,10 @@ mod tests {
         assert_eq!(selected(&app), Some(order[1].as_str()));
         app.press("up");
         assert_eq!(selected(&app), Some(order[0].as_str()));
-        let row = app.find("dotfiles").expect("the dotfiles row").1;
-        assert!(!app.screen()[usize::from(row)].contains('▸'));
+        let (x, y) = app.find("zsh startup profiling").expect("the dotfiles row");
+        assert_eq!(app.bg(x, y), Some(PANEL));
         app.press("j");
-        assert!(app.screen()[usize::from(row)].contains('▸'));
+        assert_eq!(app.bg(x, y), Some(RAISED));
     }
 
     #[test]
@@ -301,23 +261,27 @@ mod tests {
         let (x, y) = app.find("research").expect("the research row");
         app.click(x, y);
         assert_eq!(selected(&app), Some("gemini:d"));
-        assert!(app.screen()[usize::from(y)].contains('▸'));
-        assert!(app.text().contains("ReadFile decay.md"), "{}", app.text());
+        assert_eq!(app.bg(x, y), Some(RAISED));
+        assert!(
+            app.text().contains("session     ~/notes/research"),
+            "{}",
+            app.text()
+        );
     }
 
-    /// Each box border column of the top row: its column and its first and last rows.
+    /// Each box's side borders: their column and the box's first and last rows.
     fn border_columns(buf: &Buffer) -> Vec<(u16, u16, u16)> {
-        let top = 2;
         let symbol = |x: u16, y: u16| buf[(x, y)].symbol().to_string();
-        (0..buf.area.width)
-            .filter(|&x| matches!(symbol(x, top).as_str(), "╭" | "╮"))
-            .map(|x| {
-                let bottom = (top..buf.area.height)
-                    .find(|&y| matches!(symbol(x, y).as_str(), "╰" | "╯"))
-                    .expect("the box's bottom corner");
-                (x, top, bottom)
-            })
-            .collect()
+        let tops = (0..buf.area.height)
+            .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+            .filter(|&(x, y)| matches!(symbol(x, y).as_str(), "╭" | "╮"));
+        tops.map(|(x, top)| {
+            let bottom = (top..buf.area.height)
+                .find(|&y| matches!(symbol(x, y).as_str(), "╰" | "╯"))
+                .expect("the box's bottom corner");
+            (x, top, bottom)
+        })
+        .collect()
     }
 
     fn agents_80x24(state: State) -> Buffer {
@@ -327,11 +291,13 @@ mod tests {
     }
 
     #[test]
-    fn at_80_columns_servers_keep_their_stale_mark_beside_the_worktrees() {
+    fn at_80_columns_the_middle_row_keeps_all_three_boxes() {
         let state = super::fixtures::with_worktrees(with_agents(SIX), super::fixtures::FOUR);
         let screen = Screen::from_buffer(&agents_80x24(state)).text.join("\n");
-        assert!(screen.contains("stale · agent ended"), "{screen}");
-        assert!(screen.contains("⁴worktrees"), "{screen}");
+        for title in ["²limits", "³servers", "⁴worktrees"] {
+            assert!(screen.contains(title), "{title}\n{screen}");
+        }
+        assert!(screen.contains("⁵history⋯"), "{screen}");
     }
 
     #[test]
@@ -354,7 +320,7 @@ mod tests {
         let columns = border_columns(&plain);
         assert_eq!(
             columns.len(),
-            4,
+            8,
             "{}",
             Screen::from_buffer(&plain).text.join("\n")
         );

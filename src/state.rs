@@ -10,7 +10,7 @@ use crate::core::signal::{Signal, Target};
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
-use crate::tabs::{SESSION_BOX, TABS, TabId, TabSpec, box_ids};
+use crate::tabs::{AGENTS_BOX, TABS, TabId, TabSpec, box_ids};
 use crate::view::summaries::SummaryCache;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes};
 use serde::{Deserialize, Deserializer};
@@ -680,6 +680,19 @@ pub fn uses(state: &State, worktree: &Worktree) -> Vec<Use> {
     agents.chain(servers).collect()
 }
 
+/// The worktree `cwd` is inside: the deepest, as a worktree may sit inside another's folder.
+pub fn worktree_of<'a>(state: &'a State, cwd: &str) -> Option<&'a Worktree> {
+    let cwd = std::path::Path::new(cwd);
+    state
+        .worktrees
+        .iter()
+        .filter(|worktree| {
+            !worktree.path.is_empty()
+                && (cwd.starts_with(&worktree.path) || cwd.starts_with(&worktree.real_path))
+        })
+        .max_by_key(|worktree| worktree.path.len())
+}
+
 /// The folders the worktrees poller starts from: where every session and server runs.
 pub fn worktree_seeds(snapshot: &AgentsSnapshot) -> Vec<PathBuf> {
     let cwds = snapshot
@@ -813,9 +826,9 @@ enum StopKey {
     },
 }
 
-/// Stopping happens in the session box, so it is offered only while that box is shown.
+/// Stopping happens under the agents table, so it is offered only while that box is shown.
 pub fn stop_shown(state: &State) -> bool {
-    !hidden_boxes(state).contains(SESSION_BOX)
+    !hidden_boxes(state).contains(AGENTS_BOX)
 }
 
 fn stop_key(state: &mut State, key: &Key) -> StopKey {
@@ -2019,7 +2032,7 @@ mod tests {
         press(&mut state, "x");
         assert!(press(&mut state, "2"));
         assert_eq!(flow(&state), None);
-        assert!(hidden_boxes(&state).contains("session"));
+        assert!(hidden_boxes(&state).contains("limits"));
     }
 
     #[test]
@@ -2135,9 +2148,9 @@ mod tests {
     }
 
     #[test]
-    fn x_does_nothing_with_the_session_box_hidden() {
+    fn x_does_nothing_with_the_agents_box_hidden() {
         let mut state = on_server(vec![server(2, 3000, false, alone())]);
-        toggle_box(&mut state, "session");
+        toggle_box(&mut state, "agents");
         assert!(!press(&mut state, "x"));
         assert_eq!(flow(&state), None);
     }

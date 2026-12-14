@@ -12,20 +12,26 @@ use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
 use crate::view::palette::{
-    AMBER, DIM, GREEN, Inks, MUTED, PANEL, RAISED, TEXT, WHITE, ink, tool_color,
+    AMBER, DIM, FAINT, GREEN, Inks, MUTED, PANEL, RAISED, TEXT, WHITE, ink, tool_color,
 };
 
 pub(super) const MIN_ROWS: i32 = 3;
-pub(super) const MAX_ROWS: i32 = 8;
+pub(super) const MAX_ROWS: i32 = 12;
 const MARKER_COLUMNS: i32 = 2;
 const GAP_COLUMNS: i32 = 2;
 const MAX_NAME_COLUMNS: i32 = 20;
 const MAX_PROJECT_COLUMNS: i32 = 24;
 pub(super) const ALL_INTERFACES: &str = "all interfaces";
 
-/// The box's height for `servers` rows: one per server inside the border, within its bounds.
-pub(super) fn servers_rows(servers: usize) -> i32 {
-    (servers as i32 + 2).clamp(MIN_ROWS, MAX_ROWS)
+/// The box's height: one row per server inside the border, and a blank row and the stale note
+/// when any is stale, within its bounds.
+pub(super) fn servers_rows(servers: &[&DevServer]) -> i32 {
+    let note = if servers.iter().any(|server| server.stale) {
+        2
+    } else {
+        0
+    };
+    (servers.len() as i32 + 2 + note).clamp(MIN_ROWS, MAX_ROWS)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -38,22 +44,21 @@ enum Column {
     Interfaces,
 }
 
-const ORDER: [Column; 6] = [
+const ORDER: [Column; 5] = [
     Column::Ports,
     Column::Name,
     Column::Project,
-    Column::Uptime,
     Column::Launcher,
     Column::Interfaces,
 ];
 
-/// The launcher goes last: it is what marks a server stale.
-const DROPPED: [Column; 5] = [
+/// The uptime sits against the right edge and never goes; without the launcher a stale server's
+/// name turns amber instead.
+const DROPPED: [Column; 4] = [
     Column::Interfaces,
-    Column::Uptime,
     Column::Project,
-    Column::Name,
     Column::Launcher,
+    Column::Name,
 ];
 
 fn ports_of(server: &DevServer) -> String {
@@ -119,7 +124,12 @@ fn layout(servers: &[&DevServer], width: i32, now: f64) -> Vec<(Column, i32, i32
         let widths: i32 = shown.iter().map(|&column| widest(column)).sum();
         widths + GAP_COLUMNS * (shown.len() as i32 - 1).max(0)
     };
-    let room = width - MARKER_COLUMNS;
+    let uptime = servers
+        .iter()
+        .map(|server| i32::from(width_of(&uptime_of(server, now))))
+        .max()
+        .unwrap_or(0);
+    let room = width - MARKER_COLUMNS - uptime - GAP_COLUMNS;
     for dropped in DROPPED {
         if needed(&shown) <= room || shown.len() == 1 {
             break;
@@ -127,15 +137,17 @@ fn layout(servers: &[&DevServer], width: i32, now: f64) -> Vec<(Column, i32, i32
         shown.retain(|&column| column != dropped);
     }
     let mut at = MARKER_COLUMNS;
-    shown
+    let mut placed: Vec<(Column, i32, i32)> = shown
         .into_iter()
         .map(|column| {
-            let columns = widest(column).min((width - at).max(0));
+            let columns = widest(column).min((room + MARKER_COLUMNS - at).max(0));
             let placed = (column, at, columns);
             at += columns + GAP_COLUMNS;
             placed
         })
-        .collect()
+        .collect();
+    placed.push((Column::Uptime, width - uptime, uptime));
+    placed
 }
 
 fn draw_row(
@@ -162,17 +174,42 @@ fn draw_row(
     if selected {
         text(out.buf, x, y, "▸", &pen(WHITE, true), clip);
     }
+    let launcher_shown = columns
+        .iter()
+        .any(|&(column, ..)| column == Column::Launcher);
     for &(column, at, width) in columns {
         let color = match column {
-            Column::Ports | Column::Name => WHITE,
-            Column::Project | Column::Uptime => MUTED,
+            Column::Name if server.stale && !launcher_shown => AMBER,
+            Column::Name if server.launched_by == LaunchedBy::Docker => MUTED,
+            Column::Ports | Column::Name => TEXT,
+            Column::Project | Column::Uptime => FAINT,
             Column::Launcher => launcher_color(server),
             Column::Interfaces => DIM,
         };
         let bold = selected && column == Column::Name;
         let shown = truncate(&cell(server, column, now), width);
-        text(out.buf, x + at, y, &shown, &pen(color, bold), clip);
+        let pad = if column == Column::Uptime {
+            width - i32::from(width_of(&shown))
+        } else {
+            0
+        };
+        text(out.buf, x + at + pad, y, &shown, &pen(color, bold), clip);
     }
+}
+
+/// `1 stale` and why: what the one stale server outlived, or the ports of several.
+fn stale_note(servers: &[&DevServer]) -> Option<(String, String)> {
+    let stale: Vec<&&DevServer> = servers.iter().filter(|server| server.stale).collect();
+    let first = stale.first()?;
+    let rest = match (stale.len(), &first.launched_by) {
+        (1, LaunchedBy::AgentEnded { .. }) => format!(" · {} outlived its agent", ports_of(first)),
+        (1, _) => format!(" · {} has no terminal", ports_of(first)),
+        _ => {
+            let ports: Vec<String> = stale.iter().map(|server| ports_of(server)).collect();
+            format!(" · {}", ports.join("  "))
+        }
+    };
+    Some((format!("{} stale", stale.len()), rest))
 }
 
 /// The first server shown: the top, or far enough down that the selected one fits.
@@ -182,17 +219,11 @@ fn scroll(selected: Option<usize>, rows: usize) -> usize {
 
 pub(super) fn draw_servers(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &Inks) {
     let servers = server_order(state);
-    let stale = servers.iter().filter(|server| server.stale).count();
-    let mut right = Vec::new();
-    if !servers.is_empty() {
-        right.push(Segment::muted(format!("{} listening", servers.len())));
-    }
-    if stale > 0 {
-        right.push(Segment {
-            text: format!(" · {stale} stale").into(),
-            color: AMBER,
-        });
-    }
+    let ports: usize = servers.iter().map(|server| server.ports.len()).sum();
+    let right = (ports > 0)
+        .then(|| Segment::muted(ports.to_string()))
+        .into_iter()
+        .collect();
     let title = BoxTitle {
         number: Some(number),
         name: "servers",
@@ -212,7 +243,25 @@ pub(super) fn draw_servers(out: &mut Surface, rect: Rect, number: u32, state: &S
     let selected_at = servers
         .iter()
         .position(|server| selected.is_some_and(|chosen| std::ptr::eq(*server, chosen)));
-    let rows = usize::from(inner.height);
+    let note = stale_note(&servers);
+    let note_rows = if note.is_some() && usize::from(inner.height) >= servers.len() + 2 {
+        2
+    } else {
+        0
+    };
+    let rows = usize::from(inner.height) - note_rows;
+    if let Some((count, rest)) = note.filter(|_| note_rows > 0) {
+        let y = i32::from(inner.bottom()) - 1;
+        let x = text(
+            out.buf,
+            i32::from(inner.x),
+            y,
+            &count,
+            &look.amber,
+            Some(inner),
+        );
+        text(out.buf, x, y, &rest, &look.faint, Some(inner));
+    }
     let columns = layout(&servers, i32::from(inner.width), state.now);
     let first = scroll(selected_at, rows);
     for (offset, server) in servers.iter().skip(first).take(rows).enumerate() {
@@ -267,26 +316,62 @@ mod tests {
 
     #[test]
     fn stale_rows_come_first_in_amber() {
-        let buf = servers_box(&with_agents(SIX), 110, 8);
+        let buf = servers_box(&with_agents(SIX), 110, 9);
         let screen = lines(&buf).join("\n");
-        assert!(screen.contains("4 listening · 2 stale"), "{screen}");
+        assert!(lines(&buf)[0].contains("┤5├"), "{screen}");
         let row = |needle: &str| find(&buf, needle).expect(needle).1;
         assert!(row(":5173 :24678") < row(":8080"), "{screen}");
         assert!(row(":8080") < row(":3000"), "{screen}");
         assert_eq!(fg(&buf, "stale · agent ended"), Some(AMBER));
         assert_eq!(fg(&buf, "stale · orphaned"), Some(AMBER));
-        assert_eq!(fg(&buf, "· 2 stale"), Some(AMBER));
         assert_eq!(fg(&buf, "○ claude"), Some(CLAY));
         assert_eq!(fg(&buf, "all interfaces"), Some(DIM));
+    }
+
+    #[test]
+    fn the_uptime_sits_against_the_right_edge() {
+        let buf = servers_box(&with_agents(SIX), 40, 9);
+        for (port, uptime) in [(":8080", "9d"), (":3000", "2h")] {
+            let y = find(&buf, port).expect(port).1;
+            let row = lines(&buf)[usize::from(y)].clone();
+            assert!(row.trim_end_matches(['│', ' ']).ends_with(uptime), "{row}");
+        }
+        let (x, y) = find(&buf, "9d").expect("an uptime");
+        assert_eq!(rgb_of(buf[(x, y)].fg), Some(FAINT));
+    }
+
+    #[test]
+    fn a_narrow_box_turns_a_stale_name_amber() {
+        let buf = servers_box(&with_agents(SIX), 40, 9);
+        let screen = lines(&buf).join("\n");
+        assert!(!screen.contains("stale · agent ended"), "{screen}");
+        assert_eq!(fg(&buf, "vite"), Some(AMBER));
+        assert_eq!(fg(&buf, "http.server"), Some(AMBER));
+        assert_eq!(fg(&buf, "next dev"), Some(TEXT));
+    }
+
+    #[test]
+    fn a_note_under_the_rows_counts_the_stale() {
+        let buf = servers_box(&with_agents(SIX), 40, 9);
+        let last = &lines(&buf)[7];
+        assert!(last.contains("2 stale · :5173 :24678  :8080"), "{last}");
+        assert_eq!(fg(&buf, "2 stale"), Some(AMBER));
+        let mut state = with_agents(SIX);
+        let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+        snapshot
+            .servers
+            .retain(|server| server.launched_by != LaunchedBy::Orphaned);
+        let buf = servers_box(&state, 60, 9);
+        let screen = lines(&buf).join("\n");
         assert!(
-            screen.contains("3d") && screen.contains("9d") && screen.contains("2h"),
+            screen.contains("1 stale · :5173 :24678 outlived its agent"),
             "{screen}"
         );
     }
 
     #[test]
     fn docker_rows_read_docker() {
-        let buf = servers_box(&with_agents(SIX), 110, 8);
+        let buf = servers_box(&with_agents(SIX), 110, 9);
         let y = find(&buf, ":54321").expect("the docker row").1;
         let row = &lines(&buf)[usize::from(y)];
         assert!(row.contains("docker"), "{row}");
@@ -306,41 +391,11 @@ mod tests {
             .find(|server| server.launched_by == LaunchedBy::Orphaned)
             .expect("an orphaned server");
         daemon.stale = false;
-        let buf = servers_box(&state, 110, 8);
+        let buf = servers_box(&state, 110, 9);
         let screen = lines(&buf).join("\n");
         assert!(!screen.contains("stale · orphaned"), "{screen}");
         assert!(screen.contains("1 stale"), "{screen}");
         assert_eq!(fg(&buf, "orphaned"), Some(DIM));
-    }
-
-    #[test]
-    fn a_narrow_box_keeps_port_name_and_launcher() {
-        let buf = servers_box(&with_agents(SIX), 56, 8);
-        let screen = lines(&buf).join("\n");
-        for kept in [
-            ":3000",
-            "next dev",
-            "○ claude",
-            ":5173 :24678",
-            "stale · agent ended",
-        ] {
-            assert!(screen.contains(kept), "{kept}\n{screen}");
-        }
-        for dropped in ["blog", "all interfaces", "2h"] {
-            assert!(!screen.contains(dropped), "{dropped}\n{screen}");
-        }
-    }
-
-    #[test]
-    fn the_launcher_outlasts_the_name() {
-        let buf = servers_box(&with_agents(SIX), 44, 8);
-        let screen = lines(&buf).join("\n");
-        for kept in [":5173 :24678", "stale · agent ended", "○ claude"] {
-            assert!(screen.contains(kept), "{kept}\n{screen}");
-        }
-        for dropped in ["next dev", "http.server"] {
-            assert!(!screen.contains(dropped), "{dropped}\n{screen}");
-        }
     }
 
     #[test]
@@ -350,7 +405,7 @@ mod tests {
             pid: 41210,
             port: 3000,
         });
-        let buf = servers_box(&state, 110, 8);
+        let buf = servers_box(&state, 110, 9);
         let (x, y) = find(&buf, ":3000").expect("the row");
         assert!(lines(&buf)[usize::from(y)].contains('▸'));
         assert_eq!(rgb_of(buf[(x, y)].bg), Some(RAISED));

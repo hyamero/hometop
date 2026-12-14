@@ -338,21 +338,21 @@ mod tests {
     }
 
     #[test]
-    fn token_table_cells_stay_separate_at_the_minimum_width() {
+    fn token_table_cells_stay_separate_when_narrow() {
         let model = "claude-sonnet-5-5";
-        let narrowest = 74;
-        assert!(!open_tab(2, narrowest - 1, 24).text().contains(model));
-        let lines = open_tab(2, narrowest, 24).screen();
-        let row = lines
-            .iter()
-            .find(|line| line.contains(model))
-            .map_or("", String::as_str);
-        let after = row.find(model).map_or("", |at| &row[at + model.len()..]);
-        let flat = after.replace('│', "");
-        let cells: Vec<&str> = flat.split_whitespace().collect();
-        assert!(cells.len() >= 2, "{row}");
-        for cell in cells {
-            assert!(is_table_cell(cell), "{cell:?} in {row}");
+        for columns in [60, 80] {
+            let lines = open_tab(2, columns, 30).screen();
+            let row = lines
+                .iter()
+                .find(|line| line.contains(model))
+                .map_or("", String::as_str);
+            let after = row.find(model).map_or("", |at| &row[at + model.len()..]);
+            let table = after.split('│').next().unwrap_or("");
+            let cells: Vec<&str> = table.split_whitespace().collect();
+            assert!(cells.len() >= 2, "{row}");
+            for cell in cells {
+                assert!(is_table_cell(cell), "{cell:?} in {row}");
+            }
         }
     }
 
