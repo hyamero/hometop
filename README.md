@@ -97,7 +97,9 @@ Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 
 On the Overview, an animated pixel scene fills a window on the left of the mac
 box, beside the meters, with your greeting and the date over it. It fades into
-the box on its right edge. Box 5 hides it, and it steps aside when the
+the box on its right edge. The meters start on the tokens box's column, and on
+a wider terminal the window widens to meet them, scaling the scene up and
+growing taller to keep its shape. Box 5 hides it, and it steps aside when the
 terminal is too narrow for it and the meters. Pick it under
 Options → Wallpaper:
 
@@ -115,8 +117,9 @@ after five minutes without input.
 
 A wallpaper is a [Luau](https://luau.org) script in
 `~/.config/hometop/wallpapers/` (or `$XDG_CONFIG_HOME/hometop/wallpapers/`),
-saved with the `.luau` extension. It paints the same window as the built-in
-scenes, 58 × 16 pixels, and shows up under Scene the next time you open
+saved with the `.luau` extension. It paints the same 58 × 16 pixel canvas as
+the built-in scenes, scaled up with them in a wider window, and shows up under
+Scene the next time you open
 Options. Files with other extensions, `.js` included, are ignored.
 
 The script returns a table:
