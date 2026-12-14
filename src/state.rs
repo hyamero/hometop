@@ -1142,7 +1142,7 @@ mod tests {
     fn digit_toggles_box() {
         let mut state = fixture_state();
         assert!(press(&mut state, "2"));
-        assert!(hidden_boxes(&state).contains("ai"));
+        assert!(hidden_boxes(&state).contains("agents"));
         assert!(press(&mut state, "2"));
         assert!(hidden_boxes(&state).is_empty());
         assert!(!press(&mut state, "9"));

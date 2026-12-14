@@ -1,29 +1,22 @@
-//! The pieces the tabs share: meters and bars, a tool's limits and usage, and the
-//! contribution grid.
+//! The pieces the tabs share: meters, a tool's limits and usage, and the contribution grid.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::core::color::mix;
 use crate::core::cost::{Summary, SummaryFilter};
 use crate::core::format::{compact_tokens, meter_tone, money};
-use crate::core::num::{js_max, js_min, js_number_string, js_round, js_trim, pad_end, pad_start};
+use crate::core::num::{js_max, js_min, js_number_string, js_round, pad_start};
 use crate::core::time::{
-    day_offset, day_parts, format_day, format_reset, local, local_date, local_day, weekday_name,
+    day_offset, day_parts, format_day, local, local_date, local_day, weekday_name,
 };
 use crate::core::types::{LimitWindow, Limits, ToolId};
 use crate::state::{Calendar, State};
 use crate::ui::draw::Ink;
-use crate::ui::text::{printable, text, truncate};
+use crate::ui::text::text;
 use crate::view::braille::heat_color;
 use crate::view::hover::{Hover, Tip, TipLine};
-use crate::view::palette::{
-    AMBER, BLUE, CONTRIBUTION_GREENS, Inks, METER_EMPTY, PANEL, RED, heat, ink, tone_color,
-    tool_color,
-};
+use crate::view::palette::{CONTRIBUTION_GREENS, Inks, METER_EMPTY, PANEL, heat, ink, tone_color};
 use crate::view::summaries::summary_of;
-
-pub const METER_LABEL_WIDTH: i32 = 6;
 
 pub fn tone_ink(used_percent: f64, background: u32) -> Ink {
     ink(
@@ -36,8 +29,6 @@ pub fn tone_ink(used_percent: f64, background: u32) -> Ink {
 
 /// Only the middle two of braille's four dot rows, so a meter reads as a thin dotted line rather than a block.
 const DOT_METER_CELL: &str = "⠶";
-const TEMPERATURE_STOPS: [(f64, u32); 3] = [(40.0, BLUE), (70.0, AMBER), (90.0, RED)];
-
 /// A rect from cell numbers that may reach left of or above the screen; the part past the origin is cut.
 fn cells(x: i32, y: i32, columns: i32, rows: i32) -> Rect {
     let (left, top) = (x.max(0), y.max(0));
@@ -45,15 +36,6 @@ fn cells(x: i32, y: i32, columns: i32, rows: i32) -> Rect {
     let height = (y + rows - top).clamp(0, i32::from(u16::MAX));
     let cell = |value: i32| value.min(i32::from(u16::MAX)) as u16;
     Rect::new(cell(left), cell(top), cell(width), cell(height))
-}
-
-/// A count a JS `repeat` or loop bound takes: NaN is none.
-fn count(value: f64) -> usize {
-    if value.is_nan() || value < 0.0 {
-        0
-    } else {
-        value as usize
-    }
 }
 
 pub const METER_CELL: &str = "■";
@@ -105,35 +87,7 @@ pub fn dot_meter(buf: &mut Buffer, rect: Rect, share: f64, look: &Inks) {
     }
 }
 
-pub fn temp_color(celsius: f64) -> u32 {
-    let (first_at, first_color) = TEMPERATURE_STOPS[0];
-    if celsius <= first_at {
-        return first_color;
-    }
-    for pair in TEMPERATURE_STOPS.windows(2) {
-        let ((from_at, from), (to_at, to)) = (pair[0], pair[1]);
-        if celsius <= to_at {
-            return mix(from, to, (celsius - from_at) / (to_at - from_at));
-        }
-    }
-    RED
-}
-
-pub fn thin_bar(buf: &mut Buffer, rect: Rect, share: f64, fill: &Ink, track: &Ink) {
-    let columns = f64::from(rect.width);
-    let halves = js_round(js_max(0.0, js_min(1.0, share)) * columns * 2.0);
-    let full = (halves / 2.0).floor();
-    let half = if halves % 2.0 == 1.0 { "╸" } else { "" };
-    let filled = format!("{}{half}", "━".repeat(count(full)));
-    let (x, y) = (i32::from(rect.x), i32::from(rect.y));
-    let x = text(buf, x, y, &filled, fill, None);
-    let rest = js_max(0.0, columns - full - half.chars().count() as f64);
-    text(buf, x, y, &"─".repeat(count(rest)), track, None);
-}
-
 const PERCENT_WIDTH: i32 = 4;
-const RESET_WIDTH: i32 = 8;
-
 /// The window has reset since its percentage was read, so that percentage is out of date.
 pub fn has_reset(window: &LimitWindow, now: f64) -> bool {
     window.resets_at.is_some_and(|at| at <= now)
@@ -146,65 +100,6 @@ pub fn percent_text(window: &LimitWindow, now: f64) -> String {
         format!("{}%", js_number_string(js_round(window.used_percent)))
     };
     pad_start(&shown, PERCENT_WIDTH as usize, " ")
-}
-
-pub fn meter_row(
-    buf: &mut Buffer,
-    rect: Rect,
-    window: &LimitWindow,
-    now: f64,
-    look: &Inks,
-    label_width: i32,
-) {
-    let (x, y) = (i32::from(rect.x), i32::from(rect.y));
-    let end = x + i32::from(rect.width);
-    text(
-        buf,
-        x,
-        y,
-        &truncate(&printable(&window.label), label_width - 1),
-        &look.muted,
-        None,
-    );
-    let meter_x = x + label_width;
-    let meter_width = (end - meter_x - PERCENT_WIDTH - RESET_WIDTH - 3).max(0);
-    let reset = has_reset(window, now);
-    let tone = if reset {
-        look.faint
-    } else {
-        tone_ink(window.used_percent, PANEL)
-    };
-    let share = if reset {
-        0.0
-    } else {
-        window.used_percent / 100.0
-    };
-    thin_bar(
-        buf,
-        cells(meter_x, y, meter_width, 1),
-        share,
-        &tone,
-        &look.track,
-    );
-    text(
-        buf,
-        meter_x + meter_width + 1,
-        y,
-        &percent_text(window, now),
-        &tone,
-        None,
-    );
-    let reset_text = format_reset(now, window.resets_at);
-    if !reset_text.is_empty() {
-        text(
-            buf,
-            end - RESET_WIDTH,
-            y,
-            &format!("↻ {reset_text}"),
-            &look.faint,
-            None,
-        );
-    }
 }
 
 /// Where a tool's limits came from.
@@ -312,195 +207,9 @@ pub fn tool_summary(state: &State, tool: ToolId, days: i64) -> Summary {
     )
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum CardRow<'a> {
-    Window(&'a LimitWindow),
-    Usage {
-        label: &'static str,
-        summary: Summary,
-    },
-    Note(String),
-}
-
-fn indexing_note(state: &State) -> Option<String> {
-    let indexing = state.indexing?;
-    let share = if indexing.total > 0 {
-        indexing.done as f64 / indexing.total as f64
-    } else {
-        0.0
-    };
-    Some(format!(
-        "indexing… {}%",
-        js_number_string((share * 100.0).floor())
-    ))
-}
-
-pub fn card_rows(tool: ToolId, state: &State) -> Vec<CardRow<'_>> {
-    let mut rows = Vec::new();
-    let resolved = limits_for(tool, state);
-    if let Some(limits) = resolved.limits {
-        rows.extend(overview_windows(limits).into_iter().map(CardRow::Window));
-    } else if tool.has_limits() {
-        let note = if state.limits.contains_key(&tool) {
-            "limits unavailable"
-        } else {
-            "checking limits…"
-        };
-        rows.push(CardRow::Note(note.to_string()));
-    }
-    if !has_usage(tool) {
-        return rows;
-    }
-    let has_entries = state
-        .usage
-        .as_ref()
-        .is_some_and(|usage| usage.entries.iter().any(|entry| entry.tool == tool));
-    let indexing = indexing_note(state);
-    if let (false, Some(note)) = (has_entries, indexing) {
-        rows.push(CardRow::Note(note));
-    } else if !has_entries
-        && state
-            .usage_error
-            .as_ref()
-            .is_some_and(|error| !error.is_empty())
-    {
-        rows.push(CardRow::Note("usage unavailable".to_string()));
-    } else if state.usage.is_some() {
-        rows.push(CardRow::Usage {
-            label: "today",
-            summary: tool_summary(state, tool, 1),
-        });
-        rows.push(CardRow::Usage {
-            label: "week",
-            summary: tool_summary(state, tool, 7),
-        });
-    }
-    rows
-}
-
 pub fn usage_text(summary: &Summary) -> String {
     let tokens = pad_start(&compact_tokens(summary.tokens), 6, " ");
     format!("{tokens} tok  {}", money(summary.cost, summary.unpriced))
-}
-
-pub fn tool_heading(
-    buf: &mut Buffer,
-    x: i32,
-    y: i32,
-    tool: ToolId,
-    state: &State,
-    look: &Inks,
-    clip: Rect,
-) {
-    let resolved = limits_for(tool, state);
-    let name = tool.display_name();
-    let next = text(
-        buf,
-        x,
-        y,
-        name,
-        &ink(tool_color(tool), PANEL, true, false),
-        Some(clip),
-    );
-    let title = card_title(tool, &resolved);
-    let extra = printable(&title[name.len()..]);
-    if !extra.is_empty() {
-        text(buf, next, y, &extra, &look.muted, Some(clip));
-    }
-}
-
-pub fn tool_section(buf: &mut Buffer, rect: Rect, tool: ToolId, state: &State, look: &Inks) {
-    let (x, y) = (i32::from(rect.x), i32::from(rect.y));
-    tool_heading(buf, x, y, tool, state, look, rect);
-    for (index, row) in card_rows(tool, state).iter().enumerate() {
-        let index = index as i32;
-        if index + 1 >= i32::from(rect.height) {
-            continue;
-        }
-        let line = Rect {
-            y: rect.y + 1 + index as u16,
-            height: 1,
-            ..rect
-        };
-        let line_y = i32::from(line.y);
-        match row {
-            CardRow::Window(window) => {
-                meter_row(buf, line, window, state.now, look, METER_LABEL_WIDTH)
-            }
-            CardRow::Usage { label, summary } => {
-                text(buf, x, line_y, label, &look.muted, None);
-                let room = (i32::from(line.width) - 6).max(0);
-                text(
-                    buf,
-                    x + 6,
-                    line_y,
-                    &truncate(&usage_text(summary), room),
-                    &look.plain,
-                    None,
-                );
-            }
-            CardRow::Note(note) => {
-                text(
-                    buf,
-                    x,
-                    line_y,
-                    &truncate(note, i32::from(line.width)),
-                    &look.faint,
-                    None,
-                );
-            }
-        }
-    }
-}
-
-fn tightest_window(limits: Option<&Limits>) -> Option<&LimitWindow> {
-    limits?
-        .windows
-        .iter()
-        .fold(None, |top: Option<&LimitWindow>, window| match top {
-            Some(top) if window.used_percent > top.used_percent => Some(window),
-            Some(top) => Some(top),
-            None => Some(window),
-        })
-}
-
-pub fn tool_line(buf: &mut Buffer, rect: Rect, tool: ToolId, state: &State, look: &Inks) {
-    let clip = Some(rect);
-    let y = i32::from(rect.y);
-    let name = pad_end(tool.display_name(), 10, " ");
-    let mut x = text(
-        buf,
-        i32::from(rect.x),
-        y,
-        &name,
-        &ink(tool_color(tool), PANEL, true, false),
-        clip,
-    );
-    if let Some(tightest) = tightest_window(limits_for(tool, state).limits) {
-        x = text(
-            buf,
-            x,
-            y,
-            &format!("{} ", tightest.label),
-            &look.muted,
-            clip,
-        );
-        let tone = if has_reset(tightest, state.now) {
-            look.faint
-        } else {
-            tone_ink(tightest.used_percent, PANEL)
-        };
-        x = text(buf, x, y, &percent_text(tightest, state.now), &tone, clip);
-        let reset = format_reset(state.now, tightest.resets_at);
-        if !reset.is_empty() {
-            x = text(buf, x + 2, y, &format!("↻ {reset}"), &look.faint, clip);
-        }
-    }
-    if has_usage(tool) && state.usage.is_some() {
-        x = text(buf, x + 3, y, "today ", &look.muted, clip);
-        let usage = usage_text(&tool_summary(state, tool, 1));
-        text(buf, x, y, js_trim(&usage), &look.plain, clip);
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -605,12 +314,12 @@ mod tests {
 
     use super::*;
     use crate::core::types::{LimitWindow, ToolId};
-    use crate::state::{State, fixture_state};
+    use crate::state::fixture_state;
     use crate::ui::draw::rgb_of;
     use crate::ui::screen::Screen;
     use crate::view::expected::assert_scene;
     use crate::view::hover::Hover;
-    use crate::view::palette::{GREEN, inks};
+    use crate::view::palette::{AMBER, GREEN, RED, inks};
 
     const WIDGETS: &str = include_str!("../../tests/golden/widgets.json");
 
@@ -643,15 +352,6 @@ mod tests {
             used_percent: used,
             resets_at,
         }
-    }
-
-    fn meters(now: f64) -> [LimitWindow; 4] {
-        [
-            window("5h", 42.0, Some(now + 5_400_000.0)),
-            window("week", 95.0, Some(now + 3.0 * 86_400_000.0)),
-            window("week Sonnet", 12.5, Some(now - 1.0)),
-            window("5h", 70.0, None),
-        ]
     }
 
     #[test]
@@ -690,120 +390,6 @@ mod tests {
             dot_meter(buf, rect(0, 0, 6), f64::NAN, inks())
         });
         assert_eq!(buf[(0, 0)].fg, ratatui::style::Color::Rgb(0x26, 0x26, 0x26));
-    }
-
-    #[test]
-    fn a_thin_bar_fills_in_halves() {
-        let look = inks();
-        let buf = scene(24, 4, None, |buf, _| {
-            for (row, share) in [0.0, 0.5, 0.55, 1.0].into_iter().enumerate() {
-                thin_bar(
-                    buf,
-                    rect(2, row as u16, 10),
-                    share,
-                    &look.green,
-                    &look.track,
-                );
-            }
-        });
-        assert_scene(&buf, "widgets", "thin");
-    }
-
-    #[test]
-    fn a_nan_thin_bar_draws_nothing() {
-        let look = inks();
-        let buf = scene(12, 1, None, |buf, _| {
-            thin_bar(buf, rect(0, 0, 10), f64::NAN, &look.green, &look.track)
-        });
-        assert_eq!(Screen::from_buffer(&buf).text, [""]);
-    }
-
-    #[test]
-    fn meter_rows_show_label_bar_percent_and_reset() {
-        let state = fixture_state();
-        let look = inks();
-        let rows = meters(state.now);
-        let buf = scene(50, 4, None, |buf, _| {
-            for (row, window) in rows.iter().enumerate() {
-                meter_row(buf, rect(1, row as u16, 46), window, state.now, look, 6);
-            }
-        });
-        assert_scene(&buf, "widgets", "meters");
-    }
-
-    #[test]
-    fn a_narrow_label_column_truncates_the_label() {
-        let state = fixture_state();
-        let rows = meters(state.now);
-        let buf = scene(30, 1, None, |buf, _| {
-            meter_row(buf, rect(0, 0, 30), &rows[1], state.now, inks(), 4)
-        });
-        assert_scene(&buf, "widgets", "meters_narrow");
-    }
-
-    fn tool_scene(
-        columns: u16,
-        rows: u16,
-        state: &State,
-        draw: impl Fn(&mut Buffer, usize, ToolId, &State),
-    ) -> Buffer {
-        scene(columns, rows, None, |buf, _| {
-            for (index, tool) in ToolId::ALL.into_iter().enumerate() {
-                draw(buf, index, tool, state);
-            }
-        })
-    }
-
-    #[test]
-    fn a_tool_section_heads_its_limit_windows_and_usage() {
-        let look = inks();
-        let buf = tool_scene(50, 18, &fixture_state(), |buf, index, tool, state| {
-            let area = Rect::new(1, index as u16 * 3, 46, 3);
-            tool_section(buf, area, tool, state, look);
-        });
-        assert_scene(&buf, "widgets", "sections");
-    }
-
-    #[test]
-    fn a_tool_section_draws_plan_names_and_window_labels_without_control_characters() {
-        let mut state = fixture_state();
-        let claude = state.limits.get_mut(&ToolId::Claude).expect("claude");
-        let limits = claude.value.as_mut().expect("limits");
-        limits.plan = Some("max\u{1b}[2J".to_string());
-        limits.windows[0].label = "5h\u{202e}\u{7}".to_string();
-        let mut buf = Buffer::empty(Rect::new(0, 0, 50, 3));
-        tool_section(
-            &mut buf,
-            Rect::new(1, 0, 46, 3),
-            ToolId::Claude,
-            &state,
-            inks(),
-        );
-        let screen = Screen::from_buffer(&buf).text.join("\n");
-        assert!(
-            screen.contains("Max[2J") && screen.contains("5h"),
-            "{screen}"
-        );
-        assert!(!screen.contains(['␛', '␇', '\u{202e}']), "{screen}");
-    }
-
-    #[test]
-    fn a_tool_line_summarises_the_tightest_window_and_todays_usage() {
-        let look = inks();
-        let buf = tool_scene(80, 5, &fixture_state(), |buf, index, tool, state| {
-            tool_line(buf, Rect::new(1, index as u16, 78, 1), tool, state, look);
-        });
-        assert_scene(&buf, "widgets", "lines");
-    }
-
-    #[test]
-    fn a_tool_line_stops_at_its_rect() {
-        let buf = tool_scene(30, 2, &fixture_state(), |buf, index, tool, state| {
-            if index == 0 {
-                tool_line(buf, Rect::new(1, 0, 20, 1), tool, state, inks());
-            }
-        });
-        assert_scene(&buf, "widgets", "lines_clip");
     }
 
     fn grid_scene(
@@ -849,18 +435,6 @@ mod tests {
     }
 
     #[test]
-    fn temperatures_blend_from_blue_through_amber_to_red() {
-        let want = [
-            0x7aa2f7, 0x7aa2f7, 0xb0b1b9, 0xe5c07b, 0xea9e7b, 0xef7b7b, 0xef7b7b, 0xef7b7b,
-        ];
-        let got: Vec<u32> = [10.0, 40.0, 55.0, 70.0, 80.0, 90.0, 100.0, f64::NAN]
-            .into_iter()
-            .map(temp_color)
-            .collect();
-        assert_eq!(got, want);
-    }
-
-    #[test]
     fn usage_text_pads_tokens_and_prices_the_cost() {
         let summary = Summary {
             tokens: 1_234_567.0,
@@ -880,65 +454,6 @@ mod tests {
             .iter()
             .map(|item| item.as_str().expect("text").to_string())
             .collect()
-    }
-
-    fn row_labels(rows: &[CardRow]) -> Vec<String> {
-        rows.iter()
-            .map(|row| match row {
-                CardRow::Window(window) => window.label.clone(),
-                CardRow::Usage { label, .. } => (*label).to_string(),
-                CardRow::Note(text) => text.clone(),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn card_rows_list_windows_then_usage_or_a_note() {
-        let state = fixture_state();
-        for (index, tool) in ToolId::ALL.into_iter().enumerate() {
-            let want = strings(&goldens()["cardRows"][index]);
-            assert_eq!(row_labels(&card_rows(tool, &state)), want, "{tool:?}");
-        }
-    }
-
-    #[test]
-    fn card_rows_say_when_usage_is_still_indexing() {
-        let mut state = fixture_state();
-        state.usage = None;
-        state.indexing = Some(crate::state::Indexing { done: 3, total: 7 });
-        state.limits.clear();
-        for (index, tool) in ToolId::ALL.into_iter().enumerate() {
-            let want = strings(&goldens()["cardRowsIndexing"][index]);
-            assert_eq!(row_labels(&card_rows(tool, &state)), want, "{tool:?}");
-        }
-    }
-
-    #[test]
-    fn card_rows_report_unavailable_usage_and_limits() {
-        let mut state = fixture_state();
-        state.usage = None;
-        state.usage_error = Some("boom".to_string());
-        state.limits.clear();
-        assert_eq!(
-            row_labels(&card_rows(ToolId::Opencode, &state)),
-            ["usage unavailable"]
-        );
-        assert_eq!(
-            row_labels(&card_rows(ToolId::Copilot, &state)),
-            ["checking limits…"]
-        );
-        state.limits.insert(
-            ToolId::Copilot,
-            crate::state::LimitsState {
-                value: None,
-                error: Some("x".to_string()),
-                at: 0.0,
-            },
-        );
-        assert_eq!(
-            row_labels(&card_rows(ToolId::Copilot, &state)),
-            ["limits unavailable"]
-        );
     }
 
     #[test]
@@ -1043,22 +558,5 @@ mod tests {
         assert_eq!(tone_ink(95.0, PANEL).fg, Some(RED));
         assert_eq!(tone_ink(75.0, PANEL).fg, Some(AMBER));
         assert_eq!(tone_ink(5.0, PANEL).fg, Some(GREEN));
-    }
-
-    #[test]
-    fn the_tightest_window_is_the_first_with_the_highest_usage() {
-        let limits = Limits {
-            windows: vec![
-                window("a", 10.0, None),
-                window("b", 30.0, None),
-                window("c", 30.0, None),
-            ],
-            ..Limits::default()
-        };
-        assert_eq!(
-            tightest_window(Some(&limits)).map(|top| top.label.as_str()),
-            Some("b")
-        );
-        assert!(tightest_window(None).is_none());
     }
 }

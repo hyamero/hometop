@@ -30,8 +30,8 @@ pub const TABS: [TabSpec; 3] = [
     TabSpec {
         id: TabId::Overview,
         label: "Overview",
-        rows: &[&["mac"], &["ai", "tokens"], &["github"]],
-        drop: &["github", "tokens", "ai"],
+        rows: &[&["mac"], &["agents", "tokens"], &["github"]],
+        drop: &["github", "tokens", "agents"],
         wallpaper_before: Some("github"),
     },
     TabSpec {
@@ -72,7 +72,10 @@ mod tests {
 
     #[test]
     fn box_ids_end_with_the_wallpaper() {
-        assert_eq!(box_ids(0), ["mac", "ai", "tokens", "github", "wallpaper"]);
+        assert_eq!(
+            box_ids(0),
+            ["mac", "agents", "tokens", "github", "wallpaper"]
+        );
         assert_eq!(
             box_ids(1),
             ["cpu", "mem", "net", "disks", "proc", "wallpaper"]

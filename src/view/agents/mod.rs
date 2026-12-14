@@ -1,5 +1,6 @@
 //! The Agents tab: the running sessions and the selected one, plan limits, and token history.
 
+pub mod glance;
 mod history;
 mod limits;
 mod list;
