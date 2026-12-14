@@ -8,13 +8,15 @@ mod collectors;
 mod terminal;
 
 use std::io::{self, BufWriter, Stdout, Write};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{Event as Input, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use crate::actions::run::run_job;
+use crate::actions::{Job, Request, disarm_remove, record_action};
 use crate::collectors::agents::servers::Own;
 use crate::collectors::agents::stop::{StopRequest, Stopper};
 use crate::collectors::github::load_calendar_cache;
@@ -97,6 +99,7 @@ pub struct Reaction {
     /// The config before the input, when the input changed it.
     pub config_before: Option<Config>,
     pub stop: Option<StopRequest>,
+    pub job: Option<Job>,
 }
 
 /// The state, the views and the frame, as the main thread keeps them, with the wallpaper's timer.
@@ -185,6 +188,7 @@ impl Dashboard {
         }
         let mut reaction = self.handled(|state, _| handle_key(state, key));
         reaction.stop = self.state.agents.stop_request.take();
+        reaction.job = self.state.agents.job.take();
         reaction.suspend = !reaction.redraw && matches_shortcut(key, "ctrl+z");
         reaction
     }
@@ -196,9 +200,9 @@ impl Dashboard {
         let from = self.pointer.replace((x, y));
         self.touched(now);
         match mouse.kind {
-            MouseEventKind::Down(_) => {
-                self.handled(|state, ui| disarm_stop(state) | ui.click(x, y, state))
-            }
+            MouseEventKind::Down(_) => self.handled(|state, ui| {
+                disarm_stop(state) | disarm_remove(state) | ui.click(x, y, state)
+            }),
             MouseEventKind::ScrollUp => self.wheel(AgentStep::Up),
             MouseEventKind::ScrollDown => self.wheel(AgentStep::Down),
             MouseEventKind::Moved => Reaction {
@@ -211,7 +215,9 @@ impl Dashboard {
 
     fn wheel(&mut self, step: AgentStep) -> Reaction {
         let on_agents = agents_visible(&self.state) && self.state.menu.is_none();
-        self.handled(|state, _| disarm_stop(state) | (on_agents && select_agent(state, step)))
+        self.handled(|state, _| {
+            disarm_stop(state) | disarm_remove(state) | (on_agents && select_agent(state, step))
+        })
     }
 
     /// Runs `change` and reports what it changed that the loop acts on.
@@ -229,6 +235,7 @@ impl Dashboard {
             options_opened: options && page != Some(MenuPage::Options),
             config_before: (self.state.config != config).then_some(config),
             stop: None,
+            job: None,
         }
     }
 
@@ -287,6 +294,8 @@ struct App {
     collectors: Option<Collectors>,
     clock_due: Instant,
     stopper: Stopper,
+    /// For the action jobs' threads to report back on.
+    events: Sender<Event>,
 }
 
 impl App {
@@ -381,6 +390,13 @@ impl App {
                 record_agents(state, snapshot);
             }
             Event::Worktrees(list) => record_worktrees(state, list),
+            Event::Acted { job, result } => {
+                let removed = matches!(job.request, Request::Remove { .. }) && result.is_ok();
+                record_action(state, job, result);
+                if removed && let Some(collectors) = &self.collectors {
+                    collectors.worktrees_now();
+                }
+            }
         }
         self.dashboard.changed();
         Ok(Turn::Continue)
@@ -416,7 +432,31 @@ impl App {
         if let Some(request) = reaction.stop {
             self.stop_server(&request);
         }
+        if let Some(job) = reaction.job {
+            self.start_job(job);
+        }
         Ok(Turn::Continue)
+    }
+
+    /// Runs `job` on its own thread, as opening, jumping and removing all wait on other programs.
+    fn start_job(&mut self, job: Job) {
+        let events = self.events.clone();
+        let vars = self.env.vars.clone();
+        let home = self.dashboard.state.agents.home.clone();
+        let filed = job.clone();
+        let spawned = std::thread::Builder::new()
+            .name("action".to_string())
+            .spawn(move || {
+                let result = run_job(&job, &vars, &home);
+                let _ = events.send(Event::Acted { job, result });
+            });
+        if spawned.is_err() {
+            record_action(
+                &mut self.dashboard.state,
+                filed,
+                Err("couldn't start it".into()),
+            );
+        }
     }
 
     fn stop_server(&mut self, request: &StopRequest) {
@@ -531,6 +571,7 @@ pub fn run() -> io::Result<u8> {
         ),
         settings,
         env,
+        events: tx.clone(),
     };
     let ran = start(&mut app, temps, tx).and_then(|()| app.run(&events));
     if let Some(collectors) = app.collectors.take() {
@@ -692,6 +733,7 @@ mod tests {
                 dir,
                 Own::current(),
             ),
+            events: mpsc::channel().0,
         }
     }
 

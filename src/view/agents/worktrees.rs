@@ -1,11 +1,13 @@
-//! The worktrees box: linked git worktrees, the clutter first, then the biggest.
+//! The worktrees box: git worktrees, the clutter first, then the biggest, each with how long since
+//! its last commit and a dot when agents work in it.
 
 use ratatui::layout::Rect;
 
 use crate::collectors::worktrees::Worktree;
 use crate::core::format::{disk_size, span_text};
 use crate::state::{
-    State, Use, agent_order, selected_worktree, server_order, uses, worktree_order,
+    State, Use, agent_order, selected_agent, selected_worktree, server_order, uses, worktree_of,
+    worktree_order,
 };
 use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of};
@@ -13,56 +15,52 @@ use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
 use crate::view::palette::{
-    AMBER, DIM, GREEN, Inks, MUTED, PANEL, RAISED, TEAL, TEXT, WHITE, ink, tool_color,
+    DIM, FAINT, Inks, MUTED, PANEL, RAISED, TEAL, TEXT, WHITE, ink, tool_color,
 };
 
 pub(super) const MIN_ROWS: i32 = 3;
-pub(super) const MAX_ROWS: i32 = 8;
+pub(super) const MAX_ROWS: i32 = 12;
 const MARKER_COLUMNS: i32 = 2;
 const GAP_COLUMNS: i32 = 2;
-const MAX_NAME_COLUMNS: i32 = 32;
-const MIN_NAME_COLUMNS: i32 = 12;
 const UNMEASURED: &str = "…";
-/// No dot must not read as clean when the changes could not be read.
-const CHANGES_UNKNOWN: &str = "?";
+const GONE: &str = "gone";
+/// One agent works in it; more than one fills the dot.
+const ONE_AGENT: &str = "○";
+const AGENTS: &str = "●";
+const USE_COLUMNS: i32 = 1;
 
 /// The box's height for `worktrees` rows: one per worktree inside the border, within its bounds.
 pub(super) fn worktrees_rows(worktrees: usize) -> i32 {
     (worktrees as i32 + 2).clamp(MIN_ROWS, MAX_ROWS)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Column {
-    Size,
-    Name,
-    Age,
-    Marks,
-}
-
-const ORDER: [Column; 4] = [Column::Size, Column::Name, Column::Age, Column::Marks];
-/// The marks say whether removing it is safe, so they outlast the age; the size stays.
-const DROPPED: [Column; 3] = [Column::Age, Column::Marks, Column::Name];
-
-pub(super) fn size_of(worktree: &Worktree) -> String {
+fn size_of(worktree: &Worktree) -> String {
     match worktree.size_bytes {
-        _ if worktree.missing => "missing".to_string(),
+        _ if worktree.missing => String::new(),
         Some(bytes) => disk_size(bytes),
         None => UNMEASURED.to_string(),
     }
 }
 
-pub(super) fn name_of(worktree: &Worktree) -> String {
+/// The repo and the branch, or the folder's name on a detached head.
+fn name_parts(worktree: &Worktree) -> (String, String) {
     let branch = worktree.branch.clone().unwrap_or_else(|| {
         std::path::Path::new(&worktree.path)
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
     });
-    printable(&format!("{}/{branch}", worktree.repo)).into_owned()
+    (
+        format!("{}/", printable(&worktree.repo)),
+        printable(&branch).into_owned(),
+    )
 }
 
-/// Only the largest unit: `9h`, `6d`.
+/// Only the largest unit: `9h`, `6d`; `gone` for a missing folder.
 fn age_of(worktree: &Worktree, now: f64) -> String {
+    if worktree.missing {
+        return GONE.to_string();
+    }
     let Some(commit) = &worktree.last_commit else {
         return String::new();
     };
@@ -73,109 +71,65 @@ fn age_of(worktree: &Worktree, now: f64) -> String {
     span[..end].to_string()
 }
 
-fn marks_of(worktree: &Worktree, used: &[Use]) -> Vec<(String, u32)> {
-    if worktree.missing {
-        return vec![("prune".to_string(), DIM)];
-    }
-    let mut marks = Vec::new();
-    match worktree.changes {
-        Some(0) => {}
-        Some(_) => marks.push(("●".to_string(), AMBER)),
-        None => marks.push((CHANGES_UNKNOWN.to_string(), DIM)),
-    }
-    if worktree.merged == Some(true) {
-        marks.push(("merged".to_string(), GREEN));
-    }
-    if worktree.locked {
-        marks.push(("locked".to_string(), DIM));
-    }
-    let mut tools = Vec::new();
-    for found in used {
-        match found {
-            Use::Agent { tool, .. } if !tools.contains(tool) => {
-                tools.push(*tool);
-                marks.push((format!("○ {}", tool.as_str()), tool_color(*tool)));
-            }
-            Use::Agent { .. } => {}
-            Use::Server { port } => marks.push((format!(":{port}"), DIM)),
-        }
-    }
-    marks
-}
-
-fn marks_width(marks: &[(String, u32)]) -> i32 {
-    let widths: i32 = marks
-        .iter()
-        .map(|(mark, _)| i32::from(width_of(mark)))
-        .sum();
-    widths + (marks.len() as i32 - 1).max(0)
+/// A dot in the first agent's colour: hollow for one agent, filled for more.
+fn use_mark(used: &[Use]) -> Option<(&'static str, u32)> {
+    let mut agents = used.iter().filter_map(|found| match found {
+        Use::Agent { tool, .. } => Some(*tool),
+        Use::Server { .. } => None,
+    });
+    let first = agents.next()?;
+    let glyph = if agents.next().is_some() {
+        AGENTS
+    } else {
+        ONE_AGENT
+    };
+    Some((glyph, tool_color(first)))
 }
 
 struct Row<'a> {
     worktree: &'a Worktree,
     size: String,
-    name: String,
+    name: (String, String),
     age: String,
-    marks: Vec<(String, u32)>,
+    mark: Option<(&'static str, u32)>,
 }
 
-impl Row<'_> {
-    fn width(&self, column: Column) -> i32 {
-        match column {
-            Column::Size => i32::from(width_of(&self.size)),
-            Column::Name => i32::from(width_of(&self.name)).min(MAX_NAME_COLUMNS),
-            Column::Age => i32::from(width_of(&self.age)),
-            Column::Marks => marks_width(&self.marks),
-        }
-    }
+/// How wide the name is and, when every name fits beside it, where the size ends; the age and
+/// dot sit at the right.
+struct Columns {
+    name: i32,
+    size_end: Option<i32>,
+    age_end: i32,
 }
 
-/// Each shown column with its x offset and width. When short of room the name narrows first, to
-/// `MIN_NAME_COLUMNS`, then columns drop right to left until the rest fit `width`.
-fn layout(rows: &[Row], width: i32) -> Vec<(Column, i32, i32)> {
-    let widest = |column: Column| rows.iter().map(|row| row.width(column)).max().unwrap_or(0);
-    let mut shown: Vec<(Column, i32)> = ORDER
-        .into_iter()
-        .map(|column| (column, widest(column)))
-        .filter(|&(_, columns)| columns > 0)
-        .collect();
-    let needed = |shown: &[(Column, i32)]| {
-        let widths: i32 = shown.iter().map(|&(_, columns)| columns).sum();
-        widths + GAP_COLUMNS * (shown.len() as i32 - 1).max(0)
+fn layout(rows: &[Row], width: i32) -> Columns {
+    let widest = |cell: &dyn Fn(&Row) -> String| {
+        rows.iter()
+            .map(|row| i32::from(width_of(&cell(row))))
+            .max()
+            .unwrap_or(0)
     };
-    let room = width - MARKER_COLUMNS;
-    let excess = needed(&shown) - room;
-    if let Some((_, name)) = shown.iter_mut().find(|(column, _)| *column == Column::Name) {
-        *name = (*name - excess.max(0)).max(MIN_NAME_COLUMNS.min(*name));
+    let name = widest(&|row| format!("{}{}", row.name.0, row.name.1));
+    let size = widest(&|row| row.size.clone());
+    let age = widest(&|row| row.age.clone());
+    let age_end = width - USE_COLUMNS - 1;
+    let before_age = age_end - age - GAP_COLUMNS;
+    let with_size = before_age - size - GAP_COLUMNS - MARKER_COLUMNS >= name;
+    let (name_end, size_end) = if with_size && size > 0 {
+        (before_age - size - GAP_COLUMNS, Some(before_age))
+    } else {
+        (before_age, None)
+    };
+    Columns {
+        name: (name_end - MARKER_COLUMNS).clamp(0, name.max(0)),
+        size_end,
+        age_end,
     }
-    for dropped in DROPPED {
-        if needed(&shown) <= room || shown.len() == 1 {
-            break;
-        }
-        shown.retain(|&(column, _)| column != dropped);
-    }
-    let mut at = MARKER_COLUMNS;
-    shown
-        .into_iter()
-        .map(|(column, columns)| {
-            let columns = columns.min((width - at).max(0));
-            let placed = (column, at, columns);
-            at += columns + GAP_COLUMNS;
-            placed
-        })
-        .collect()
 }
 
-fn draw_row(
-    out: &mut Surface,
-    inner: Rect,
-    y: i32,
-    row: &Row,
-    selected: bool,
-    columns: &[(Column, i32, i32)],
-) {
-    let background = if selected { RAISED } else { PANEL };
-    if selected {
+fn draw_row(out: &mut Surface, inner: Rect, y: i32, row: &Row, picked: bool, columns: &Columns) {
+    let background = if picked { RAISED } else { PANEL };
+    if picked {
         let band = Rect::new(inner.x.saturating_sub(1), y as u16, inner.width + 2, 1);
         paint(out.buf, band, &ink(TEXT, RAISED, false, false));
     }
@@ -186,39 +140,51 @@ fn draw_row(
     });
     let x = i32::from(inner.x);
     let pen = |fg: u32, bold: bool| ink(fg, background, bold, false);
-    if selected {
+    if picked {
         text(out.buf, x, y, "▸", &pen(WHITE, true), clip);
     }
     let missing = row.worktree.missing;
-    for &(column, at, width) in columns {
-        let start = x + at;
-        match column {
-            Column::Size => {
-                let pad = (width - i32::from(width_of(&row.size))).max(0);
-                let color = if missing { DIM } else { WHITE };
-                text(out.buf, start + pad, y, &row.size, &pen(color, false), clip);
-            }
-            Column::Name => {
-                let color = if missing { DIM } else { WHITE };
-                let shown = truncate(&row.name, width);
-                text(out.buf, start, y, &shown, &pen(color, selected), clip);
-            }
-            Column::Age => {
-                text(out.buf, start, y, &row.age, &pen(MUTED, false), clip);
-            }
-            Column::Marks => {
-                let mut at = start;
-                for (mark, color) in &row.marks {
-                    at = text(out.buf, at, y, mark, &pen(*color, false), clip) + 1;
-                }
-            }
-        }
+    let (repo, branch) = &row.name;
+    let repo_shown = truncate(repo, columns.name);
+    let after = text(
+        out.buf,
+        x + MARKER_COLUMNS,
+        y,
+        &repo_shown,
+        &pen(FAINT, false),
+        clip,
+    );
+    let room = columns.name - i32::from(width_of(&repo_shown));
+    let branch_color = match (missing, picked) {
+        (true, _) => DIM,
+        (false, true) => WHITE,
+        (false, false) => TEXT,
+    };
+    let branch = truncate(branch, room.max(0));
+    text(out.buf, after, y, &branch, &pen(branch_color, picked), clip);
+    if let Some(end) = columns.size_end {
+        let at = end - i32::from(width_of(&row.size));
+        text(out.buf, x + at, y, &row.size, &pen(MUTED, false), clip);
+    }
+    let age_color = if missing { DIM } else { MUTED };
+    let age_x = columns.age_end - i32::from(width_of(&row.age));
+    text(
+        out.buf,
+        x + age_x,
+        y,
+        &row.age,
+        &pen(age_color, false),
+        clip,
+    );
+    if let Some((glyph, color)) = row.mark {
+        let mark_x = x + columns.age_end + 1;
+        text(out.buf, mark_x, y, glyph, &pen(color, false), clip);
     }
 }
 
-/// The first worktree shown: the top, or far enough down that the selected one fits.
-fn scroll(selected: Option<usize>, rows: usize) -> usize {
-    selected.map_or(0, |at| (at + 1).saturating_sub(rows))
+/// The first worktree shown: the top, or far enough down that the picked one fits.
+fn scroll(picked: Option<usize>, rows: usize) -> usize {
+    picked.map_or(0, |at| (at + 1).saturating_sub(rows))
 }
 
 fn title_right(worktrees: &[&Worktree]) -> Vec<Segment<'static>> {
@@ -243,6 +209,14 @@ fn title_right(worktrees: &[&Worktree]) -> Vec<Segment<'static>> {
         });
     }
     right
+}
+
+/// The selected worktree, or the one the selected session works in.
+fn picked(state: &State) -> Option<&Worktree> {
+    selected_worktree(state).or_else(|| {
+        let session = selected_agent(state)?;
+        worktree_of(state, &session.cwd)
+    })
 }
 
 pub(super) fn draw_worktrees(
@@ -271,30 +245,24 @@ pub(super) fn draw_worktrees(
         .map(|worktree| Row {
             worktree,
             size: size_of(worktree),
-            name: name_of(worktree),
+            name: name_parts(worktree),
             age: age_of(worktree, state.now),
-            marks: marks_of(worktree, &uses(state, worktree)),
+            mark: use_mark(&uses(state, worktree)),
         })
         .collect();
-    let chosen = selected_worktree(state);
-    let selected_at = worktrees
+    let chosen = picked(state);
+    let picked_at = worktrees
         .iter()
         .position(|worktree| chosen.is_some_and(|chosen| std::ptr::eq(*worktree, chosen)));
     let before = agent_order(state).len() + server_order(state).len();
     let height = usize::from(inner.height);
-    let first = scroll(selected_at, height);
+    let first = scroll(picked_at, height);
     let visible = &rows[first..(first + height).min(rows.len())];
     let columns = layout(visible, i32::from(inner.width));
     for (offset, row) in visible.iter().enumerate() {
         let y = i32::from(inner.y) + offset as i32;
-        draw_row(
-            out,
-            inner,
-            y,
-            row,
-            selected_at == Some(first + offset),
-            &columns,
-        );
+        let is_picked = picked_at == Some(first + offset);
+        draw_row(out, inner, y, row, is_picked, &columns);
         out.clicks.on_cells(
             i32::from(inner.x) - 1,
             y,
@@ -310,12 +278,12 @@ mod tests {
     use ratatui::buffer::Buffer;
 
     use super::*;
-    use crate::state::fixture_state;
+    use crate::state::{Selected, fixture_state};
     use crate::ui::draw::rgb_of;
     use crate::view::agents::fixtures::{
         FOUR, SIX, drawn, find, lines, with_agents, with_worktrees,
     };
-    use crate::view::palette::{CLAY, FAINT, inks};
+    use crate::view::palette::{CLAY, inks};
 
     fn worktrees_box(state: &State, columns: u16, rows: u16) -> Buffer {
         drawn(columns, rows, |out, rect| {
@@ -329,8 +297,15 @@ mod tests {
         rgb_of(buf[(x, y)].fg)
     }
 
+    fn row_text(buf: &Buffer, needle: &str) -> String {
+        let y = find(buf, needle).unwrap_or_else(|| panic!("{needle}")).1;
+        lines(buf)[usize::from(y)].clone()
+    }
+
     fn four() -> State {
-        with_worktrees(with_agents(SIX), FOUR)
+        let mut state = with_worktrees(with_agents(SIX), FOUR);
+        state.agents.selected = Some(Selected::Session("claude:a1".to_string()));
+        state
     }
 
     #[test]
@@ -350,14 +325,34 @@ mod tests {
     }
 
     #[test]
+    fn a_row_reads_repo_branch_and_age() {
+        let buf = worktrees_box(&four(), 38, 6);
+        assert_eq!(fg(&buf, "hometop/"), Some(FAINT));
+        assert_eq!(fg(&buf, "feat/agents-tab"), Some(TEXT));
+        let row = row_text(&buf, "feat/agents-tab");
+        assert!(row.trim_end_matches(['│', ' ']).ends_with("9h"), "{row}");
+        let row = row_text(&buf, "chore/v5");
+        assert!(row.contains(" 6d"), "{row}");
+    }
+
+    #[test]
     fn missing_comes_first_then_the_biggest() {
         let buf = worktrees_box(&four(), 70, 6);
         let row = |needle: &str| find(&buf, needle).expect(needle).1;
-        assert!(row("referenta/fix/images") < row("19 GB"));
-        assert!(row("19 GB") < row("684 MB"));
-        assert!(row("684 MB") < row("181 MB"));
-        assert_eq!(fg(&buf, "missing"), Some(DIM));
-        assert_eq!(fg(&buf, "prune"), Some(DIM));
+        assert!(row("fix/images") < row("feat/agents-tab"));
+        assert!(row("feat/agents-tab") < row("fix/dns"));
+        assert!(row("fix/dns") < row("chore/v5"));
+        assert_eq!(fg(&buf, "fix/images"), Some(DIM));
+        assert_eq!(fg(&buf, "gone"), Some(DIM));
+    }
+
+    #[test]
+    fn a_wide_box_shows_sizes_and_a_narrow_one_leaves_them_out() {
+        let wide = lines(&worktrees_box(&four(), 70, 6)).join("\n");
+        assert!(wide.contains("19 GB") && wide.contains("684 MB"), "{wide}");
+        let narrow = lines(&worktrees_box(&four(), 30, 6)).join("\n");
+        assert!(!narrow.contains("GB"), "{narrow}");
+        assert!(narrow.contains(" 9h"), "{narrow}");
     }
 
     #[test]
@@ -365,95 +360,42 @@ mod tests {
         let mut state = four();
         state.worktrees[0].size_bytes = None;
         let buf = worktrees_box(&state, 70, 6);
-        let y = find(&buf, "hometop/feat/agents-tab").expect("the row").1;
-        assert!(lines(&buf)[usize::from(y)].contains('…'));
+        assert!(row_text(&buf, "feat/agents-tab").contains('…'));
     }
 
     #[test]
-    fn a_dirty_worktree_shows_an_amber_dot() {
-        let buf = worktrees_box(&four(), 70, 6);
-        assert_eq!(fg(&buf, "●"), Some(AMBER));
-        let y = find(&buf, "●").expect("the dot").1;
-        assert!(lines(&buf)[usize::from(y)].contains("platform/fix/dns"));
-    }
-
-    #[test]
-    fn unknown_changes_do_not_read_as_clean() {
+    fn an_agent_inside_dots_the_row_in_its_colour() {
+        let buf = worktrees_box(&four(), 38, 6);
+        assert_eq!(fg(&buf, ONE_AGENT), Some(CLAY));
+        assert!(row_text(&buf, ONE_AGENT).contains("fix/dns"));
         let mut state = four();
-        let rust = state
-            .worktrees
-            .iter_mut()
-            .find(|w| w.repo == "hometop")
-            .unwrap();
-        rust.changes = None;
-        let buf = worktrees_box(&state, 70, 6);
-        let y = find(&buf, "hometop/feat/agents-tab").expect("the row").1;
-        let row = &lines(&buf)[usize::from(y)];
-        assert!(row.contains(" ?"), "{row}");
-        let x = crate::view::testing::column_of(row, row.rfind('?').unwrap());
-        assert_eq!(rgb_of(buf[(x, y)].fg), Some(DIM));
+        let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+        snapshot.sessions[0].cwd = "/Users/octo/work/infra/modules".to_string();
+        let buf = worktrees_box(&state, 38, 6);
+        assert!(row_text(&buf, AGENTS).contains("fix/dns"));
     }
 
     #[test]
-    fn merged_and_age_are_shown() {
-        let buf = worktrees_box(&four(), 70, 6);
-        assert_eq!(fg(&buf, "merged"), Some(GREEN));
-        let y = find(&buf, "hometop/feat/agents-tab").expect("the row").1;
-        assert!(
-            lines(&buf)[usize::from(y)].contains(" 9h"),
-            "{}",
-            lines(&buf)[usize::from(y)]
-        );
-        let y = find(&buf, "referenta/chore/v5").expect("the row").1;
-        assert!(lines(&buf)[usize::from(y)].contains(" 6d"));
-    }
-
-    #[test]
-    fn an_agent_inside_marks_the_row() {
-        let buf = worktrees_box(&four(), 70, 6);
-        assert_eq!(fg(&buf, "○ claude"), Some(CLAY));
-        let y = find(&buf, "○ claude").expect("the mark").1;
-        assert!(lines(&buf)[usize::from(y)].contains("platform/fix/dns"));
-    }
-
-    #[test]
-    fn a_server_inside_marks_the_row() {
+    fn the_picked_sessions_worktree_is_raised_and_marked() {
         let mut state = four();
-        state.worktrees[2].path = "/Users/octo/Documents/Projects/personal/blog".into();
-        state.worktrees[2].real_path = state.worktrees[2].path.clone();
-        let buf = worktrees_box(&state, 70, 6);
-        let y = find(&buf, ":3000").expect("the mark").1;
-        assert!(lines(&buf)[usize::from(y)].contains("referenta/chore/v5"));
-        assert_eq!(fg(&buf, ":3000"), Some(DIM));
-    }
-
-    #[test]
-    fn a_half_width_box_shrinks_names_before_dropping_marks() {
-        let buf = worktrees_box(&four(), 39, 6);
-        let screen = lines(&buf).join("\n");
-        for kept in ["19 GB", "●", "merged", "○ claude", "hometop/"] {
-            assert!(screen.contains(kept), "{kept}\n{screen}");
-        }
-    }
-
-    #[test]
-    fn columns_fit_the_rows_on_screen() {
-        let buf = worktrees_box(&four(), 38, 4);
-        let screen = lines(&buf).join("\n");
-        assert!(screen.contains("prune"), "{screen}");
-        assert!(screen.contains(" 9h"), "{screen}");
+        state.agents.selected = Some(Selected::Session("claude:e5".to_string()));
+        let buf = worktrees_box(&state, 38, 6);
+        let (x, y) = find(&buf, "fix/dns").expect("the row");
+        assert!(lines(&buf)[usize::from(y)].contains('▸'));
+        assert_eq!(rgb_of(buf[(x, y)].bg), Some(RAISED));
+        assert_eq!(rgb_of(buf[(x, y)].fg), Some(WHITE));
     }
 
     #[test]
     fn the_selected_worktree_is_raised_and_marked() {
         let mut state = four();
-        state.agents.selected = Some(crate::state::Selected::Worktree {
-            path: "/Users/octo/work/infra".into(),
+        state.agents.selected = Some(Selected::Worktree {
+            path: "/Users/octo/.worktrees/referenta/chore-v5".into(),
         });
-        let buf = worktrees_box(&state, 70, 6);
-        let (x, y) = find(&buf, "684 MB").expect("the row");
+        let buf = worktrees_box(&state, 38, 6);
+        let (x, y) = find(&buf, "chore/v5").expect("the row");
         assert!(lines(&buf)[usize::from(y)].contains('▸'));
-        assert_eq!(rgb_of(buf[(x, y)].bg), Some(crate::view::palette::RAISED));
+        assert_eq!(rgb_of(buf[(x, y)].bg), Some(RAISED));
     }
 
     #[test]
@@ -461,25 +403,18 @@ mod tests {
         let mut state = four();
         state.tab = 2;
         let mut app = crate::view::testing::App::open(state, 120, 40);
-        let (x, y) = app.find("684 MB").expect("the row");
+        let (x, y) = app.find("chore/v5").expect("the row");
         app.click(x, y);
         assert_eq!(
             app.state.agents.selected,
-            Some(crate::state::Selected::Worktree {
-                path: "/Users/octo/work/infra".into()
+            Some(Selected::Worktree {
+                path: "/Users/octo/.worktrees/referenta/chore-v5".into()
             })
         );
-        assert!(app.text().contains("²worktree"), "{}", app.text());
-    }
-
-    #[test]
-    fn narrow_rows_drop_marks_before_size() {
-        let buf = worktrees_box(&four(), 30, 6);
-        let screen = lines(&buf).join("\n");
-        assert!(screen.contains("19 GB"), "{screen}");
+        let text = app.text();
         assert!(
-            !screen.contains("merged") && !screen.contains('●'),
-            "{screen}"
+            text.contains("worktree      ~/.worktrees/referenta/chore-v5"),
+            "{text}"
         );
     }
 }

@@ -1,3 +1,4 @@
+use crate::actions::{ActionKey, Job, Notice, RemoveFlow, action_key, disarm_remove};
 use crate::collectors::agents::model::{
     AgentSession, AgentState, AgentsSnapshot, DevServer, StopTarget,
 };
@@ -10,7 +11,7 @@ use crate::core::signal::{Signal, Target};
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
 use crate::menu::{menu_key, step_mood, stepped};
-use crate::tabs::{SESSION_BOX, TABS, TabId, TabSpec, box_ids};
+use crate::tabs::{AGENTS_BOX, TABS, TabId, TabSpec, box_ids};
 use crate::view::summaries::SummaryCache;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes};
 use serde::{Deserialize, Deserializer};
@@ -295,6 +296,13 @@ pub struct Agents {
     /// Set by the confirming key; the loop takes it and signals.
     #[serde(skip)]
     pub stop_request: Option<StopRequest>,
+    /// Filed by an action key; the loop takes it and runs it off the main thread.
+    #[serde(skip)]
+    pub job: Option<Job>,
+    #[serde(skip)]
+    pub notice: Option<Notice>,
+    #[serde(skip)]
+    pub remove: Option<RemoveFlow>,
     /// The folder session paths show as `~`.
     #[serde(default)]
     pub home: String,
@@ -479,7 +487,7 @@ fn selected_server_row(servers: &[&DevServer], selected: &Option<Selected>) -> O
     }
 }
 
-fn server_selection(server: &DevServer) -> Selected {
+pub(crate) fn server_selection(server: &DevServer) -> Selected {
     Selected::Server {
         pid: server.pid,
         port: first_port(server),
@@ -680,6 +688,19 @@ pub fn uses(state: &State, worktree: &Worktree) -> Vec<Use> {
     agents.chain(servers).collect()
 }
 
+/// The worktree `cwd` is inside: the deepest, as a worktree may sit inside another's folder.
+pub fn worktree_of<'a>(state: &'a State, cwd: &str) -> Option<&'a Worktree> {
+    let cwd = std::path::Path::new(cwd);
+    state
+        .worktrees
+        .iter()
+        .filter(|worktree| {
+            !worktree.path.is_empty()
+                && (cwd.starts_with(&worktree.path) || cwd.starts_with(&worktree.real_path))
+        })
+        .max_by_key(|worktree| worktree.path.len())
+}
+
 /// The folders the worktrees poller starts from: where every session and server runs.
 pub fn worktree_seeds(snapshot: &AgentsSnapshot) -> Vec<PathBuf> {
     let cwds = snapshot
@@ -813,9 +834,9 @@ enum StopKey {
     },
 }
 
-/// Stopping happens in the session box, so it is offered only while that box is shown.
+/// Stopping happens under the agents table, so it is offered only while that box is shown.
 pub fn stop_shown(state: &State) -> bool {
-    !hidden_boxes(state).contains(SESSION_BOX)
+    !hidden_boxes(state).contains(AGENTS_BOX)
 }
 
 fn stop_key(state: &mut State, key: &Key) -> StopKey {
@@ -1123,10 +1144,17 @@ pub fn handle_key(state: &mut State, key: &Key) -> bool {
         return menu_key(state, key);
     }
     if tab_spec(state).id == TabId::Ai {
-        match stop_key(state, key) {
+        let disarmed = match stop_key(state, key) {
             StopKey::Handled { redraw } => return redraw,
-            StopKey::Pass { disarmed } => return plain_key(state, key) || disarmed,
+            StopKey::Pass { disarmed } => disarmed,
+        };
+        if !stop_shown(state) {
+            return plain_key(state, key) || disarmed | disarm_remove(state);
         }
+        return match action_key(state, key) {
+            ActionKey::Handled { redraw } => redraw || disarmed,
+            ActionKey::Pass { disarmed: dropped } => plain_key(state, key) || disarmed || dropped,
+        };
     }
     plain_key(state, key)
 }
@@ -2019,7 +2047,7 @@ mod tests {
         press(&mut state, "x");
         assert!(press(&mut state, "2"));
         assert_eq!(flow(&state), None);
-        assert!(hidden_boxes(&state).contains("session"));
+        assert!(hidden_boxes(&state).contains("limits"));
     }
 
     #[test]
@@ -2135,9 +2163,9 @@ mod tests {
     }
 
     #[test]
-    fn x_does_nothing_with_the_session_box_hidden() {
+    fn x_does_nothing_with_the_agents_box_hidden() {
         let mut state = on_server(vec![server(2, 3000, false, alone())]);
-        toggle_box(&mut state, "session");
+        toggle_box(&mut state, "agents");
         assert!(!press(&mut state, "x"));
         assert_eq!(flow(&state), None);
     }
@@ -2246,6 +2274,7 @@ mod tests {
             last_commit: None,
             changes: None,
             merged: None,
+            main: false,
         }
     }
 
@@ -2370,10 +2399,15 @@ mod tests {
     }
 
     #[test]
-    fn x_on_a_worktree_does_nothing() {
+    fn x_on_a_worktree_arms_its_removal_not_a_stop() {
         let mut state = with_worktrees(&[("/a", 3)]);
+        state.worktrees[0].changes = Some(0);
         assert!(select_agent(&mut state, AgentStep::Last));
-        assert!(!press(&mut state, "x"));
+        assert!(press(&mut state, "x"));
         assert!(state.agents.stop.is_none());
+        assert!(matches!(
+            state.agents.remove,
+            Some(crate::actions::RemoveFlow::Armed { .. })
+        ));
     }
 }

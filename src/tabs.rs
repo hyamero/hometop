@@ -53,9 +53,9 @@ pub const TABS: [TabSpec; 3] = [
         id: TabId::Ai,
         label: "Agents",
         rows: &[
-            &["agents", SESSION_BOX],
-            &["servers", "worktrees"],
-            &["limits", "history"],
+            &[AGENTS_BOX],
+            &["limits", "servers", "worktrees"],
+            &["history"],
         ],
         drop: &["history", "worktrees", "servers", "limits"],
         wallpaper: false,
@@ -66,7 +66,7 @@ pub const TABS: [TabSpec; 3] = [
 
 /// The wallpaper's number hides and shows it like any other box.
 pub const WALLPAPER_BOX: &str = "wallpaper";
-pub const SESSION_BOX: &str = "session";
+pub const AGENTS_BOX: &str = "agents";
 
 pub fn box_ids(tab: usize) -> Vec<&'static str> {
     let Some(spec) = TABS.get(tab) else {
@@ -93,14 +93,7 @@ mod tests {
         assert_eq!(box_ids(1), ["cpu", "gpu", "mem", "disks", "proc", "net"]);
         assert_eq!(
             box_ids(2),
-            [
-                "agents",
-                "session",
-                "servers",
-                "worktrees",
-                "limits",
-                "history",
-            ]
+            ["agents", "limits", "servers", "worktrees", "history"]
         );
         assert!(box_ids(3).is_empty());
         assert_eq!(
