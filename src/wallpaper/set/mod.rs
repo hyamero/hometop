@@ -1,4 +1,4 @@
-//! The day and night wallpaper scenes: nine 58 × 16 pixel paintings animated by time.
+//! The day and night wallpaper scenes: ten 58 × 16 pixel paintings animated by time.
 
 mod dunes;
 mod garden;
@@ -6,6 +6,7 @@ mod harbor;
 mod koi;
 mod lighthouse;
 mod observatory;
+mod orbit;
 mod pines;
 mod summit;
 mod viaduct;
@@ -23,7 +24,7 @@ pub struct Scene {
     pub night_note: &'static str,
 }
 
-pub const SCENES: [Scene; 9] = [
+pub const SCENES: [Scene; 10] = [
     Scene {
         id: "lighthouse",
         name: "Lighthouse",
@@ -78,6 +79,12 @@ pub const SCENES: [Scene; 9] = [
         day_note: "clouds drift · the dome turns",
         night_note: "a comet hangs · the slit glows red",
     },
+    Scene {
+        id: "orbit",
+        name: "Orbit",
+        day_note: "sunrise on the planet's edge · rays turn",
+        night_note: "city lights twinkle · a satellite passes",
+    },
 ];
 
 /// Row-major `WIDTH` × `HEIGHT` colours as `0xRRGGBB`, rounded and clamped like the JavaScript bake.
@@ -91,7 +98,8 @@ pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
         5 => summit::pixel,
         6 => garden::pixel,
         7 => return packed(&koi::frame(night, seconds)),
-        _ => observatory::pixel,
+        8 => observatory::pixel,
+        _ => orbit::pixel,
     };
     let mut frame = Vec::with_capacity(WIDTH * HEIGHT);
     for y in 0..HEIGHT {
