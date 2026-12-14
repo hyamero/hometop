@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
@@ -91,6 +92,15 @@ pub fn run_in(
     run_with_limit(command, args, Some(env), timeout, MAX_BUFFER)
 }
 
+/// `command` as the child runs it. A bare name looked up on a child's own `PATH` makes std fork rather than
+/// posix_spawn, and macOS libmalloc then writes a warning from the fork to our terminal before stderr is redirected.
+pub(crate) fn program(command: &str, env: Option<&HashMap<String, String>>) -> PathBuf {
+    env.and_then(|env| env.get("PATH"))
+        .filter(|_| !command.contains('/'))
+        .and_then(|search| crate::core::paths::which_on(search, command))
+        .unwrap_or_else(|| PathBuf::from(command))
+}
+
 fn run_with_limit(
     command: &str,
     args: &[&str],
@@ -99,7 +109,7 @@ fn run_with_limit(
     limit: usize,
 ) -> Result<String, ExecError> {
     let deadline = Instant::now() + timeout;
-    let mut command_line = Command::new(command);
+    let mut command_line = Command::new(program(command, env));
     command_line
         .args(args)
         .stdin(Stdio::piped())
@@ -181,9 +191,22 @@ pub fn output_or_empty(command: &str, args: &[&str], timeout: Duration) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use std::time::Instant;
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn a_child_environment_names_the_program_by_its_path_on_that_path() {
+        let (env, dir) = crate::providers::fake::tool("probe", "true");
+        assert_eq!(program("probe", Some(&env.vars)), dir.join("probe"));
+        assert_eq!(
+            program("/bin/echo", Some(&env.vars)),
+            Path::new("/bin/echo")
+        );
+        assert_eq!(program("missing", Some(&env.vars)), Path::new("missing"));
+        assert_eq!(program("probe", None), Path::new("probe"));
+    }
 
     #[test]
     fn run_returns_stdout() {
