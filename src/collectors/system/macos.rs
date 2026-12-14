@@ -339,13 +339,6 @@ fn read_cpu_name() -> Option<String> {
     Some(cpu_model(brand)).filter(|model| !model.is_empty())
 }
 
-pub fn read_load() -> Option<[f64; 3]> {
-    let mut load = [0.0; 3];
-    // SAFETY: `load` has room for the three averages asked for.
-    let filled = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
-    (filled == 3).then_some(load)
-}
-
 pub fn read_swap() -> Swap {
     // SAFETY: `vm.swapusage` is a `struct xsw_usage` of plain integers.
     unsafe { sysctl_value::<libc::xsw_usage>(c"vm.swapusage") }

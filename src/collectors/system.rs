@@ -8,6 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", test))]
+mod linux_parse;
 #[cfg(target_os = "linux")]
 use linux as platform;
 #[cfg(target_os = "macos")]
@@ -89,6 +91,13 @@ pub struct Disks {
 /// Swap, battery and volumes change slowly, so they are read every 30 seconds.
 pub fn slow_sources_due(last: Option<f64>, now: f64) -> bool {
     last.is_none_or(|at| now - at >= SLOW_SOURCES_EVERY_MS)
+}
+
+fn read_load() -> Option<[f64; 3]> {
+    let mut load = [0.0; 3];
+    // SAFETY: `load` has room for the three averages asked for.
+    let filled = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
+    (filled == 3).then_some(load)
 }
 
 fn now_ms() -> f64 {
@@ -223,7 +232,7 @@ impl SystemSampler {
             pressure,
             uptime: platform::read_uptime(),
             cpu_name: self.readers.cpu_name(),
-            load: platform::read_load(),
+            load: read_load(),
             fans: self.readers.fans(),
             swap_rate,
             gpu_cores: self.readers.gpu_cores(),

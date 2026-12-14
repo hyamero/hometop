@@ -1,0 +1,240 @@
+//! What the Linux readers make of `/proc` text, kept apart from the file reads so the Mac test
+//! run checks it too.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use super::{CpuTicks, Swap};
+use crate::core::num::js_max;
+use crate::state::Memory;
+
+const KIB: f64 = 1024.0;
+
+/// A `/proc/meminfo` row in bytes; a row the kernel doesn't have reads as zero.
+fn meminfo_bytes(meminfo: &str, key: &str) -> f64 {
+    meminfo
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            (name == key).then(|| value.split_whitespace().next()?.parse::<f64>().ok())?
+        })
+        .map_or(0.0, |kib| kib * KIB)
+}
+
+/// `/proc/meminfo` in the categories the Mac's memory split uses: used is what isn't available,
+/// wired is the kernel's own unreclaimable memory, compressed is zswap's pool, and cached is what
+/// the kernel can reclaim. Swap is filled in by the caller, as on the Mac.
+pub fn memory(meminfo: &str) -> (Memory, Swap) {
+    let bytes = |key| meminfo_bytes(meminfo, key);
+    let total = bytes("MemTotal");
+    let available = bytes("MemAvailable");
+    let free = bytes("MemFree");
+    let used = js_max(0.0, total - available);
+    let wired = bytes("SUnreclaim") + bytes("KernelStack") + bytes("PageTables");
+    let compressed = bytes("Zswap");
+    let memory = Memory {
+        total,
+        used,
+        app: js_max(0.0, used - wired - compressed),
+        wired,
+        compressed,
+        cached: js_max(0.0, available - free),
+        free,
+        swap_used: 0.0,
+        swap_total: 0.0,
+    };
+    let swap_total = bytes("SwapTotal");
+    let swap = Swap {
+        used: js_max(0.0, swap_total - bytes("SwapFree")),
+        total: swap_total,
+    };
+    (memory, swap)
+}
+
+/// Pages swapped in and out since boot, from `/proc/vmstat`.
+pub fn swap_pages(vmstat: &str) -> u64 {
+    vmstat
+        .lines()
+        .filter_map(|line| {
+            let (name, count) = line.split_once(' ')?;
+            matches!(name, "pswpin" | "pswpout").then(|| count.trim().parse::<u64>().ok())?
+        })
+        .sum()
+}
+
+/// Each `cpuN` line of `/proc/stat`. Idle counts iowait, and system counts the interrupt and steal
+/// time that `os.cpus()` has no column for on macOS.
+pub fn cpu_ticks(stat: &str) -> Vec<CpuTicks> {
+    stat.lines()
+        .filter(|line| {
+            line.strip_prefix("cpu")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .map(|line| {
+            let counts: Vec<f64> = line
+                .split_whitespace()
+                .skip(1)
+                .map(|count| count.parse().unwrap_or(0.0))
+                .collect();
+            let count = |index: usize| counts.get(index).copied().unwrap_or(0.0);
+            CpuTicks {
+                user: count(0),
+                nice: count(1),
+                sys: count(2) + count(5) + count(6) + count(7),
+                idle: count(3) + count(4),
+            }
+        })
+        .collect()
+}
+
+/// `/proc/cpuinfo`'s first `model name`; arm kernels usually give none.
+pub fn cpu_name(cpuinfo: &str) -> Option<String> {
+    cpuinfo.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        (key.trim() == "model name" && !value.trim().is_empty()).then(|| value.trim().to_string())
+    })
+}
+
+/// Seconds since boot, the first figure in `/proc/uptime`.
+pub fn uptime(text: &str) -> Option<f64> {
+    text.split_whitespace().next()?.parse().ok()
+}
+
+/// `/proc/net/dev` rows as (interface, bytes received, bytes sent).
+pub fn net_dev(text: &str) -> Vec<(String, u64, u64)> {
+    text.lines()
+        .filter_map(|line| {
+            let (name, counts) = line.split_once(':')?;
+            let counts: Vec<u64> = counts
+                .split_whitespace()
+                .map(|count| count.parse().ok())
+                .collect::<Option<_>>()?;
+            Some((name.trim().to_string(), *counts.first()?, *counts.get(8)?))
+        })
+        .collect()
+}
+
+/// Interfaces backed by hardware: virtual ones (bridges, veths, tunnels) have no `device` link,
+/// and counting them would count the same traffic twice.
+pub fn physical_interfaces(sys_class_net: &Path) -> HashSet<String> {
+    std::fs::read_dir(sys_class_net)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().join("device").exists())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_lines_become_ticks_with_iowait_idle_and_interrupts_system() {
+        let stat = "cpu  200 10 100 1600 40 6 4 2 0 0\ncpu0 100 5 50 800 20 3 2 1 0 0\ncpu1 100 5 50 800 20 3 2 1 0 0\nintr 1 2 3\nbtime 1765700000\n";
+        let ticks = cpu_ticks(stat);
+        assert_eq!(ticks.len(), 2);
+        assert_eq!(
+            ticks[0],
+            CpuTicks {
+                user: 100.0,
+                nice: 5.0,
+                sys: 56.0,
+                idle: 820.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_short_cpu_line_from_an_old_kernel_still_reads() {
+        assert_eq!(
+            cpu_ticks("cpu0 10 0 5 85\n"),
+            [CpuTicks {
+                user: 10.0,
+                nice: 0.0,
+                sys: 5.0,
+                idle: 85.0
+            }]
+        );
+    }
+
+    #[test]
+    fn the_cpu_name_is_the_model_name_and_arm_kernels_give_none() {
+        assert_eq!(
+            cpu_name("processor\t: 0\nmodel name\t: AMD Ryzen 7 7840U w/ Radeon 780M Graphics\n")
+                .as_deref(),
+            Some("AMD Ryzen 7 7840U w/ Radeon 780M Graphics")
+        );
+        assert_eq!(
+            cpu_name("processor\t: 0\nBogoMIPS\t: 48.00\nCPU implementer\t: 0x41\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn uptime_is_the_first_field() {
+        assert_eq!(uptime("12345.67 9999.00\n"), Some(12345.67));
+        assert_eq!(uptime(""), None);
+    }
+
+    #[test]
+    fn meminfo_splits_into_the_mac_categories() {
+        let text = "MemTotal: 16000000 kB\nMemFree: 2000000 kB\nMemAvailable: 9000000 kB\nBuffers: 1 kB\nSUnreclaim: 300000 kB\nKernelStack: 20000 kB\nPageTables: 80000 kB\nZswap: 100000 kB\nSwapTotal: 4000000 kB\nSwapFree: 3000000 kB\n";
+        let k = 1024.0;
+        let (memory, swap) = memory(text);
+        assert_eq!(memory.total, 16000000.0 * k);
+        assert_eq!(memory.used, 7000000.0 * k);
+        assert_eq!(memory.wired, 400000.0 * k);
+        assert_eq!(memory.compressed, 100000.0 * k);
+        assert_eq!(memory.app, 6500000.0 * k);
+        assert_eq!(memory.cached, 7000000.0 * k);
+        assert_eq!(memory.free, 2000000.0 * k);
+        assert_eq!(
+            swap,
+            Swap {
+                used: 1000000.0 * k,
+                total: 4000000.0 * k
+            }
+        );
+    }
+
+    #[test]
+    fn a_kernel_without_zswap_compresses_nothing_and_app_never_goes_negative() {
+        let text = "MemTotal: 1000 kB\nMemFree: 100 kB\nMemAvailable: 900 kB\nSUnreclaim: 300 kB\nKernelStack: 0 kB\nPageTables: 0 kB\n";
+        let (memory, swap) = memory(text);
+        assert_eq!(memory.compressed, 0.0);
+        assert_eq!(memory.app, 0.0);
+        assert_eq!(swap, Swap::default());
+    }
+
+    #[test]
+    fn swap_pages_add_ins_and_outs() {
+        assert_eq!(swap_pages("pgfault 9\npswpin 40\npswpout 2\n"), 42);
+        assert_eq!(swap_pages(""), 0);
+    }
+
+    #[test]
+    fn net_dev_rows_give_received_and_sent_bytes() {
+        let text = "Inter-|   Receive\n face |bytes packets\n    lo: 500 5 0 0 0 0 0 0 500 5 0 0 0 0 0 0\n  eth0: 1000 10 0 0 0 0 0 0 2000 20 0 0 0 0 0 0\nwlp1s0:30 1 0 0 0 0 0 0 40 1 0 0 0 0 0 0\n";
+        assert_eq!(
+            net_dev(text),
+            [
+                ("lo".to_string(), 500, 500),
+                ("eth0".to_string(), 1000, 2000),
+                ("wlp1s0".to_string(), 30, 40)
+            ]
+        );
+    }
+
+    #[test]
+    fn only_interfaces_with_a_device_count() {
+        let net = crate::core::test_dir("net");
+        std::fs::create_dir_all(net.join("eth0/device")).unwrap();
+        std::fs::create_dir_all(net.join("docker0")).unwrap();
+        assert_eq!(
+            physical_interfaces(&net),
+            HashSet::from(["eth0".to_string()])
+        );
+    }
+}
