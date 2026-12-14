@@ -1,6 +1,6 @@
 {
   "name": "hometop",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A terminal dashboard for your Mac",
   "repository": {
     "type": "git",
@@ -10,8 +10,8 @@
   "license": "Apache-2.0",
   "bin": { "hometop": "bin/hometop.js" },
   "optionalDependencies": {
-    "@hyamero/hometop-darwin-arm64": "0.7.0",
-    "@hyamero/hometop-darwin-x64": "0.7.0"
+    "@hyamero/hometop-darwin-arm64": "0.8.0",
+    "@hyamero/hometop-darwin-x64": "0.8.0"
   },
   "engines": { "node": ">=18" },
   "files": ["bin", "NOTICE", "THIRD_PARTY_NOTICES"]
