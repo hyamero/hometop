@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use std::collections::HashSet;
 
-use super::linux_parse::{boot_time, cmdline, socket_inode, stat, tcp_listeners};
+use super::linux_parse::{boot_time, cmdline, exe_path, socket_inode, stat, tcp_listeners};
 use super::{Listener, LiveProcesses, ProcInfo, ProcessTable, collapse};
 
 fn proc_path(pid: u32, entry: &str) -> PathBuf {
@@ -55,7 +55,7 @@ impl ProcessTable for LiveProcesses {
     }
 
     fn path(&self, pid: u32) -> Option<PathBuf> {
-        std::fs::read_link(proc_path(pid, "exe")).ok()
+        std::fs::read_link(proc_path(pid, "exe")).ok().map(exe_path)
     }
 
     fn args(&self, pid: u32) -> Vec<String> {

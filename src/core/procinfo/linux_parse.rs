@@ -2,6 +2,7 @@
 //! Mac test run checks it too.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::PathBuf;
 
 use super::{Bind, Listener};
 
@@ -92,8 +93,15 @@ pub fn stat(text: &str) -> Option<PidStat> {
 }
 
 /// `/proc/<pid>/cmdline`: NUL-terminated arguments, empty ones kept.
+/// A process's arguments from `/proc/<pid>/cmdline`. A program that retitles itself (Node's
+/// `process.title`) writes the title over its arguments and pads the rest with NULs, so trailing
+/// empty arguments are dropped.
 pub fn cmdline(bytes: &[u8]) -> Vec<String> {
-    let bytes = bytes.strip_suffix(b"\0").unwrap_or(bytes);
+    let end = bytes
+        .iter()
+        .rposition(|&byte| byte != 0)
+        .map_or(0, |last| last + 1);
+    let bytes = &bytes[..end];
     if bytes.is_empty() {
         return Vec::new();
     }
@@ -101,6 +109,18 @@ pub fn cmdline(bytes: &[u8]) -> Vec<String> {
         .split(|&byte| byte == 0)
         .map(|arg| String::from_utf8_lossy(arg).into_owned())
         .collect()
+}
+
+/// A process's binary from its `exe` link, which gains ` (deleted)` once the file is replaced,
+/// as an update does to a running program.
+pub fn exe_path(link: PathBuf) -> PathBuf {
+    match link
+        .to_str()
+        .and_then(|text| text.strip_suffix(" (deleted)"))
+    {
+        Some(path) => PathBuf::from(path),
+        None => link,
+    }
 }
 
 /// Seconds since the epoch at boot, from `/proc/stat`'s `btime`.
@@ -137,12 +157,29 @@ mod tests {
     }
 
     #[test]
-    fn cmdline_splits_on_nul_and_keeps_empty_arguments() {
+    fn cmdline_splits_on_nul_and_keeps_empty_arguments_inside() {
         assert_eq!(
-            cmdline(b"node\0/x/y.js\0--port\0\0"),
-            ["node", "/x/y.js", "--port", ""]
+            cmdline(b"node\0\0/x/y.js\0--port\0"),
+            ["node", "", "/x/y.js", "--port"]
         );
         assert_eq!(cmdline(b""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_retitled_process_has_its_title_without_the_padding() {
+        assert_eq!(cmdline(b"claude\0\0\0\0\0\0"), ["claude"]);
+    }
+
+    #[test]
+    fn a_replaced_binary_keeps_its_path() {
+        assert_eq!(
+            exe_path(PathBuf::from("/usr/bin/codex (deleted)")),
+            PathBuf::from("/usr/bin/codex")
+        );
+        assert_eq!(
+            exe_path(PathBuf::from("/usr/bin/node")),
+            PathBuf::from("/usr/bin/node")
+        );
     }
 
     #[test]

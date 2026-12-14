@@ -920,6 +920,14 @@ fn a_node_run_agent_cli_is_hidden() {
 }
 
 #[test]
+fn a_node_run_agent_known_by_its_title_is_hidden() {
+    let mut fake = FakeProcesses::default();
+    add(&mut fake, 310, 1, 310, "/usr/bin/node", &["claude"]);
+    listen(&mut fake, 310, &[4310]);
+    assert!(scan_once(&fake, &[]).is_empty());
+}
+
+#[test]
 fn a_group_holding_a_node_run_agent_is_not_a_job() {
     let mut fake = FakeProcesses::default();
     add(

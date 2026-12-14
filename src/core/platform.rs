@@ -41,7 +41,11 @@ mod linux {
     ];
     /// Snaps and flatpaks, seen from outside (`/var/lib/flatpak`, the user's) or inside (`/app`):
     /// everything in them is an app.
-    const PACKAGED: &[&str] = &["/snap/", "/var/lib/flatpak/", "/app/"];
+    const PACKAGED: &[&str] = &["/snap/", "/var/lib/flatpak/"];
+    /// A flatpak's own files, as seen from inside its sandbox; elsewhere `/app` is often a
+    /// container's working folder.
+    const FLATPAK_APP: &str = "/app/";
+    const FLATPAK_INFO: &str = "/.flatpak-info";
     const USER_FLATPAKS: &str = ".local/share/flatpak/";
     /// Vendor and package folders hold apps and language runtimes alike, so only a Chromium or
     /// Electron bundle there counts as an app.
@@ -62,7 +66,8 @@ mod linux {
     pub fn is_desktop_app(exe: &Path, home: &Path) -> bool {
         let text = exe.to_string_lossy();
         let packaged = PACKAGED.iter().any(|dir| text.starts_with(dir))
-            || exe.starts_with(home.join(USER_FLATPAKS));
+            || exe.starts_with(home.join(USER_FLATPAKS))
+            || (text.starts_with(FLATPAK_APP) && Path::new(FLATPAK_INFO).exists());
         packaged
             || (BUNDLE_DIRS.iter().any(|dir| text.starts_with(dir))
                 && exe.parent().is_some_and(is_app_bundle))
@@ -83,7 +88,6 @@ mod tests {
         let home = Path::new("/home/me");
         for app in [
             "/snap/spotify/80/usr/share/spotify/spotify",
-            "/app/bin/discord",
             "/var/lib/flatpak/app/x/current/active/files/bin/y",
             "/home/me/.local/share/flatpak/app/x/bin/y",
         ] {
@@ -103,6 +107,7 @@ mod tests {
             "/usr/lib/postgresql/16/bin/postgres",
             "/opt/conda/bin/python",
             "/opt/node/bin/node",
+            "/app/bin/api",
         ] {
             assert!(
                 !super::linux::is_desktop_app(Path::new(tool), home),

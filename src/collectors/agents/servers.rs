@@ -384,10 +384,13 @@ pub fn server_name(exe: &Path, args: &[String]) -> String {
     printable(&full).into_owned()
 }
 
-/// An agent CLI run by a runtime, such as `node …/node_modules/@openai/codex/bin/codex.js`.
+/// An agent CLI run by a runtime, such as `node …/node_modules/@openai/codex/bin/codex.js`, or
+/// one that titled itself after the agent.
 fn runs_agent_cli(exe: &Path, args: &[String]) -> bool {
     let is_agent = |name: &str| AGENT_CLIS.contains(&name) || AGENT_PACKAGES.contains(&name);
+    let title = args.first().map(|first| script_name(first));
     is_agent(&program(exe, args).0)
+        || title.is_some_and(|title| is_agent(&title))
         || args
             .iter()
             .filter_map(|arg| arg.rsplit_once("node_modules/"))
