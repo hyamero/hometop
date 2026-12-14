@@ -1,9 +1,9 @@
 # hometop
 
 A home dashboard for your terminal. One glance shows how your Mac is
-doing, how close you are to the plan limits of the AI coding tools you use, how
-many tokens you spent (with the API-equivalent cost), and your GitHub
-contribution grid.
+doing, what your coding agents are up to, how close you are to the plan limits
+of the AI coding tools you use, how many tokens you spent (with the
+API-equivalent cost), and your GitHub contribution grid.
 
 ```sh
 npx hometop
@@ -22,8 +22,13 @@ size.
   `⁴github` (the contribution grid and streak).
 - **System**: `¹cpu` (history and every core), `²mem`, `³net`, `⁴disks`, and
   `⁵proc` (the process list).
-- **AI**: `¹limits` (every window each tool reports), `²chart` (30 days of
-  tokens by tool), and `³models` (tokens and cost per model).
+- **Agents**: `¹agents` (every running session, grouped by whether it needs
+  you, looks stuck or is working, with how full its context is), `²session`
+  (the selected row in detail), `³servers` (local dev servers, with the stale
+  ones whose agent ended or that were left orphaned), `⁴worktrees` (git
+  worktrees by disk size, marked when they have uncommitted changes, are merged,
+  locked, missing or in use), `⁵limits` (every window each tool reports), and
+  `⁶history` (30 days of tokens and cost per model).
 
 AI tools appear when hometop finds them:
 
@@ -63,8 +68,8 @@ HOMETOP_NAME=dale npx hometop
 | Key | Action |
 | --- | --- |
 | `Tab`, `Shift-Tab`, click | Switch tabs |
-| `o` / `s` / `a` | Open Overview, System or AI |
-| `1`–`6` | Hide or show a box, the wallpaper included |
+| `o` / `s` / `a` | Open Overview, System or Agents |
+| `1`–`7` | Hide or show a box, the wallpaper included |
 | `m`, `Esc` | Open the menu |
 | `?`, `h` | Help |
 | `c` / `f` / `d` | Next wallpaper scene / fish / mood |
@@ -73,6 +78,8 @@ HOMETOP_NAME=dale npx hometop
 | `←` / `→` | Change the process sort (System tab) |
 | `↑` / `↓` | Select a process (System tab) |
 | `r` | Reverse the process order (System tab) |
+| `↑` / `↓`, `j` / `k`, `Home` / `End` | Select an agent, server or worktree (Agents tab) |
+| `x` | Stop the selected dev server; press `x` again to confirm, `Esc` to cancel (Agents tab) |
 | `q`, `Ctrl-C` | Quit |
 
 Charts and contribution days show details when you hover them.
@@ -179,6 +186,11 @@ Options.
 hometop only asks the CLIs you are already signed in to (`claude`, `codex`,
 `gh`) for your limits, and reads the usage logs those tools keep on your
 machine. It never reads credentials or tokens, and it makes no model requests.
+On the Agents tab it lists your own processes' listening ports without any
+helper program, and asks `git` about worktrees read-only, with optional locks
+off and the repo's own hooks, fsmonitor and fetches disabled. It stops a dev
+server only when you press `x` twice, and never removes a worktree: the
+detail view shows the `git worktree remove` command for you to run.
 Its own cache lives in `~/.cache/hometop`.
 
 ## Development
