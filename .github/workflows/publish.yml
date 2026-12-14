@@ -102,9 +102,10 @@ jobs:
           path: out
           if-no-files-found: error
 
+  # Publishing only uploads the packages the build job made, so it needs no Mac.
   npm:
     needs: build
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     permissions:
       id-token: write
     steps:
