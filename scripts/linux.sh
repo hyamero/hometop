@@ -29,6 +29,7 @@ fi
 
 # The command runs as the caller's uid, not root: root ignores file permissions, and files it left in
 # a CI checkout would be root's.
+# su-exec sets HOME from the passwd entry, which the host uid lacks, so it is set again after.
 exec docker run --rm $tty --platform "$platform" \
   -v "$root":/src -w /src \
   -v "hometop-cargo-home-$arch":/cargo-home \
@@ -39,4 +40,4 @@ exec docker run --rm $tty --platform "$platform" \
   sh -c 'apk add --no-cache build-base git nodejs npm file su-exec >/dev/null &&
     rustup component add rustfmt clippy >/dev/null 2>&1 &&
     chown "$HOST_USER" /cargo-home &&
-    exec su-exec "$HOST_USER" "$@"' sh "$@"
+    exec su-exec "$HOST_USER" env HOME=/tmp "$@"' sh "$@"
