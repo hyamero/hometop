@@ -9,6 +9,7 @@ pub mod pond;
 pub mod ripples;
 pub mod scenery;
 pub mod scenes;
+pub mod set;
 pub mod species;
 pub mod steady;
 pub mod swimmers;
