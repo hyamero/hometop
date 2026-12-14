@@ -312,7 +312,7 @@ mod tests {
     fn overview_size(id: &str) -> BoxSize {
         match id {
             "mac" => fixed(5, 30, 7),
-            "ai" => grow(4, 30, 3),
+            "agents" => grow(4, 30, 3),
             "tokens" => grow(6, 20, 2),
             "github" => fixed(9, 30, 9),
             other => panic!("no box {other}"),
@@ -337,16 +337,16 @@ mod tests {
     fn a_hidden_box_gives_its_width_to_the_box_beside_it() {
         let layout = overview(AREA, &["tokens"], overview_size);
         assert_eq!(rect_of(&layout, "tokens"), None);
-        assert_eq!(rect_of(&layout, "ai").map(|rect| rect.width), Some(100));
+        assert_eq!(rect_of(&layout, "agents").map(|rect| rect.width), Some(100));
         assert!(layout.dropped.is_empty());
     }
 
     #[test]
     fn visible_boxes_share_a_row_by_weight_with_a_one_column_gap() {
         let layout = overview(AREA, &[], overview_size);
-        let ai = rect_of(&layout, "ai").expect("ai");
+        let agents = rect_of(&layout, "agents").expect("agents");
         let tokens = rect_of(&layout, "tokens").expect("tokens");
-        assert_eq!(ai.width, 59);
+        assert_eq!(agents.width, 59);
         assert_eq!((tokens.x, tokens.width), (60, 40));
     }
 
@@ -375,7 +375,7 @@ mod tests {
     fn boxes_that_dont_fit_step_aside_in_the_tabs_drop_order() {
         let small = Rect { height: 22, ..AREA };
         let layout = overview(small, &[], |id| match id {
-            "ai" => grow(10, 30, 3),
+            "agents" => grow(10, 30, 3),
             other => overview_size(other),
         });
         assert_eq!(layout.dropped, ["github"]);
@@ -392,7 +392,7 @@ mod tests {
     fn the_first_box_always_renders_clamped_to_the_area() {
         let tiny = Rect { height: 3, ..AREA };
         let layout = overview(tiny, &[], overview_size);
-        assert_eq!(layout.dropped, ["github", "tokens", "ai"]);
+        assert_eq!(layout.dropped, ["github", "tokens", "agents"]);
         assert_eq!(rect_of(&layout, "mac"), Some(Rect::new(0, 0, 100, 3)));
     }
 
@@ -401,7 +401,7 @@ mod tests {
         let narrow = Rect { width: 45, ..AREA };
         let layout = overview(narrow, &[], overview_size);
         assert_eq!(layout.dropped, ["tokens"]);
-        assert_eq!(rect_of(&layout, "ai").map(|rect| rect.width), Some(45));
+        assert_eq!(rect_of(&layout, "agents").map(|rect| rect.width), Some(45));
     }
 
     #[test]
@@ -412,7 +412,7 @@ mod tests {
                 weight: None,
                 ..grow(5, 30, 1)
             },
-            "ai" => BoxSize {
+            "agents" => BoxSize {
                 weight: Some(3),
                 ..fixed(4, 30, 6)
             },

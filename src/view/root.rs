@@ -409,7 +409,7 @@ mod tests {
     fn hiding_every_box_leaves_a_note_on_how_to_bring_them_back() {
         let mut state = fixture_state();
         let hidden = state.config.hidden.get_mut(TabId::Overview);
-        hidden.extend(["mac", "ai", "tokens", "github"].map(String::from));
+        hidden.extend(["mac", "agents", "tokens", "github"].map(String::from));
         let app = App::open(state, 80, 24);
         assert_eq!(
             app.find("every box is hidden · press its number to show it"),

@@ -170,7 +170,7 @@ mod tests {
         state.config.hidden.overview = vec!["tokens".to_string()];
         let buf = hint_bar(&state, 100, &["github"]);
         let line = &Screen::from_buffer(&buf).text[0];
-        assert!(line.contains("¹mac  ²ai  ³tokens  ⁴github⋯"), "{line}");
+        assert!(line.contains("¹mac  ²agents  ³tokens  ⁴github⋯"), "{line}");
         assert!(line.contains("m menu  ? help  tab next  q quit"), "{line}");
         let struck = |needle| {
             let cell = &buf[(column_of(line, needle), 0)];
@@ -185,7 +185,7 @@ mod tests {
         let state = fixture_state();
         let buf = hint_bar(&state, 40, &[]);
         let line = &Screen::from_buffer(&buf).text[0];
-        assert!(line.contains("¹mac  ²ai  ³tokens  ⁴github"), "{line}");
+        assert!(line.contains("¹mac  ²agents  ³tokens  ⁴github"), "{line}");
         assert!(!line.contains("quit"), "{line}");
     }
 

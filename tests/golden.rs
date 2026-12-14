@@ -273,15 +273,15 @@ fn column_of(buf: &Buffer, y: u16, needle: &str) -> u16 {
 #[test]
 fn clicking_a_hint_toggles_its_box() {
     let mut run = open(80, 24);
-    let column = column_of(&run.buf, 23, "²ai");
+    let column = column_of(&run.buf, 23, "²agents");
     assert!(run.ui.click(column + 1, 23, &mut run.state));
-    assert_eq!(run.state.config.hidden.overview, ["ai"]);
+    assert_eq!(run.state.config.hidden.overview, ["agents"]);
 }
 
 #[test]
 fn a_screen_too_small_keeps_no_targets_from_the_last_frame() {
     let mut run = open(80, 24);
-    let column = column_of(&run.buf, 23, "²ai");
+    let column = column_of(&run.buf, 23, "²agents");
     run.buf = Buffer::empty(Rect::new(0, 0, 50, 24));
     run.redraw();
     assert!(!run.ui.click(column, 23, &mut run.state));

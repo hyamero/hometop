@@ -9,7 +9,7 @@
   { "name": "ai-120x40", "columns": 120, "rows": 40, "patch": { "tab": 2, "scene": "none" } },
   { "name": "ai-200x50", "columns": 200, "rows": 50, "patch": { "tab": 2, "scene": "none" } },
   { "name": "too-small-59x16", "columns": 59, "rows": 16, "patch": { "scene": "none" } },
-  { "name": "all-hidden-overview", "columns": 80, "rows": 24, "patch": { "scene": "none", "hidden": { "overview": ["mac", "ai", "tokens", "github", "wallpaper"] } } },
+  { "name": "all-hidden-overview", "columns": 80, "rows": 24, "patch": { "scene": "none", "hidden": { "overview": ["mac", "agents", "tokens", "github", "wallpaper"] } } },
   { "name": "hidden-tokens", "columns": 120, "rows": 40, "patch": { "scene": "none", "hidden": { "overview": ["tokens"] } } },
   { "name": "menu-main", "columns": 80, "rows": 24, "patch": { "scene": "none", "menu": { "page": "main", "index": 0 } } },
   { "name": "menu-options", "columns": 120, "rows": 40, "patch": { "scene": "none", "menu": { "page": "options", "index": 3 } } },

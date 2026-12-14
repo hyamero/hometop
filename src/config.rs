@@ -112,6 +112,14 @@ pub fn migrate_ai_box(id: &str) -> &str {
     }
 }
 
+/// The Overview's box for an id it used: its ai box became the agents box.
+fn migrate_overview_box(id: &str) -> &str {
+    match id {
+        "ai" => "agents",
+        other => other,
+    }
+}
+
 /// `hidden.ai` as the Agents tab reads it, each box once.
 fn hidden_agents_boxes(saved: Option<&Value>) -> Vec<String> {
     let saved: Vec<&str> = saved
@@ -166,10 +174,16 @@ pub fn parse_config(text: &str, defaults: Config) -> Config {
         .get("hidden")
         .and_then(Value::as_object)
         .unwrap_or(&no_fields);
-    let hidden_for = |tab: usize| {
+    let hidden_for = |tab: usize, migrate: fn(&str) -> &str| {
         let ids = box_ids(tab);
-        strings_in(hidden_raw.get(TABS[tab].id.as_str()), &ids)
+        let saved = hidden_raw
+            .get(TABS[tab].id.as_str())
+            .and_then(Value::as_array)
+            .map(|entries| entries.iter().filter_map(Value::as_str).map(migrate));
+        saved
             .into_iter()
+            .flatten()
+            .filter(|id| ids.contains(id))
             .map(str::to_string)
             .collect()
     };
@@ -189,8 +203,8 @@ pub fn parse_config(text: &str, defaults: Config) -> Config {
     };
     Config {
         hidden: Hidden {
-            overview: hidden_for(0),
-            system: hidden_for(1),
+            overview: hidden_for(0, migrate_overview_box),
+            system: hidden_for(1, |id| id),
             ai: hidden_agents_boxes(hidden_raw.get(TabId::Ai.as_str())),
         },
         unticked_tools: strings_in(raw.get("untickedTools"), &tool_names)
@@ -427,6 +441,12 @@ mod tests {
         assert_eq!(migrate_ai_box("models"), "history");
         assert_eq!(migrate_ai_box("chart"), "history");
         assert_eq!(migrate_ai_box("limits"), "limits");
+    }
+
+    #[test]
+    fn the_overviews_old_ai_box_is_now_its_agents_box() {
+        let config = parse_config(r#"{"hidden":{"overview":["ai","github"]}}"#, defaults());
+        assert_eq!(config.hidden.overview, ["agents", "github"]);
     }
 
     #[test]
