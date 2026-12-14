@@ -94,6 +94,28 @@ pub fn processes() -> io::Result<Vec<Proc>> {
     Ok(with_commands(parse_ps(&list), &args))
 }
 
+/// Lists processes for the System tab's proc box, keeping what the OS's reader needs from one
+/// list to the next.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub struct ProcessLister;
+
+#[cfg(target_os = "macos")]
+impl ProcessLister {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn list(&mut self) -> io::Result<Vec<Proc>> {
+        processes()
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::ProcessLister;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,6 +190,7 @@ mod tests {
         assert_eq!(commands, ["node src/main.ts --flag", "launchd"]);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn processes_include_self() {
         let processes = processes().expect("ps runs");

@@ -318,6 +318,7 @@ fn system_poller(
     tx: Sender<Event>,
 ) -> io::Result<Poller> {
     let mut sampler = SystemSampler::new();
+    let mut lister = procs::ProcessLister::new();
     Poller::spawn(
         "system",
         move || Duration::from_millis(interval_ms.load(Ordering::Relaxed)),
@@ -325,7 +326,7 @@ fn system_poller(
             let sample = sampler.sample();
             let processes = wants
                 .load(Ordering::Relaxed)
-                .then(|| procs::processes().unwrap_or_default());
+                .then(|| lister.list().unwrap_or_default());
             let _ = tx.send(Event::System(Box::new(sample)));
             if let Some(processes) = processes {
                 let _ = tx.send(Event::Processes(processes));

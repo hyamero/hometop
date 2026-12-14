@@ -1031,8 +1031,9 @@ mod tests {
         }
     }
 
-    /// Recorded on arm64, where V8's fdlibm is FMA-contracted; x86-64 parity is unverified.
-    #[cfg(target_arch = "aarch64")]
+    /// Recorded with Node on arm64 macOS, where V8's fdlibm is FMA-contracted and `pow` is Apple's
+    /// libm; other systems' `pow` and x86-64 are unverified.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     mod golden {
         use super::{Binary, Unary};
         use crate::core::jsmath;

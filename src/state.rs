@@ -39,7 +39,7 @@ pub struct MenuState {
     pub index: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Memory {
     pub total: f64,

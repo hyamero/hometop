@@ -781,6 +781,8 @@ mod tests {
         );
     }
 
+    /// The temp dir is behind macOS's `/var` symlink; Linux's `/tmp` has none to resolve.
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_rollout_open_by_its_resolved_path_is_matched() {
         let home = Home::new("codex-resolved");
