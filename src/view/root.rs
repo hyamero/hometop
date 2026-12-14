@@ -158,7 +158,7 @@ impl Ui {
         let hints = Rect::new(screen.x, screen.bottom() - 1, screen.width, 1);
         draw_hint_bar(buf, hints, state, &layout.dropped, look, &mut self.clicks);
         if state.menu.is_some() {
-            draw_menu(buf, &mut self.pixels, &mut self.clicks, state, look);
+            draw_menu(buf, &mut self.clicks, state, name.as_deref(), look);
         } else {
             self.hover.draw_tip(buf, look);
         }

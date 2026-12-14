@@ -5,9 +5,10 @@ use ratatui::layout::Rect;
 
 use crate::core::greeting::greeting;
 use crate::state::State;
+use crate::ui::draw::{rgb_of, set_cell};
 use crate::ui::text::{text, width_of};
 use crate::view::header::long_clock_text;
-use crate::view::palette::{MUTED, WHITE, ink};
+use crate::view::palette::{BACKGROUND, MUTED, WHITE, ink};
 use crate::view::pixels::Pixels;
 
 const FONT: [(char, &str); 40] = [
@@ -52,6 +53,7 @@ const FONT: [(char, &str); 40] = [
     ('.', "././././#"),
     (' ', "../../../../.."),
 ];
+const UPPER_HALF: char = '\u{2580}';
 const UNKNOWN_GLYPH: &str = "###/#.#/#.#/#.#/###";
 const GLYPH_HEIGHT: usize = 5;
 
@@ -273,6 +275,133 @@ pub fn wordmark_bitmap(name: &str) -> Vec<String> {
 
 fn bitmap_width(bitmap: &[String]) -> i32 {
     bitmap.first().map_or(0, |row| row.len() as i32)
+}
+
+/// One-pixel strokes after the big wordmark's shapes: the rows above the baseline, then after `|`
+/// the rows that drop below it.
+const THIN_FONT: [(char, &str); 6] = [
+    (
+        'h',
+        "#...../#...../#####./#....#/#....#/#....#/#....#/#....#/#....#",
+    ),
+    (
+        'o',
+        "....../....../.####./#....#/#....#/#....#/#....#/#....#/.####.",
+    ),
+    (
+        'm',
+        "........./........./########./#...#...#/#...#...#/#...#...#/#...#...#/#...#...#/#...#...#",
+    ),
+    (
+        'e',
+        "....../....../.####./#....#/#....#/######/#...../#...../.#####",
+    ),
+    ('t', "...../.#.../#####/.#.../.#.../.#.../.#.../.#.../..###"),
+    (
+        'p',
+        "....../....../#####./#....#/#....#/#....#/#....#/#....#/#####.|#...../#.....",
+    ),
+];
+const UNKNOWN_THIN_GLYPH: &str = "######/#....#/#....#/#....#/#....#/#....#/######";
+const THIN_ABOVE: usize = 9;
+const THIN_BELOW: usize = 2;
+const THIN_HEIGHT: usize = THIN_ABOVE + THIN_BELOW;
+const THIN_GAP: usize = 1;
+const THIN_STOP: usize = 2;
+
+fn thin_glyph(ch: char) -> Vec<String> {
+    let source = lookup(&THIN_FONT, ch).unwrap_or(UNKNOWN_THIN_GLYPH);
+    let (above, below) = source.split_once('|').unwrap_or((source, ""));
+    let top: Vec<&str> = above.split('/').collect();
+    let bottom: Vec<&str> = below.split('/').filter(|row| !row.is_empty()).collect();
+    let blank = ".".repeat(top.first().map_or(0, |row| row.len()));
+    let mut rows = vec![blank.clone(); THIN_ABOVE.saturating_sub(top.len())];
+    rows.extend(top.iter().map(|row| row.to_string()));
+    rows.extend(bottom.iter().map(|row| row.to_string()));
+    rows.resize(THIN_HEIGHT, blank);
+    rows
+}
+
+/// `name` in the thin font, with the stop's pixels set on the baseline after a one-pixel gap.
+fn thin_bitmap(name: &str) -> Vec<Vec<bool>> {
+    let glyphs: Vec<Vec<String>> = name.chars().map(thin_glyph).collect();
+    let borrowed: Vec<Vec<&str>> = glyphs
+        .iter()
+        .map(|rows| rows.iter().map(String::as_str).collect())
+        .collect();
+    join_rows(&borrowed, THIN_HEIGHT, &".".repeat(THIN_GAP))
+        .iter()
+        .map(|row| {
+            let mut pixels: Vec<bool> = row.bytes().map(|pixel| pixel == b'#').collect();
+            pixels.resize(pixels.len() + THIN_GAP + THIN_STOP, false);
+            pixels
+        })
+        .collect()
+}
+
+fn is_stop(x: usize, y: usize, columns: usize) -> bool {
+    x + THIN_STOP >= columns && (THIN_ABOVE - THIN_STOP..THIN_ABOVE).contains(&y)
+}
+
+/// The cells the thin wordmark of `name` takes.
+pub fn thin_wordmark_size(name: &str) -> (i32, i32) {
+    let columns = thin_bitmap(name).first().map_or(0, Vec::len);
+    (columns as i32, THIN_HEIGHT.div_ceil(2) as i32)
+}
+
+/// Draws the thin wordmark with its top-left cell at (`x`, `y`), two pixels a cell, over what is
+/// already there: a pixel left empty keeps the colour under it. Letters take `shade` of how far
+/// down from the top row to the baseline their pixel row is, 0 to 1; the stop is `stop`.
+pub fn draw_thin_wordmark(
+    buf: &mut Buffer,
+    x: i32,
+    y: i32,
+    name: &str,
+    shade: impl Fn(f64) -> u32,
+    stop: u32,
+) {
+    let bitmap = thin_bitmap(name);
+    let columns = bitmap.first().map_or(0, Vec::len);
+    let pixel = |column: usize, row: usize| {
+        let on = bitmap.get(row).is_some_and(|pixels| pixels[column]);
+        if is_stop(column, row, columns) {
+            Some(stop)
+        } else {
+            on.then(|| shade((row as f64 / (THIN_ABOVE - 1) as f64).min(1.0)))
+        }
+    };
+    for cell_row in 0..THIN_HEIGHT.div_ceil(2) {
+        for column in 0..columns {
+            let (upper, lower) = (pixel(column, cell_row * 2), pixel(column, cell_row * 2 + 1));
+            if upper.is_none() && lower.is_none() {
+                continue;
+            }
+            let (cx, cy) = (x + column as i32, y + cell_row as i32);
+            let Some(under) = colours_under(buf, cx, cy) else {
+                continue;
+            };
+            let ink = ink(
+                upper.unwrap_or(under.0),
+                lower.unwrap_or(under.1),
+                false,
+                false,
+            );
+            set_cell(buf, cx, cy, UPPER_HALF, &ink);
+        }
+    }
+}
+
+/// The colours a cell shows in its upper and lower half.
+fn colours_under(buf: &Buffer, x: i32, y: i32) -> Option<(u32, u32)> {
+    let position = (u16::try_from(x).ok()?, u16::try_from(y).ok()?);
+    let cell = buf.cell(position)?;
+    let bg = rgb_of(cell.bg).unwrap_or(BACKGROUND);
+    let upper = if cell.symbol() == "▀" {
+        rgb_of(cell.fg).unwrap_or(bg)
+    } else {
+        bg
+    };
+    Some((upper, bg))
 }
 
 pub const BANNER_LETTERS: u32 = WHITE;
