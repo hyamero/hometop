@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use super::{CpuTicks, Swap};
+use crate::collectors::disk_io::Counters;
 use crate::core::num::js_max;
 use crate::state::Memory;
 
@@ -126,6 +127,79 @@ pub fn physical_interfaces(sys_class_net: &Path) -> HashSet<String> {
         .collect()
 }
 
+/// A `/proc/mounts` field with its `\\NNN` octal escapes (space, tab, newline, backslash) decoded.
+fn unescape_mount_field(field: &str) -> String {
+    let bytes = field.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escaped = bytes
+            .get(index + 1..index + 4)
+            .filter(|_| bytes[index] == b'\\')
+            .and_then(|digits| u8::from_str_radix(std::str::from_utf8(digits).ok()?, 8).ok());
+        match escaped {
+            Some(byte) => {
+                out.push(byte);
+                index += 4;
+            }
+            None => {
+                out.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `/proc/mounts` as (source, mount point) pairs.
+pub fn mounts(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let source = fields.next()?;
+            let mount = fields.next()?;
+            Some((unescape_mount_field(source), unescape_mount_field(mount)))
+        })
+        .collect()
+}
+
+fn is_system_mount(mount: &str) -> bool {
+    mount == "/boot" || mount.starts_with("/boot/") || mount.starts_with("/snap/")
+}
+
+/// The mount points worth a row: one per block device, `/` first, leaving out boot partitions
+/// and snap images.
+pub fn pick_mounts(mounts: &[(String, String)]) -> Vec<String> {
+    let real: Vec<&(String, String)> = mounts
+        .iter()
+        .filter(|(source, mount)| source.starts_with("/dev/") && !is_system_mount(mount))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut picked: Vec<String> = real
+        .iter()
+        .filter_map(|(source, mount)| {
+            let mounts_root = real.iter().any(|(other, at)| other == source && at == "/");
+            let chosen = if mounts_root { "/" } else { mount.as_str() };
+            seen.insert(source.as_str()).then(|| chosen.to_string())
+        })
+        .collect();
+    picked.sort_by_key(|mount| mount != "/");
+    picked
+}
+
+/// Bytes read and written since boot, from a `/sys/block/<dev>/stat` line, which counts 512-byte
+/// sectors whatever the disk's own sector size.
+pub fn disk_stat(text: &str) -> Option<Counters> {
+    let fields: Vec<u64> = text
+        .split_whitespace()
+        .map(|field| field.parse().ok())
+        .collect::<Option<_>>()?;
+    Some(Counters {
+        read: fields.get(2)? * 512,
+        written: fields.get(6)? * 512,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +310,33 @@ mod tests {
             physical_interfaces(&net),
             HashSet::from(["eth0".to_string()])
         );
+    }
+
+    #[test]
+    fn mounts_keep_real_disks_once_with_root_first() {
+        let text = "/dev/sda1 /media/u/My\\040Disk vfat rw 0 0\n/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/nvme0n1p2 /home ext4 rw 0 0\n/dev/nvme0n1p1 /boot/efi vfat rw 0 0\ntmpfs /run tmpfs rw 0 0\n/dev/loop3 /snap/core/17 squashfs ro 0 0\n";
+        assert_eq!(pick_mounts(&mounts(text)), ["/", "/media/u/My Disk"]);
+    }
+
+    #[test]
+    fn mount_escapes_decode_tabs_newlines_and_backslashes() {
+        let text = "/dev/sdb1 /mnt/a\\011b\\012c\\134d ext4 rw 0 0\n";
+        assert_eq!(
+            mounts(text),
+            [("/dev/sdb1".to_string(), "/mnt/a\tb\nc\\d".to_string())]
+        );
+    }
+
+    #[test]
+    fn disk_stat_counts_sectors_as_bytes() {
+        let text = "  100 0 2048 0 50 0 4096 0 0 0 0 0 0 0 0\n";
+        assert_eq!(
+            disk_stat(text),
+            Some(Counters {
+                read: 2048 * 512,
+                written: 4096 * 512
+            })
+        );
+        assert_eq!(disk_stat(""), None);
     }
 }

@@ -1,8 +1,12 @@
 //! How fast each volume's disk reads and writes, from the byte counters of the disk beneath it;
-//! the OS's reader (`disk_io/macos.rs`) finds the disk and its counters.
+//! each OS's reader finds the disk and its counters.
 
 use std::collections::HashMap;
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::DiskIoReader;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
