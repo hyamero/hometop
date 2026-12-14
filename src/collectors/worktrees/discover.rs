@@ -230,16 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn the_main_checkout_is_not_listed() {
-        let (dir, main) = repo("wt-main");
-        fs::create_dir_all(main.join("src")).unwrap();
-        add_worktree(&main, &dir.join("wt/x"), "x");
-        let found = worktrees_of(&repo_of(&main.join("src")).unwrap());
-        assert_eq!(found.len(), 1);
-        assert!(found.iter().all(|w| w.real_path != real(&main)));
-    }
-
-    #[test]
     fn a_detached_worktree_shows_its_short_hash() {
         let (dir, main) = repo("wt-detached");
         let path = dir.join("wt/d");

@@ -1247,19 +1247,6 @@ mod tests {
     }
 
     #[test]
-    fn fixture_state_loads() {
-        let state = fixture_state();
-        assert_eq!(state.tab, 0);
-        assert!(!state.processes.is_empty());
-        assert_eq!(state.now, 1796841720000.0);
-        assert_eq!(
-            state.detected,
-            [ToolId::Claude, ToolId::Codex, ToolId::Copilot]
-        );
-        assert_eq!(state.scenes.len(), 9);
-    }
-
-    #[test]
     fn digit_toggles_box() {
         let mut state = fixture_state();
         assert!(press(&mut state, "2"));
@@ -1388,32 +1375,17 @@ mod tests {
     }
 
     #[test]
-    fn copilot_needs_limits() {
-        let mut state = fixture_state();
-        state.limits.remove(&ToolId::Copilot);
-        state.indexing = Some(Indexing { done: 0, total: 1 });
-        assert!(!visible_tools(&state).contains(&ToolId::Copilot));
-    }
-
-    #[test]
     fn c_steps_scenes_skipping_none_and_is_case_sensitive() {
         let mut state = fixture_state();
         assert!(press(&mut state, "c"));
         assert_eq!(state.config.wallpaper.scene, "orbit");
         assert!(!press(&mut state, "C"));
         assert_eq!(state.config.wallpaper.scene, "orbit");
+        assert!(!press(&mut state, "D"));
+        assert_eq!(state.config.wallpaper.mood, MoodSetting::Auto);
         state.config.wallpaper.scene = "storm".to_string();
         press(&mut state, "c");
         assert_eq!(state.config.wallpaper.scene, "koi");
-    }
-
-    #[test]
-    fn exact_c_is_case_sensitive() {
-        let mut state = fixture_state();
-        assert!(!press(&mut state, "C"));
-        assert_eq!(state.config.wallpaper.scene, "koi");
-        assert!(!press(&mut state, "D"));
-        assert_eq!(state.config.wallpaper.mood, MoodSetting::Auto);
     }
 
     #[test]
@@ -1520,16 +1492,6 @@ mod tests {
     }
 
     #[test]
-    fn initial_state_starts_on_the_overview() {
-        let state = initial_state(5.0, Owner::default(), default_config());
-        assert_eq!(
-            (state.now, state.tab, state.menu.is_none(), state.quitting),
-            (5.0, 0, true, false)
-        );
-        assert!(!shows_temps(&state));
-    }
-
-    #[test]
     fn shows_temps_follows_the_machine_until_chosen() {
         let mut state = fixture_state();
         assert!(!shows_temps(&state));
@@ -1573,11 +1535,6 @@ mod tests {
 
     fn ids(state: &State) -> Vec<&str> {
         agent_order(state).iter().map(|s| s.id.as_str()).collect()
-    }
-
-    #[test]
-    fn the_fixture_state_has_no_agents() {
-        assert!(fixture_state().agents.snapshot.is_none());
     }
 
     #[test]

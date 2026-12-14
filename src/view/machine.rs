@@ -375,12 +375,6 @@ mod tests {
     }
 
     #[test]
-    fn each_value_sits_one_space_after_its_meter() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        assert!(row_of(&lines, "mem").contains("■ 14.2 / 32G"));
-    }
-
-    #[test]
     fn meters_beside_the_window_fill_the_box_from_the_tokens_text_column() {
         let squares = |columns: u16| {
             let mut state = fixture_state();

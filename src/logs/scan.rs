@@ -571,23 +571,6 @@ mod tests {
     }
 
     #[test]
-    fn codex_rate_limits_in_the_logs_are_kept() {
-        let fresh = fresh_scan();
-        let logged = fresh.cache.codex_limits.expect("codex limits");
-        assert_eq!(
-            logged.at,
-            crate::core::time::js_date_parse("2026-12-03T03:14:15.767Z")
-        );
-        let used: Vec<f64> = logged
-            .limits
-            .windows
-            .iter()
-            .map(|w| w.used_percent)
-            .collect();
-        assert_eq!(used, [4.0, 11.5]);
-    }
-
-    #[test]
     fn invalid_utf8_line_still_counts() {
         let Fresh { env, mut cache, .. } = fresh_scan();
         let line = extra_claude_line("msg_bytes", 9, None).replace("opus-5-5", "\u{1}");

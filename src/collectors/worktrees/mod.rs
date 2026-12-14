@@ -399,6 +399,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let first = collector.run(&[dir.join("wt/a")], NOW, &cancel);
         assert_eq!(first.len(), 2);
+        assert!(first.iter().all(|w| !w.main), "{first:#?}");
         assert_eq!(first.iter().filter(|w| w.size_bytes.is_some()).count(), 1);
         assert_eq!(first[0].changes, Some(0));
         let second = collector.run(&[], NOW + 1.0, &cancel);
@@ -476,15 +477,6 @@ mod tests {
                 .all(|w| !w.missing)
         );
         drop(dir);
-    }
-
-    #[test]
-    fn a_main_checkout_no_one_works_in_is_left_out() {
-        let (dir, _) = two_worktrees("wt-main-unseeded");
-        let mut collector = WorktreesCollector::new(test_env(&test_dir("wt-main-unseeded-home")));
-        let found = collector.run(&[dir.join("wt/a")], NOW, &AtomicBool::new(false));
-        assert!(found.iter().all(|worktree| !worktree.main), "{found:#?}");
-        assert_eq!(found.len(), 2);
     }
 
     #[test]

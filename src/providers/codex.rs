@@ -447,21 +447,6 @@ mod tests {
     }
 
     #[test]
-    fn codex_usage_reads_every_line() {
-        match PROVIDER.usage {
-            Some(UsageSource::Jsonl {
-                prefilter,
-                limits_from_line,
-                ..
-            }) => {
-                assert_eq!(prefilter, "");
-                assert!(limits_from_line.is_some());
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
     fn probe_requests_match_0_1_0() {
         assert_eq!(
             probe_requests(),

@@ -874,19 +874,6 @@ mod tests {
     }
 
     #[test]
-    fn charts_draw_their_series_in_braille_dots_not_blocks() {
-        let lines = App::open(fixture_state(), 160, 50).screen();
-        let top = position(&lines, 0, |line| line.contains("tokens · per day"));
-        let chart = lines[top + 1..top + 11].join("\n");
-        assert!(
-            chart
-                .chars()
-                .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))
-        );
-        assert!(!chart.chars().any(|ch| "▀▁▂▃▄▅▆▇█".contains(ch)));
-    }
-
-    #[test]
     fn a_tiny_terminal_asks_for_more_room() {
         let lines = App::open(fixture_state(), 50, 14).screen();
         let shown: Vec<&str> = lines

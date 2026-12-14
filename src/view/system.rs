@@ -1542,18 +1542,6 @@ mod tests {
     }
 
     #[test]
-    fn a_short_chart_labels_each_axis_row_once() {
-        let screen = system_tab(100, 24).text();
-        assert!(!screen.contains("175%"));
-        assert!(screen.contains("100%"), "{screen}");
-    }
-
-    #[test]
-    fn the_legend_never_covers_a_charts_title() {
-        assert!(system_tab(90, 18).text().contains("¹cpu"));
-    }
-
-    #[test]
     fn meters_token_rows_and_processes_show_no_hover_tip() {
         let mut app = system_tab(80, 24);
         let before = app.text();

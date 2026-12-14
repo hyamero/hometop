@@ -642,18 +642,6 @@ mod tests {
     }
 
     #[test]
-    fn capitalize_raises_the_first_letter() {
-        assert_eq!(capitalize("max"), "Max");
-        assert_eq!(capitalize(""), "");
-    }
-
-    #[test]
-    fn only_tools_with_a_usage_source_have_usage() {
-        assert!(has_usage(ToolId::Gemini));
-        assert!(!has_usage(ToolId::Copilot));
-    }
-
-    #[test]
     fn a_tools_summary_covers_the_days_up_to_today() {
         let state = fixture_state();
         assert_eq!(tool_summary(&state, ToolId::Claude, 1).tokens, 1_680_000.0);

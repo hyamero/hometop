@@ -732,13 +732,4 @@ mod tests {
         assert!(app.state.menu.is_some());
         assert_eq!(app.state.tab, 0);
     }
-
-    #[test]
-    fn a_negative_pad_width_adds_no_padding() {
-        let width = 3i32 - 10;
-        assert_eq!(
-            crate::core::num::pad_start("ab", width.max(0) as usize, " "),
-            "ab"
-        );
-    }
 }

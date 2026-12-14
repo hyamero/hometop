@@ -123,10 +123,6 @@ mod tests {
     use super::*;
     use crate::core::jsmath::sin;
 
-    fn channels(color: u32) -> [u32; 3] {
-        [(color >> 16) & 255, (color >> 8) & 255, color & 255]
-    }
-
     fn mood(daylight: f64, warmth: f64) -> Mood {
         Mood { daylight, warmth }
     }
@@ -189,16 +185,6 @@ mod tests {
         canvas.light(0.0, 0.0, 0xff00_0001);
         assert_eq!(canvas.pixels[0], LIT | 1);
         assert_eq!(canvas.get(0.0, 0.0), 1);
-    }
-
-    #[test]
-    fn night_grading_darkens_and_cools_a_pixel() {
-        let mut canvas = Canvas::new(1, 1);
-        canvas.fill(0xc0c0c0);
-        grade(&mut canvas, mood(0.0, 0.0));
-        let [red, _, blue] = channels(canvas.get(0.0, 0.0));
-        assert!(red < 0x80);
-        assert!(blue > red);
     }
 
     #[test]

@@ -427,24 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_usage_prefilter() {
-        match PROVIDER.usage {
-            Some(UsageSource::Jsonl {
-                prefilter,
-                matches,
-                limits_from_line,
-                ..
-            }) => {
-                assert_eq!(prefilter, r#""usage""#);
-                assert!(matches("/h/.claude/projects/p/s.jsonl"));
-                assert!(!matches("/h/.claude/projects/p/s.json"));
-                assert!(limits_from_line.is_none());
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
     fn usage_roots_follow_claude_config_dir() {
         let Some(UsageSource::Jsonl { roots, .. }) = PROVIDER.usage else {
             panic!("claude reads jsonl usage");

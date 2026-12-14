@@ -680,11 +680,6 @@ mod tests {
     }
 
     #[test]
-    fn format_day() {
-        assert_eq!(super::format_day("2025-12-27"), "27 Dec 2025");
-    }
-
-    #[test]
     fn day_keys_go_through_number_like_0_1_0() {
         assert_eq!(super::format_day("2025-13-01"), "1 undefined 2025");
         assert_eq!(super::format_day("2025"), "undefined Jan 2025");

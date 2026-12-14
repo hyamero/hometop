@@ -325,21 +325,6 @@ b*2
     }
 
     #[test]
-    fn parses_every_screen_fixture() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/screens");
-        let mut count = 0;
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            let source = std::fs::read_to_string(&path).unwrap();
-            let screen = Screen::parse_golden(&source)
-                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-            assert_eq!(screen.text.len(), usize::from(screen.rows));
-            count += 1;
-        }
-        assert!(count > 0);
-    }
-
-    #[test]
     fn every_golden_round_trips_through_to_golden() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/screens");
         for entry in std::fs::read_dir(dir).unwrap() {

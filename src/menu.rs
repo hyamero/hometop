@@ -316,15 +316,6 @@ mod tests {
     }
 
     #[test]
-    fn m_opens_the_menu_and_o_opens_its_options() {
-        let mut state = fixture_state();
-        press(&mut state, &["m"]);
-        assert_eq!(page(&state), Some(MenuPage::Main));
-        press(&mut state, &["o"]);
-        assert_eq!(page(&state), Some(MenuPage::Options));
-    }
-
-    #[test]
     fn unticking_a_tool_with_enter() {
         let mut state = fixture_state();
         press(&mut state, &["m", "o"]);

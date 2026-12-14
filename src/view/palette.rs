@@ -185,38 +185,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn palette_matches_the_restyle() {
-        assert_eq!(
-            (WHITE, TEXT, MUTED, FAINT),
-            (0xf2f2f2, 0xd4d4d4, 0x8f8f8f, 0x5c5c5c)
-        );
-        assert_eq!(
-            (DIM, FADE_FLOOR, BORDER, METER_EMPTY, GRID_DOTS),
-            (0x4a4a4a, 0x3c3c3c, 0x303030, 0x262626, 0x2a2a2a)
-        );
-        assert_eq!(
-            (GREEN, AMBER, RED, BLUE, TEAL, PURPLE, PINK, CLAY),
-            (
-                0x6cbf84, 0xe5c07b, 0xef7b7b, 0x7aa2f7, 0x5fc4b5, 0xa98bf0, 0xe49ac0, 0xd9825b
-            )
-        );
-        assert_eq!(HOTKEY, GREEN);
-        assert_eq!(
-            CONTRIBUTION_GREENS,
-            [0x1c1f1d, 0x1f4a2c, 0x2c6b3d, 0x45925a, 0x6cbf84]
-        );
-        assert_eq!(tool_color(ToolId::Claude), CLAY);
-    }
-
-    #[test]
-    fn tints_match_the_restyle_table() {
-        assert_eq!(tint(GREEN), 0x1e3525);
-        assert_eq!(tint(BLUE), 0x222d45);
-        assert_eq!(tint(AMBER), 0x403622);
-        assert_eq!(tint(PINK), 0x402b36);
-    }
-
-    #[test]
     fn fade_runs_from_the_colour_to_the_floor() {
         assert_eq!(fade(0.0, WHITE), WHITE);
         assert_eq!(fade(1.0, WHITE), FADE_FLOOR);

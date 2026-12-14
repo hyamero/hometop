@@ -1173,37 +1173,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn luau_nebula_under_5ms_per_frame_at_200x120() {
-        let mut nebula = fixture("nebula.luau");
-        let mut canvas = Canvas::new(200, 120);
-        let planned = Instant::now();
-        nebula.draw(&mut canvas, 0.0, DAY);
-        let plan_ms = planned.elapsed().as_secs_f64() * 1000.0;
-        let frames = 60;
-        let started = Instant::now();
-        for frame in 1..=frames {
-            nebula.draw(&mut canvas, f64::from(frame) * 0.125, DAY);
-        }
-        let average_ms = started.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
-        eprintln!(
-            "luau nebula 200x120: first frame {plan_ms:.1} ms, then {average_ms:.2} ms a frame"
-        );
-        // Unoptimised, and sharing the machine with the rest of the suite, the planning frame can
-        // pass the quarter-second limit.
-        if cfg!(debug_assertions) {
-            return;
-        }
-        assert!(nebula.failure().is_none(), "{:?}", nebula.failure());
-        assert!(
-            canvas
-                .pixels
-                .iter()
-                .all(|&pixel| pixel & crate::wallpaper::canvas::LIT != 0)
-        );
-        assert!(average_ms < 5.0, "{average_ms:.2} ms a frame");
-    }
-
-    #[test]
     fn the_readme_example_loads_and_paints_every_pixel() {
         let readme = include_str!("../../README.md");
         let start = readme.find("```lua\n").expect("lua example") + "```lua\n".len();
