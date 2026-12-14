@@ -4,6 +4,7 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use crate::actions::{offers_remove, row_keys};
 use crate::collectors::agents::model::StopTarget;
 use crate::state::{State, hidden_boxes, selected_server, stop_shown, tab_spec};
 use crate::tabs::{TabId, WALLPAPER_BOX, box_ids};
@@ -22,6 +23,16 @@ struct KeyHint {
 const STOP_HINT: KeyHint = KeyHint {
     key: "x",
     label: "stop",
+    on_press: None,
+};
+const REMOVE_HINT: KeyHint = KeyHint {
+    key: "x",
+    label: "remove",
+    on_press: None,
+};
+const JUMP_HINT: KeyHint = KeyHint {
+    key: "enter",
+    label: "jump",
     on_press: None,
 };
 const KEY_HINTS: [KeyHint; 4] = [
@@ -47,7 +58,7 @@ const KEY_HINTS: [KeyHint; 4] = [
     },
 ];
 /// Which key hints a narrow bar keeps, most needed first.
-const KEEP_ORDER: [&str; 5] = ["x", "q", "?", "m", "tab"];
+const KEEP_ORDER: [&str; 6] = ["x", "q", "enter", "?", "m", "tab"];
 const GAP: i32 = 2;
 const DROPPED_MARK: &str = "⋯";
 
@@ -55,11 +66,31 @@ fn hint_width(hint: &KeyHint) -> i32 {
     i32::from(width_of(hint.key)) + 1 + i32::from(width_of(hint.label))
 }
 
+/// Whether the agents table is on screen to take its keys.
+fn agents_keys(state: &State) -> bool {
+    tab_spec(state).id == TabId::Ai && state.menu.is_none() && stop_shown(state)
+}
+
 fn offers_stop(state: &State) -> bool {
-    tab_spec(state).id == TabId::Ai
-        && state.menu.is_none()
-        && stop_shown(state)
+    agents_keys(state)
         && selected_server(state).is_some_and(|server| server.stop != StopTarget::Never)
+}
+
+/// The Agents tab offers `enter` in the place of `tab`, after any `x`.
+fn agent_hints(state: &State, hints: &mut Vec<&KeyHint>) {
+    if !agents_keys(state) {
+        return;
+    }
+    if offers_stop(state) {
+        hints.insert(0, &STOP_HINT);
+    } else if offers_remove(state) {
+        hints.insert(0, &REMOVE_HINT);
+    }
+    if row_keys(state).contains(&("enter", "jump")) {
+        hints.retain(|hint| hint.key != "tab");
+        let after_x = usize::from(hints.first().is_some_and(|hint| hint.key == "x"));
+        hints.insert(after_x, &JUMP_HINT);
+    }
 }
 
 pub fn draw_hint_bar(
@@ -105,9 +136,7 @@ pub fn draw_hint_bar(
     }
     let end = i32::from(rect.x) + i32::from(rect.width) - 1;
     let mut hints: Vec<&KeyHint> = KEY_HINTS.iter().collect();
-    if offers_stop(state) {
-        hints.insert(0, &STOP_HINT);
-    }
+    agent_hints(state, &mut hints);
     let mut kept = hints.clone();
     kept.sort_by_key(|hint| KEEP_ORDER.iter().position(|key| *key == hint.key));
     for count in (1..=kept.len()).rev() {
@@ -210,7 +239,11 @@ mod tests {
             pid: 30877,
             port: 5173,
         });
-        assert!(line(&state).contains("x stop  m menu"), "{}", line(&state));
+        assert!(
+            line(&state).contains("x stop  enter jump  m menu"),
+            "{}",
+            line(&state)
+        );
         state.tab = 0;
         assert!(!line(&state).contains("x stop"));
         state.tab = 2;
@@ -225,6 +258,30 @@ mod tests {
             port: 54321,
         });
         assert!(!line(&state).contains("x stop"));
+    }
+
+    #[test]
+    fn the_agents_tab_offers_enter_jump_for_tab_next_and_x_remove_for_a_worktree() {
+        use crate::state::Selected;
+        use crate::view::agents::fixtures::{FOUR, SIX, with_agents, with_worktrees};
+        let line = |state: &State| Screen::from_buffer(&hint_bar(state, 120, &[])).text[0].clone();
+        let mut state = with_worktrees(with_agents(SIX), FOUR);
+        state.tab = 2;
+        state.agents.snapshot.as_mut().unwrap().sessions[0].pid = 4000;
+        let line_now = line(&state);
+        assert!(
+            line_now
+                .trim_end()
+                .ends_with("enter jump  m menu  ? help  q quit"),
+            "{line_now}"
+        );
+        assert!(!line_now.contains("tab next"), "{line_now}");
+        state.agents.selected = Some(Selected::Worktree {
+            path: "/Users/octo/.worktrees/referenta/chore-v5".into(),
+        });
+        let line_now = line(&state);
+        assert!(line_now.contains("x remove  m menu"), "{line_now}");
+        assert!(line_now.contains("tab next"), "{line_now}");
     }
 
     #[test]

@@ -238,6 +238,11 @@ impl Collectors {
         self.agents.wake();
     }
 
+    /// Lists the worktrees again at once, so a removed one leaves the box.
+    pub fn worktrees_now(&self) {
+        self.worktrees.wake();
+    }
+
     /// A new tab samples at once, so the process list shows up without waiting a whole interval.
     pub fn tab_changed(&self) {
         self.system.wake();

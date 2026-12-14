@@ -3,8 +3,7 @@
                               ▔▔▔▔▔▔▔▔
  ╭─┤¹agents├─┤menu├───────────────────────────┤16 running · 1 finished today├─╮
  │               task            agent   context        for  now              │
- │ working     ○ task number 4   gemini  ■■■■■■■■    —   3m  thinking         │
- │             ○ task number 5   claude  ■■■■■■■■    —   3m  thinking         │
+ │ working     ○ task number 5   claude  ■■■■■■■■    —   3m  thinking         │
  │             ○ task number 6   codex   ■■■■■■■■    —   4m  thinking         │
  │             ○ task number 7   claude  ■■■■■■■■    —   5m  thinking         │
  │             ○ task number 8   gemini  ■■■■■■■■    —   6m  thinking         │
@@ -17,6 +16,7 @@
  │             ○ task number 12  gemini  ■■■■■■■■    —   9m  finished its tur │
  │                                                                            │
  │ session       ~/code/docs                                                  │
+ │               f open   c copy path                                         │
  ╰────────────────────────────────────────────────────────────────────────────╯
  ╭─┤²limits├─────────────╮ ╭─┤³servers├────────────╮ ╭─┤⁴worktrees├───────────╮
  │ claude 5h   ■■■■   5% │ │ no dev servers listen │ │ no worktrees           │
@@ -27,8 +27,7 @@ f2f2f2*9 d4d4d4*2 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1
 d4d4d4*30 6cbf84*8 d4d4d4*42
 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*3 6cbf84*1 8f8f8f*3 1e3525*29 8f8f8f*29 1e3525*3 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*15 5c5c5c*4 d4d4d4*12 5c5c5c*5 d4d4d4*3 5c5c5c*7 d4d4d4*8 5c5c5c*3 d4d4d4*2 5c5c5c*3 d4d4d4*14 1e3525*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*7 d4d4d4*5 f2f2f2*1 d4d4d4*1 f2f2f2*13 d4d4d4*3 a98bf0*6 d4d4d4*2 262626*8 d4d4d4*4 5c5c5c*1 d4d4d4*3 8f8f8f*2 d4d4d4*2 5c5c5c*8 d4d4d4*9 1e3525*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*13 f2f2f2*1 d4d4d4*1 f2f2f2*13 d4d4d4*3 d9825b*6 d4d4d4*2 262626*8 d4d4d4*4 5c5c5c*1 d4d4d4*3 8f8f8f*2 d4d4d4*2 5c5c5c*8 d4d4d4*9 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*7 d4d4d4*5 f2f2f2*1 d4d4d4*1 f2f2f2*13 d4d4d4*3 d9825b*6 d4d4d4*2 262626*8 d4d4d4*4 5c5c5c*1 d4d4d4*3 8f8f8f*2 d4d4d4*2 5c5c5c*8 d4d4d4*9 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*13 f2f2f2*1 d4d4d4*1 f2f2f2*13 d4d4d4*3 7aa2f7*5 d4d4d4*3 262626*8 d4d4d4*4 5c5c5c*1 d4d4d4*3 8f8f8f*2 d4d4d4*2 5c5c5c*8 d4d4d4*9 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*13 f2f2f2*1 d4d4d4*1 f2f2f2*13 d4d4d4*3 d9825b*6 d4d4d4*2 262626*8 d4d4d4*4 5c5c5c*1 d4d4d4*3 8f8f8f*2 d4d4d4*2 5c5c5c*8 d4d4d4*9 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*13 f2f2f2*1 d4d4d4*1 f2f2f2*13 d4d4d4*3 a98bf0*6 d4d4d4*2 262626*8 d4d4d4*4 5c5c5c*1 d4d4d4*3 8f8f8f*2 d4d4d4*2 5c5c5c*8 d4d4d4*9 1e3525*1 d4d4d4*1
@@ -41,6 +40,7 @@ d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*4 d4d4d4*8 4a4a4a*1 d4d4d4*1 8f8f8f*14 d4d4d4*
 d4d4d4*1 1e3525*1 d4d4d4*13 4a4a4a*1 d4d4d4*1 f2f2f2*14 d4d4d4*2 695794*6 d4d4d4*2 262626*8 d4d4d4*4 5c5c5c*1 d4d4d4*3 8f8f8f*2 d4d4d4*2 5c5c5c*16 d4d4d4*1 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*76 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*7 d4d4d4*68 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*15 6cbf84*1 8f8f8f*8 6cbf84*1 8f8f8f*10 d4d4d4*41 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*78 d4d4d4*1
 d4d4d4*1 403622*3 6cbf84*1 f2f2f2*6 403622*15 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*7 1e3525*14 d4d4d4*1 1b3733*3 6cbf84*1 f2f2f2*9 1b3733*13 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*3 d4d4d4*3 262626*4 d4d4d4*6 403622*1 d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*21 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 5c5c5c*12 d4d4d4*11 1b3733*1 d4d4d4*1
@@ -61,8 +61,8 @@ d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7
 000000*1 0a0a0a*78 000000*1
 000000*1 0a0a0a*78 000000*1
 000000*1 0a0a0a*78 000000*1
-000000*1 0a0a0a*78 000000*1
 000000*1 0a0a0a*1 1f1f1f*76 0a0a0a*1 000000*1
+000000*1 0a0a0a*78 000000*1
 000000*1 0a0a0a*78 000000*1
 000000*1 0a0a0a*78 000000*1
 000000*1 0a0a0a*78 000000*1
@@ -85,10 +85,10 @@ b*9 -*3 b*1 -*9 b*1 -*6 b*10 -*41
 -*15 b*1 -*64
 -*15 b*1 -*64
 -*15 b*1 -*64
--*15 b*1 -*64
 -*15 b*1 -*1 b*14 -*49
 -*80
 -*80
+-*17 b*1 -*8 b*1 -*53
 -*80
 -*4 b*7 -*19 b*8 -*18 b*10 -*14
 -*80

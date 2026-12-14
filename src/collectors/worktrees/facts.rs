@@ -62,16 +62,24 @@ pub struct Facts {
     pub merged: Option<bool>,
 }
 
+/// `git` in `dir`, with the repo's own commands switched off; `env` from [`git_env`].
+pub fn git_in(
+    env: &HashMap<String, String>,
+    dir: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<String, ExecError> {
+    let mut full = REPO_COMMANDS_OFF.to_vec();
+    full.extend_from_slice(&["-C", dir]);
+    full.extend_from_slice(args);
+    run_in(env, "git", &full, timeout)
+}
+
 pub fn facts(env: &HashMap<String, String>, worktree: &Worktree) -> Facts {
     if worktree.missing {
         return Facts::default();
     }
-    let git = |dir: &str, args: &[&str]| {
-        let mut full = REPO_COMMANDS_OFF.to_vec();
-        full.extend_from_slice(&["-C", dir]);
-        full.extend_from_slice(args);
-        run_in(env, "git", &full, GIT_TIMEOUT)
-    };
+    let git = |dir: &str, args: &[&str]| git_in(env, dir, args, GIT_TIMEOUT);
     let path = worktree.path.as_str();
     let changes = match repo_filters(&git, path) {
         Some(false) => git(

@@ -116,7 +116,7 @@ pub(super) fn call_runs<'a>(call: &'a ToolCall, name: u32, arg: u32) -> Vec<Run<
 }
 
 /// `cwd` as `~` and the path below it when it is under `home`, else as the empty root and `cwd`.
-pub(super) fn split_home<'a>(cwd: &'a str, home: &str) -> (&'static str, &'a str) {
+pub(crate) fn split_home<'a>(cwd: &'a str, home: &str) -> (&'static str, &'a str) {
     let home = home.trim_end_matches('/');
     let in_home = cwd
         .strip_prefix(home)
@@ -128,7 +128,7 @@ pub(super) fn split_home<'a>(cwd: &'a str, home: &str) -> (&'static str, &'a str
 }
 
 /// `path` with `home` written as `~`, made printable.
-pub(super) fn home_path(path: &str, home: &str) -> String {
+pub(crate) fn home_path(path: &str, home: &str) -> String {
     let path = printable(path);
     let (root, rest) = split_home(&path, home);
     format!("{root}{rest}")

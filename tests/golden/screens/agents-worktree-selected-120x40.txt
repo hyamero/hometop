@@ -14,7 +14,7 @@
  │               last commit 1d2h ago · wire the worktrees box                                                        │
  │               4 uncommitted changes · not merged into main                                                         │
  │               in use by claude · move state to s3                                                                  │
- │                                                                                                                    │
+ │               f open   c copy path                                                                                 │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ╭─┤²limits├──────────────────────────╮ ╭─┤³servers├─────────────────────┤5├─╮ ╭─┤⁴worktrees├─┤4 · 20 GB · 1 missing├─╮
  │ ● Claude · Max                     │ │   :5173 :24678  vite            3d │ │   referenta/fix/images        gone   │
@@ -54,7 +54,7 @@ d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*8 d4d4d4*94 5c5c5c*12 d4d4d4*1 1e3525*1 d4d4d4
 d4d4d4*1 1e3525*1 d4d4d4*15 f2f2f2*12 8f8f8f*11 d4d4d4*78 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*15 e5c07b*21 8f8f8f*23 d4d4d4*57 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*15 8f8f8f*10 d9825b*6 5c5c5c*19 d4d4d4*66 1e3525*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*116 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*15 6cbf84*1 8f8f8f*8 6cbf84*1 8f8f8f*10 d4d4d4*81 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*118 d4d4d4*1
 d4d4d4*1 403622*3 6cbf84*1 f2f2f2*6 403622*28 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*7 1e3525*23 8f8f8f*1 1e3525*3 d4d4d4*1 1b3733*3 6cbf84*1 f2f2f2*9 1b3733*3 8f8f8f*9 4a4a4a*12 1b3733*3 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*2 f2f2f2*12 d4d4d4*21 403622*1 d4d4d4*1 1e3525*1 d4d4d4*17 e5c07b*4 d4d4d4*12 5c5c5c*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*3 5c5c5c*10 4a4a4a*10 d4d4d4*8 4a4a4a*4 d4d4d4*3 1b3733*1 d4d4d4*1
@@ -134,7 +134,7 @@ b*9 -*3 b*1 -*9 b*1 -*6 b*10 -*81
 -*17 b*12 -*91
 -*120
 -*120
--*120
+-*17 b*1 -*8 b*1 -*93
 -*120
 -*4 b*7 -*32 b*8 -*31 b*10 -*28
 -*5 b*12 -*103

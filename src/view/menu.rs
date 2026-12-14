@@ -97,7 +97,7 @@ pub fn menu_top(screen_rows: i32, box_rows: i32) -> i32 {
     1.max((screen_rows - box_rows).div_euclid(3))
 }
 
-const HELP_ROWS: [(&str, &str); 14] = [
+const HELP_ROWS: [(&str, &str); 16] = [
     ("tab  shift+tab", "Switch tab"),
     ("o  s  a", "Open Overview, System or Agents"),
     ("1 … 7", "Hide or show a box"),
@@ -106,7 +106,9 @@ const HELP_ROWS: [(&str, &str); 14] = [
     ("?  h", "Show this help"),
     ("c  d", "Next wallpaper scene, mood"),
     ("↑  ↓  j  k", "Select a process, agent or row"),
-    ("x", "Stop a dev server (x again to confirm)"),
+    ("enter", "Jump to the picked agent's terminal"),
+    ("f  c", "Open or copy its folder (c on Agents)"),
+    ("x", "Stop a server, remove a worktree (x twice)"),
     ("r", "Reverse the process order"),
     ("←  →", "Change the process sort"),
     ("q  ctrl+c", "Quit"),

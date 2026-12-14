@@ -5,7 +5,7 @@ pub mod discover;
 pub mod facts;
 pub mod measure;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;

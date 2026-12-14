@@ -1,3 +1,4 @@
+use crate::actions::{ActionKey, Job, Notice, RemoveFlow, action_key, disarm_remove};
 use crate::collectors::agents::model::{
     AgentSession, AgentState, AgentsSnapshot, DevServer, StopTarget,
 };
@@ -295,6 +296,13 @@ pub struct Agents {
     /// Set by the confirming key; the loop takes it and signals.
     #[serde(skip)]
     pub stop_request: Option<StopRequest>,
+    /// Filed by an action key; the loop takes it and runs it off the main thread.
+    #[serde(skip)]
+    pub job: Option<Job>,
+    #[serde(skip)]
+    pub notice: Option<Notice>,
+    #[serde(skip)]
+    pub remove: Option<RemoveFlow>,
     /// The folder session paths show as `~`.
     #[serde(default)]
     pub home: String,
@@ -479,7 +487,7 @@ fn selected_server_row(servers: &[&DevServer], selected: &Option<Selected>) -> O
     }
 }
 
-fn server_selection(server: &DevServer) -> Selected {
+pub(crate) fn server_selection(server: &DevServer) -> Selected {
     Selected::Server {
         pid: server.pid,
         port: first_port(server),
@@ -1136,10 +1144,17 @@ pub fn handle_key(state: &mut State, key: &Key) -> bool {
         return menu_key(state, key);
     }
     if tab_spec(state).id == TabId::Ai {
-        match stop_key(state, key) {
+        let disarmed = match stop_key(state, key) {
             StopKey::Handled { redraw } => return redraw,
-            StopKey::Pass { disarmed } => return plain_key(state, key) || disarmed,
+            StopKey::Pass { disarmed } => disarmed,
+        };
+        if !stop_shown(state) {
+            return plain_key(state, key) || disarmed | disarm_remove(state);
         }
+        return match action_key(state, key) {
+            ActionKey::Handled { redraw } => redraw || disarmed,
+            ActionKey::Pass { disarmed: dropped } => plain_key(state, key) || disarmed || dropped,
+        };
     }
     plain_key(state, key)
 }
@@ -2384,10 +2399,14 @@ mod tests {
     }
 
     #[test]
-    fn x_on_a_worktree_does_nothing() {
+    fn x_on_a_worktree_arms_its_removal_not_a_stop() {
         let mut state = with_worktrees(&[("/a", 3)]);
         assert!(select_agent(&mut state, AgentStep::Last));
-        assert!(!press(&mut state, "x"));
+        assert!(press(&mut state, "x"));
         assert!(state.agents.stop.is_none());
+        assert!(matches!(
+            state.agents.remove,
+            Some(crate::actions::RemoveFlow::Armed { .. })
+        ));
     }
 }

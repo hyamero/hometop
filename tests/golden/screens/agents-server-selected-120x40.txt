@@ -14,7 +14,7 @@
  │               folder ~/Documents/Projects/personal/hometop-web · :5173 :24678 · this machine only                  │
  │               launched by agents tab design · agent ended                                                          │
  │               stops its job: npm run dev, node vite · 2 processes                                                  │
- │               x stop                                                                                               │
+ │               enter jump   f open   c copy path   x stop                                                           │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ╭─┤²limits├──────────────────────────╮ ╭─┤³servers├─────────────────────┤5├─╮ ╭─┤⁴worktrees├─────────────────────────╮
  │ ● Claude · Max                     │ │ ▸ :5173 :24678  vite            3d │ │ no worktrees                         │
@@ -38,7 +38,7 @@
  │                                             │       ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
  │                                             │       10 Nov                       25 Nov                      today │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- ¹agents  ²limits  ³servers  ⁴worktrees  ⁵history                              x stop  m menu  ? help  tab next  q quit
+ ¹agents  ²limits  ³servers  ⁴worktrees  ⁵history                            x stop  enter jump  m menu  ? help  q quit
 f2f2f2*9 d4d4d4*2 8f8f8f*1 6cbf84*1 8f8f8f*9 6cbf84*1 8f8f8f*6 f2f2f2*1 6cbf84*1 f2f2f2*6 e5c07b*1 f2f2f2*1 d4d4d4*49 8f8f8f*31 d4d4d4*1
 d4d4d4*30 6cbf84*8 d4d4d4*82
 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*3 6cbf84*1 8f8f8f*3 1e3525*70 8f8f8f*28 1e3525*3 d4d4d4*1
@@ -54,7 +54,7 @@ d4d4d4*1 1e3525*1 d4d4d4*1 8f8f8f*6 d4d4d4*8 f2f2f2*9 d4d4d4*86 5c5c5c*5 d4d4d4*
 d4d4d4*1 1e3525*1 d4d4d4*15 f2f2f2*7 d4d4d4*94 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*15 f2f2f2*12 d4d4d4*20 e5c07b*11 d4d4d4*58 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*15 8f8f8f*51 d4d4d4*50 1e3525*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*15 6cbf84*1 8f8f8f*5 d4d4d4*95 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*15 6cbf84*5 8f8f8f*8 6cbf84*1 8f8f8f*8 6cbf84*1 8f8f8f*13 6cbf84*1 8f8f8f*5 d4d4d4*59 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*118 d4d4d4*1
 d4d4d4*1 403622*3 6cbf84*1 f2f2f2*6 403622*28 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*7 1e3525*23 8f8f8f*1 1e3525*3 d4d4d4*1 1b3733*3 6cbf84*1 f2f2f2*9 1b3733*27 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*2 f2f2f2*12 d4d4d4*21 403622*1 d4d4d4*1 1e3525*1 d4d4d4*1 f2f2f2*1 d4d4d4*15 e5c07b*4 d4d4d4*12 5c5c5c*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*1 5c5c5c*12 d4d4d4*25 1b3733*1 d4d4d4*1
@@ -78,7 +78,7 @@ d4d4d4*1 222d45*1 d4d4d4*45 262626*1 d4d4d4*7 643c2a*62 d4d4d4*1 222d45*1 d4d4d4
 d4d4d4*1 222d45*1 d4d4d4*45 262626*1 d4d4d4*7 4c2e20*62 d4d4d4*1 222d45*1 d4d4d4*1
 d4d4d4*1 222d45*1 d4d4d4*45 262626*1 d4d4d4*7 5c5c5c*6 d4d4d4*23 5c5c5c*6 d4d4d4*22 5c5c5c*5 d4d4d4*1 222d45*1 d4d4d4*1
 d4d4d4*1 222d45*118 d4d4d4*1
-d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*9 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*30 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*3 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*1
+d4d4d4*1 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*2 6cbf84*1 8f8f8f*9 d4d4d4*2 6cbf84*1 8f8f8f*7 d4d4d4*28 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*5 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*2 6cbf84*1 d4d4d4*1 8f8f8f*4 d4d4d4*1
 000000*29 2e2e2e*10 000000*49 0a0a0a*16 000000*16
 000000*120
 000000*1 0a0a0a*118 000000*1
@@ -134,7 +134,7 @@ b*9 -*3 b*1 -*9 b*1 -*6 b*10 -*81
 -*17 b*7 -*96
 -*17 b*12 -*91
 -*120
--*17 b*1 -*102
+-*17 b*5 -*8 b*1 -*8 b*1 -*13 b*1 -*66
 -*120
 -*4 b*7 -*32 b*8 -*31 b*10 -*28
 -*5 b*12 -*25 b*1 -*15 b*4 -*58
@@ -158,4 +158,4 @@ b*9 -*3 b*1 -*9 b*1 -*6 b*10 -*81
 -*120
 -*120
 -*120
--*1 b*1 -*8 b*1 -*8 b*1 -*9 b*1 -*11 b*1 -*37 b*1 -*7 b*1 -*7 b*1 -*7 b*3 -*7 b*1 -*6
+-*1 b*1 -*8 b*1 -*8 b*1 -*9 b*1 -*11 b*1 -*35 b*1 -*7 b*5 -*7 b*1 -*7 b*1 -*7 b*1 -*6

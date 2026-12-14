@@ -209,6 +209,28 @@ fn all_pids() -> Vec<u32> {
     }
 }
 
+/// The device path of `pid`'s controlling terminal, as `/dev/ttys004`.
+pub fn tty_of(pid: u32) -> Option<String> {
+    // SAFETY: `proc_bsdinfo` is plain C integers and characters.
+    let info = unsafe { pid_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO) }?;
+    let device = u64::from(info.e_tdev);
+    if info.e_tdev == NO_DEVICE {
+        return None;
+    }
+    std::fs::read_dir("/dev")
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("tty"))
+        .find(|entry| {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(entry.path()).is_ok_and(|meta| meta.rdev() == device)
+        })
+        .map(|entry| entry.path().to_string_lossy().into_owned())
+}
+
+/// `e_tdev` for a process without a controlling terminal: `NODEV`, which is `(dev_t)-1`.
+const NO_DEVICE: u32 = u32::MAX;
+
 /// # Safety
 /// Any bytes must make a valid `T`.
 unsafe fn pid_info<T>(pid: u32, flavor: c_int) -> Option<T> {

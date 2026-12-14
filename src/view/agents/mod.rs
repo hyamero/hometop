@@ -5,7 +5,7 @@ pub mod glance;
 mod history;
 mod limits;
 mod list;
-mod runs;
+pub(crate) mod runs;
 mod servers;
 mod worktrees;
 
@@ -106,7 +106,7 @@ impl BoxViews for Agents<'_> {
 }
 
 #[cfg(test)]
-pub(super) mod fixtures {
+pub(crate) mod fixtures {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
 

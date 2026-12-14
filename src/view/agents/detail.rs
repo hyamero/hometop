@@ -1,6 +1,8 @@
 //! Under the agents table: the picked row's detail. A session shows the worktree it runs in, a
-//! server what it runs and what `x` stops, a worktree whether removing it loses anything.
+//! server what it runs and what `x` stops, a worktree whether removing it loses anything; then
+//! the keys the row answers to, or what the last of them did.
 
+use crate::actions::{action_line, row_keys};
 use crate::collectors::agents::model::{AgentSession, DevServer, LaunchedBy, StopTarget};
 use crate::collectors::worktrees::Worktree;
 use crate::core::format::{disk_size, span_text};
@@ -75,6 +77,12 @@ fn keys<'a>(pairs: &[(&'static str, &'static str)]) -> PanelLine<'a> {
 }
 
 fn session_lines<'a>(session: &'a AgentSession, state: &'a State) -> Vec<PanelLine<'a>> {
+    let mut lines = session_facts(session, state);
+    lines.extend(last_line(state, &[]));
+    lines
+}
+
+fn session_facts<'a>(session: &'a AgentSession, state: &'a State) -> Vec<PanelLine<'a>> {
     match worktree_of(state, &session.cwd) {
         Some(worktree) => worktree_facts(worktree, state),
         None => {
@@ -94,7 +102,9 @@ fn session_lines<'a>(session: &'a AgentSession, state: &'a State) -> Vec<PanelLi
 }
 
 fn worktree_lines<'a>(worktree: &'a Worktree, state: &'a State) -> Vec<PanelLine<'a>> {
-    worktree_facts(worktree, state)
+    let mut lines = worktree_facts(worktree, state);
+    lines.extend(last_line(state, &[]));
+    lines
 }
 
 fn size_runs(worktree: &Worktree) -> Vec<Run<'static>> {
@@ -278,18 +288,31 @@ fn server_lines<'a>(server: &'a DevServer, state: &'a State) -> Vec<PanelLine<'a
         PanelLine::of(launched_by_runs(server, state)),
         PanelLine::of(vec![flexible(target_text(&server.stop), MUTED)]),
     ];
-    match stop_line(state) {
-        Some((note, amber)) => {
-            let color = if amber { AMBER } else { TEXT };
-            lines.push(PanelLine::of(vec![flexible(
-                printable(&note).into_owned(),
-                color,
-            )]));
-        }
-        None if server.stop != StopTarget::Never => lines.push(keys(&[("x", "stop")])),
-        None => {}
-    }
+    let stop: &[(&str, &str)] = match server.stop {
+        StopTarget::Never => &[],
+        _ => &[("x", "stop")],
+    };
+    lines.extend(
+        stop_line(state)
+            .map(note)
+            .or_else(|| last_line(state, stop)),
+    );
     lines
+}
+
+fn note<'a>((text, amber): (String, bool)) -> PanelLine<'a> {
+    let color = if amber { AMBER } else { TEXT };
+    PanelLine::of(vec![flexible(printable(&text).into_owned(), color)])
+}
+
+/// A job's notice or a removal waiting on `x`, else the keys the picked row answers to.
+fn last_line<'a>(state: &State, more: &[(&'static str, &'static str)]) -> Option<PanelLine<'a>> {
+    if let Some(said) = action_line(state) {
+        return Some(note(said));
+    }
+    let mut pairs = row_keys(state);
+    pairs.extend_from_slice(more);
+    (!pairs.is_empty()).then(|| keys(&pairs))
 }
 
 #[cfg(test)]
@@ -373,7 +396,7 @@ mod tests {
         assert_eq!(lines[0], "node vite|up 3d", "{lines:?}");
         assert!(lines[2].contains("agent ended"), "{lines:?}");
         assert!(lines[3].starts_with("stops"), "{lines:?}");
-        assert_eq!(lines[4], "x stop|");
+        assert_eq!(lines[4], "enter jump   f open   c copy path   x stop|");
     }
 
     #[test]
