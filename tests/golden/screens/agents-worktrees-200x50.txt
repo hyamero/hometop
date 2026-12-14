@@ -17,10 +17,10 @@
  │                                                                                                                                                                                                    │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  ╭─┤²limits├─────────────────────────────────────────────────────╮ ╭─┤³servers├────────────────────────────────────────────────┤5├─╮ ╭─┤⁴worktrees├───────────────────────────┤4 · 20 GB · 1 missing├─╮
- │ ● Claude · Max                                                │ │   :5173 :24678  vite         stale · agent ended           3d │ │   referenta/fix/images                                  gone   │
+ │ ● Claude · Max                                                │ │   :5173 :24678  vite         stale · agent ended           3d │ │   acme/fix/images                                       gone   │
  │ claude 5h         ■■■■■■■■■■■■   5%                     2h13m │ │   :8080         http.server  stale · orphaned              9d │ │   hometop/feat/agents-tab                        19 GB    9h   │
  │ claude week       ■■■■■■■■■■■■  53%                       Fri │ │   :3000         next dev     ○ claude                      2h │ │   platform/fix/dns                              684 MB    1d ○ │
- │ claude week Fable ■■■■■■■■■■■■   0%                       Fri │ │   :54321        docker       docker                        5d │ │   referenta/chore/v5                            181 MB    6d   │
+ │ claude week Fable ■■■■■■■■■■■■   0%                       Fri │ │   :54321        docker       docker                        5d │ │   acme/chore/v5                                 181 MB    6d   │
  │                                                               │ │                                                               │ │                                                                │
  │ ● Codex · Plus                                                │ │                                                               │ │                                                                │
  │ codex 5h          ■■■■■■■■■■■■  31%                     4h02m │ │                                                               │ │                                                                │
@@ -67,10 +67,10 @@ d4d4d4*1 1e3525*1 d4d4d4*196 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*196 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*198 d4d4d4*1
 d4d4d4*1 403622*3 6cbf84*1 f2f2f2*6 403622*55 d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*7 1e3525*50 8f8f8f*1 1e3525*3 d4d4d4*1 1b3733*3 6cbf84*1 f2f2f2*9 1b3733*29 8f8f8f*9 4a4a4a*12 1b3733*3 d4d4d4*1
-d4d4d4*1 403622*1 d4d4d4*1 d9825b*2 f2f2f2*12 d4d4d4*48 403622*1 d4d4d4*1 1e3525*1 d4d4d4*30 e5c07b*19 d4d4d4*11 5c5c5c*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*3 5c5c5c*10 4a4a4a*10 d4d4d4*34 4a4a4a*4 d4d4d4*3 1b3733*1 d4d4d4*1
+d4d4d4*1 403622*1 d4d4d4*1 d9825b*2 f2f2f2*12 d4d4d4*48 403622*1 d4d4d4*1 1e3525*1 d4d4d4*30 e5c07b*19 d4d4d4*11 5c5c5c*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*3 5c5c5c*5 4a4a4a*10 d4d4d4*39 4a4a4a*4 d4d4d4*3 1b3733*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*3 d4d4d4*9 74bf83*1 262626*11 d4d4d4*26 5c5c5c*5 d4d4d4*1 403622*1 d4d4d4*1 1e3525*1 d4d4d4*30 e5c07b*16 d4d4d4*14 5c5c5c*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*3 5c5c5c*8 d4d4d4*39 8f8f8f*5 d4d4d4*4 8f8f8f*2 d4d4d4*3 1b3733*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*5 d4d4d4*7 74bf83*1 83bf82*1 93bf81*1 a2bf80*1 b2c07f*1 c1c07e*1 262626*6 d4d4d4*28 5c5c5c*3 d4d4d4*1 403622*1 d4d4d4*1 1e3525*1 d4d4d4*30 d9825b*8 d4d4d4*22 5c5c5c*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*3 5c5c5c*9 d4d4d4*37 8f8f8f*6 d4d4d4*4 8f8f8f*2 d4d4d4*1 d9825b*1 d4d4d4*1 1b3733*1 d4d4d4*1
-d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*11 d4d4d4*1 262626*12 d4d4d4*28 5c5c5c*3 d4d4d4*1 403622*1 d4d4d4*1 1e3525*1 d4d4d4*17 8f8f8f*6 d4d4d4*7 4a4a4a*6 d4d4d4*24 5c5c5c*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*3 5c5c5c*10 d4d4d4*36 8f8f8f*6 d4d4d4*4 8f8f8f*2 d4d4d4*3 1b3733*1 d4d4d4*1
+d4d4d4*1 403622*1 d4d4d4*1 d9825b*6 8f8f8f*11 d4d4d4*1 262626*12 d4d4d4*28 5c5c5c*3 d4d4d4*1 403622*1 d4d4d4*1 1e3525*1 d4d4d4*17 8f8f8f*6 d4d4d4*7 4a4a4a*6 d4d4d4*24 5c5c5c*2 d4d4d4*1 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*3 5c5c5c*5 d4d4d4*41 8f8f8f*6 d4d4d4*4 8f8f8f*2 d4d4d4*3 1b3733*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*63 403622*1 d4d4d4*1 1e3525*1 d4d4d4*63 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*64 1b3733*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 7aa2f7*2 f2f2f2*12 d4d4d4*48 403622*1 d4d4d4*1 1e3525*1 d4d4d4*63 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*64 1b3733*1 d4d4d4*1
 d4d4d4*1 403622*1 d4d4d4*1 7aa2f7*5 8f8f8f*3 d4d4d4*10 74bf83*1 83bf82*1 93bf81*1 a2bf80*1 262626*8 d4d4d4*26 5c5c5c*5 d4d4d4*1 403622*1 d4d4d4*1 1e3525*1 d4d4d4*63 1e3525*1 d4d4d4*1 1b3733*1 d4d4d4*64 1b3733*1 d4d4d4*1

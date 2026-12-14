@@ -402,7 +402,7 @@ mod tests {
     #[test]
     fn a_missing_worktree_says_its_folder_is_gone() {
         let state = picked(Selected::Worktree {
-            path: "/Users/octo/.worktrees/referenta/fix-images".to_string(),
+            path: "/Users/octo/.worktrees/acme/fix-images".to_string(),
         });
         let panel = panel(&state).expect("a panel");
         assert_eq!(panel.label, "worktree");
