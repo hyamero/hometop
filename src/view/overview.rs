@@ -16,11 +16,11 @@ use crate::view::ai::draw_token_chart;
 use crate::view::banner::{BANNER_ROWS, draw_banner};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
 use crate::view::chart::ChartStyle;
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame, menu_button};
+use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
 use crate::view::machine::{
     MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
 };
-use crate::view::palette::{Inks, PANEL};
+use crate::view::palette::{GREEN, Inks, PANEL};
 use crate::view::widgets::{card_rows, contribution_grid, grid_layout, tool_line, tool_section};
 
 const BANNER_BESIDE_COLUMNS: i32 = 96;
@@ -80,10 +80,9 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
     let title = BoxTitle {
         number: Some(number),
         name: "mac",
-        buttons: vec![menu_button()],
         right: right.as_deref().map(Segment::muted).into_iter().collect(),
-        border: None,
-        accent: None,
+        accent: Some(GREEN),
+        ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
     let name = owner_name(state);

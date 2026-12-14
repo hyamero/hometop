@@ -16,28 +16,34 @@ use crate::view::wallpaper::wants_wallpaper;
 struct KeyHint {
     key: &'static str,
     label: &'static str,
+    on_press: Option<Action>,
 }
 
 const STOP_HINT: KeyHint = KeyHint {
     key: "x",
     label: "stop",
+    on_press: None,
 };
 const KEY_HINTS: [KeyHint; 4] = [
     KeyHint {
         key: "m",
         label: "menu",
+        on_press: Some(Action::OpenMenu),
     },
     KeyHint {
         key: "?",
         label: "help",
+        on_press: None,
     },
     KeyHint {
         key: "tab",
         label: "next",
+        on_press: None,
     },
     KeyHint {
         key: "q",
         label: "quit",
+        on_press: None,
     },
 ];
 /// Which key hints a narrow bar keeps, most needed first.
@@ -117,8 +123,13 @@ pub fn draw_hint_bar(
         }
         let mut hint_x = end - width;
         for hint in &shown {
+            let start = hint_x;
             hint_x = text(buf, hint_x, y, hint.key, &look.hint_key, None);
-            hint_x = text(buf, hint_x + 1, y, hint.label, &look.hint_text, None) + GAP;
+            hint_x = text(buf, hint_x + 1, y, hint.label, &look.hint_text, None);
+            if let Some(action) = hint.on_press {
+                clicks.on_cells(start, y, hint_x - start, 1, action);
+            }
+            hint_x += GAP;
         }
         return;
     }
@@ -229,5 +240,15 @@ mod tests {
         toggle_box(&mut state, "session");
         let line = Screen::from_buffer(&hint_bar(&state, 120, &[])).text[0].clone();
         assert!(!line.contains("x stop"), "{line}");
+    }
+
+    #[test]
+    fn clicking_the_menu_hint_opens_the_menu() {
+        let mut app = crate::view::testing::App::open(fixture_state(), 120, 40);
+        let bottom = app.screen().len() as u16 - 1;
+        let line = app.screen()[usize::from(bottom)].clone();
+        let x = column_of(&line, "m menu");
+        assert!(app.ui.click(x + 2, bottom, &mut app.state));
+        assert!(app.state.menu.is_some());
     }
 }
