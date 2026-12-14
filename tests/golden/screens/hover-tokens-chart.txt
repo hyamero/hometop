@@ -11,26 +11,26 @@
  │                                                                                                                    │
  │                                                           2-day streak · 2.0M tokens today                         │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- ╭─┤²agents├──────────────────────────────────────────────╮ ╭─┤³tokens · per day├────────────────  ● Claude  ● Codex ─╮
- │ looking for agents…                                    │ │                                                         │
- │                                                        │ │ 5.0M · · · · · · · · · · · · · · · · · · · · · · · · ·│ │
- │                                                        │ │ 3.8M · · · · · · · · · · · · ╭──────────────────────╮·│ │
- │                                                        │ │         ⢰⡀            ⢀     ⢀│ 9 Dec 2026           │ │ │
- │                                                        │ │ 2.5M · ⢀⣿⣿⣄· ·⢠⣿⣦⣀⣀· ⢀⣿⣿⣦· ·⣸│ ● Claude        1.7M │·│ │
- │                                                        │ │      ⣄ ⣸⣿⣿⣿⣷⣤⣄⣾⣿⣿⣿⣿⣧ ⣼⣿⣿⣿⣧⡀⢀⣿│ ● Codex         360K │⣤● │
- │ ● Claude    5h   ■■■■■■■■■   5%   week ■■■■■■■■■  53%  │ │ 1.3M ⣿⣷⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣾⣿│ total   2.0M · $2.20 │⣿⣿ │
- │ ● Codex     5h   ■■■■■■■■■  31%   week ■■■■■■■■■  12%  │ │      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿╰──────────────────────╯⣿● │
- │ ● Copilot   chat ■■■■■■■■■  12%                        │ │      10 Nov                25 Nov                today  │
- ╰────────────────────────────────────────────────────────╯ ╰─────────────────────────────────────────────────────────╯
- ╭─┤⁴github├───────────────────────────────────────────────────────────────────────────┤932 this year · 2 day streak├─╮
- │          ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ │
- │          ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ │
- │          ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ │
- │          ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ │
- │          ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀   │
- │          ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀   │
- │          ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀ ▀   │
- │ longest streak 2 days  ·  busiest 27 Dec 2025 (8)                                                                  │
+ ╭─┤²agents├──────────────────────────────────────────────╮ ╭─┤³tokens · per day├─────────────────┤● Claude  ● Codex├─╮
+ │ looking for agents…                                    │ │ 5.0M  · · · · · · · · · · · · · · · · · · · · · · · · │ │
+ │                                                        │ │                                                       │ │
+ │                                                        │ │          ⢠                   ⢠⡀             ⢀    ⢠⡀   │ │
+ │                                                        │ │          ⣿⣷⡄   ⢀⣶⣤⡀   ⢠⣾⣿⡀   ⣾⣷⡄   ⢀⣶⣤⡀   ⢠⣾⣿⡄   ⣾⣷⡄  │ │
+ │                                                        │ │ 2.5M  · ⢸⣿⣿⣿⡄ ⣠⣾⣿⣿⣿⣦⡀ ⣾⣿⣿⣷· ⢸⣿⣿⣿⡄ ⣀⣾⣿⣿⣿⣦⡀ ⣾⣿⣿⣷· ⢰⣿⣿⣿⣆ ● │
+ │                                                        │ │       ⣷⣦⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣼⣿⣿⣿⣿⣷⣦⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣼⣿⣿⣿⣿⣷⣦⣾⣿⣿⣿⣿⣿● │
+ │ ● Claude    5h   ■■■■■■■■■   5%   week ■■■■■■■■■  53%  │ │       ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿╭──────────────────────╮⣿⣿ │
+ │ ● Codex     5h   ■■■■■■■■■  31%   week ■■■■■■■■■  12%  │ │       ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿│ 9 Dec 2026           │⣿⣿ │
+ │ ● Copilot   chat ■■■■■■■■■  12%                        │ │       10 Nov               25│ ● Claude        1.7M │y  │
+ ╰────────────────────────────────────────────────────────╯ ╰──────────────────────────────│ ● Codex         360K │───╯
+ ╭─┤⁴github├──────────────────────────────────────────────────────┤932 this year · longest │ total   2.0M · $2.20 │c├─╮
+ │      Dec     Jan     Feb     Mar       Apr     May       Jun     Jul     Aug       Sep  ╰──────────────────────╯   │
+ │      ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■     │
+ │ mon  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■     │
+ │      ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■     │
+ │ wed  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■     │
+ │      ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■       │
+ │ fri  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■       │
+ │      ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■       │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 
@@ -51,27 +51,27 @@ d4d4d4*1 1e3525*1 d4d4d4*59 8f8f8f*3 d4d4d4*2 7aa2f7*1 d4d4d4*10 a98bf0*1 d4d4d4
 d4d4d4*1 1e3525*1 d4d4d4*116 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*1 d4d4d4*59 5c5c5c*32 d4d4d4*25 1e3525*1 d4d4d4*1
 d4d4d4*1 1e3525*118 d4d4d4*1
-d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*48 d4d4d4*1 303030*3 6cbf84*1 f2f2f2*16 303030*17 8f8f8f*2 d9825b*1 8f8f8f*9 7aa2f7*1 8f8f8f*7 303030*2 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*19 d4d4d4*36 1e3525*1 d4d4d4*1 303030*1 d4d4d4*57 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*4 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 5c5c5c*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*4 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 3d3d3d*24 2a2a2a*1 5c5c5c*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 303030*1 d4d4d4*9 b66d4d*2 d4d4d4*12 b66d4d*1 d4d4d4*5 b66d4d*1 3d3d3d*1 d4d4d4*1 f2f2f2*10 d4d4d4*11 3d3d3d*1 d4d4d4*1 5c5c5c*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*4 d4d4d4*1 2a2a2a*1 d4d4d4*1 a46346*4 2a2a2a*1 d4d4d4*1 2a2a2a*1 a46346*5 2a2a2a*1 d4d4d4*1 a46346*4 2a2a2a*1 d4d4d4*1 2a2a2a*1 a46346*1 3d3d3d*1 d4d4d4*1 d9825b*2 8f8f8f*6 d4d4d4*13 3d3d3d*1 2a2a2a*1 5c5c5c*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 303030*1 d4d4d4*6 92593f*1 d4d4d4*1 92593f*13 d4d4d4*1 92593f*8 3d3d3d*1 d4d4d4*1 7aa2f7*2 8f8f8f*5 d4d4d4*14 3d3d3d*1 92593f*1 e3af97*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 d9825b*2 d4d4d4*10 8f8f8f*5 262626*9 d4d4d4*8 8f8f8f*5 76bf83*1 8bbf82*1 a0bf80*1 b4c07f*1 c9c07d*1 262626*4 d4d4d4*7 1e3525*1 d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*4 d4d4d4*1 804f38*24 3d3d3d*1 d4d4d4*1 8f8f8f*5 d4d4d4*16 3d3d3d*1 804f38*2 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 7aa2f7*2 d4d4d4*10 8f8f8f*5 76bf83*1 8bbf82*1 a0bf80*1 262626*6 d4d4d4*8 8f8f8f*5 76bf83*1 262626*8 d4d4d4*7 1e3525*1 d4d4d4*1 303030*1 d4d4d4*6 41547d*3 6f4431*1 41547d*6 6f4431*1 41547d*13 3d3d3d*24 41547d*1 aac2f5*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*1 d4d4d4*1 e49ac0*2 d4d4d4*10 8f8f8f*5 76bf83*1 262626*8 d4d4d4*29 1e3525*1 d4d4d4*1 303030*1 d4d4d4*6 5c5c5c*6 d4d4d4*16 5c5c5c*6 d4d4d4*16 5c5c5c*5 d4d4d4*2 303030*1 d4d4d4*1
-d4d4d4*1 1e3525*58 d4d4d4*1 303030*59 d4d4d4*1
-d4d4d4*1 303030*3 6cbf84*1 f2f2f2*6 303030*77 8f8f8f*28 303030*3 d4d4d4*1
-d4d4d4*1 303030*1 d4d4d4*10 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 303030*1 d4d4d4*10 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 303030*1 d4d4d4*10 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 303030*1 d4d4d4*10 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 303030*1 d4d4d4*1
-d4d4d4*1 303030*1 d4d4d4*10 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*3 303030*1 d4d4d4*1
-d4d4d4*1 303030*1 d4d4d4*10 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*3 303030*1 d4d4d4*1
-d4d4d4*1 303030*1 d4d4d4*10 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*3 303030*1 d4d4d4*1
-d4d4d4*1 303030*1 d4d4d4*1 5c5c5c*49 d4d4d4*66 303030*1 d4d4d4*1
-d4d4d4*1 303030*118 d4d4d4*1
+d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*48 d4d4d4*1 222d45*3 6cbf84*1 f2f2f2*16 222d45*19 d9825b*2 8f8f8f*8 7aa2f7*2 8f8f8f*5 222d45*3 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*19 d4d4d4*36 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*1 5c5c5c*4 d4d4d4*2 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 2a2a2a*1 d4d4d4*1 5c5c5c*1 d4d4d4*1 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*55 5c5c5c*1 d4d4d4*1 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*10 b16a4a*1 d4d4d4*19 b16a4a*1 6384c9*1 d4d4d4*13 6384c9*1 d4d4d4*4 b16a4a*1 6384c9*1 d4d4d4*3 5c5c5c*1 d4d4d4*1 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*10 9d5e42*2 5875b2*1 d4d4d4*3 9d5e42*3 5875b2*1 d4d4d4*3 9d5e42*3 5875b2*1 d4d4d4*3 9d5e42*2 5875b2*1 d4d4d4*3 5875b2*1 9d5e42*2 5875b2*1 d4d4d4*3 9d5e42*3 5875b2*1 d4d4d4*3 9d5e42*2 5875b2*1 d4d4d4*2 5c5c5c*1 d4d4d4*1 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*1 5c5c5c*4 d4d4d4*2 2a2a2a*1 d4d4d4*1 885239*5 d4d4d4*1 4d669b*1 885239*5 4d669b*1 d4d4d4*1 885239*4 2a2a2a*1 d4d4d4*1 885239*5 d4d4d4*1 4d669b*1 885239*5 4d669b*1 d4d4d4*1 885239*4 2a2a2a*1 d4d4d4*1 885239*5 d4d4d4*1 aac2f5*1 d4d4d4*1 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*56 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*7 744631*48 e3af97*1 d4d4d4*1 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 d9825b*2 d4d4d4*10 8f8f8f*5 262626*9 d4d4d4*8 8f8f8f*5 76bf83*1 8bbf82*1 a0bf80*1 b4c07f*1 c9c07d*1 262626*4 d4d4d4*7 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*7 603a28*23 3d3d3d*24 603a28*2 d4d4d4*1 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 7aa2f7*2 d4d4d4*10 8f8f8f*5 76bf83*1 8bbf82*1 a0bf80*1 262626*6 d4d4d4*8 8f8f8f*5 76bf83*1 262626*8 d4d4d4*7 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*7 4c2e20*23 3d3d3d*1 d4d4d4*1 f2f2f2*10 d4d4d4*11 3d3d3d*1 4c2e20*2 d4d4d4*1 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 e49ac0*2 d4d4d4*10 8f8f8f*5 76bf83*1 262626*8 d4d4d4*29 1e3525*1 d4d4d4*1 222d45*1 d4d4d4*7 5c5c5c*6 d4d4d4*15 5c5c5c*2 3d3d3d*1 d4d4d4*1 d9825b*2 8f8f8f*6 d4d4d4*13 3d3d3d*1 5c5c5c*1 d4d4d4*2 222d45*1 d4d4d4*1
+d4d4d4*1 1e3525*58 d4d4d4*1 222d45*31 3d3d3d*1 d4d4d4*1 7aa2f7*2 8f8f8f*5 d4d4d4*14 3d3d3d*1 222d45*4 d4d4d4*1
+d4d4d4*1 1e3525*3 6cbf84*1 f2f2f2*6 1e3525*56 8f8f8f*24 3d3d3d*1 d4d4d4*1 8f8f8f*5 d4d4d4*16 3d3d3d*1 8f8f8f*1 1e3525*3 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*6 5c5c5c*3 d4d4d4*5 5c5c5c*3 d4d4d4*5 5c5c5c*3 d4d4d4*5 5c5c5c*3 d4d4d4*7 5c5c5c*3 d4d4d4*5 5c5c5c*3 d4d4d4*7 5c5c5c*3 d4d4d4*5 5c5c5c*3 d4d4d4*5 5c5c5c*3 d4d4d4*7 5c5c5c*3 d4d4d4*2 3d3d3d*24 d4d4d4*3 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*6 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*5 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*3 d4d4d4*2 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*5 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*6 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*5 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*3 d4d4d4*2 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*5 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*6 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*7 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*1 5c5c5c*3 d4d4d4*2 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*7 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*1 d4d4d4*6 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 45925a*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 2c6b3d*1 d4d4d4*1 45925a*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 6cbf84*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1c1f1d*1 d4d4d4*1 1f4a2c*1 d4d4d4*1 1c1f1d*1 d4d4d4*7 1e3525*1 d4d4d4*1
+d4d4d4*1 1e3525*118 d4d4d4*1
 d4d4d4*120
 d4d4d4*120
 d4d4d4*120
@@ -94,16 +94,16 @@ d4d4d4*1 6cbf84*1 8f8f8f*3 d4d4d4*2 6cbf84*1 8f8f8f*6 d4d4d4*2 6cbf84*1 8f8f8f*6
 000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
 000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
 000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
-000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
-000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
-000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
-000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
-000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
-000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
 000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
 000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
-000000*1 0a0a0a*118 000000*1
-000000*1 0a0a0a*118 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*59 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
+000000*1 0a0a0a*58 000000*1 0a0a0a*31 1f1f1f*24 0a0a0a*4 000000*1
+000000*1 0a0a0a*90 1f1f1f*24 0a0a0a*4 000000*1
+000000*1 0a0a0a*90 1f1f1f*24 0a0a0a*4 000000*1
 000000*1 0a0a0a*118 000000*1
 000000*1 0a0a0a*118 000000*1
 000000*1 0a0a0a*118 000000*1
@@ -135,11 +135,11 @@ b*9 -*1 b*10 -*1 b*1 -*7 b*1 -*90
 -*120
 -*120
 -*120
+-*120
+-*120
+-*120
+-*120
 -*93 b*10 -*17
--*120
--*120
--*120
--*120
 -*120
 -*120
 -*4 b*7 -*109

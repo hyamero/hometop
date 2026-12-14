@@ -2,11 +2,11 @@
 
 use ratatui::layout::Rect;
 
-use crate::collectors::github::{CalendarStats, calendar_stats};
+use crate::collectors::github::calendar_stats;
 use crate::core::format::age_text;
 use crate::core::greeting::display_name;
 use crate::core::num::{grouped, js_number_string};
-use crate::core::time::{format_day, local_day};
+use crate::core::time::{local_day, short_day};
 use crate::core::types::ToolId;
 use crate::state::{Calendar, State, visible_tools};
 use crate::ui::layout::{Dir, split};
@@ -21,13 +21,12 @@ use crate::view::machine::{
     MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
 };
 use crate::view::palette::{GREEN, Inks, PANEL};
-use crate::view::widgets::{contribution_grid, grid_layout};
+use crate::view::widgets::{contribution_grid, grid_layout, month_marks};
 
 const BANNER_BESIDE_COLUMNS: i32 = 96;
 const MACHINE_COLUMNS_LEAST: i32 = 56;
 const MACHINE_COLUMNS_MOST: i32 = 72;
 const STALE_GITHUB_MS: f64 = 15.0 * 60_000.0;
-const STATS_COLUMN_WIDTH: i32 = 30;
 const FRAME_ROWS: i32 = 2;
 const TOKEN_CHART_ROWS: i32 = 11;
 
@@ -97,38 +96,33 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
     }
 }
 
-fn stat_lines(stats: &CalendarStats, total: f64, beside: bool) -> Vec<String> {
-    let busiest = stats.busiest.as_ref().map(|busiest| {
-        format!(
-            "busiest {} ({})",
-            format_day(&busiest.date),
-            js_number_string(busiest.count)
-        )
-    });
-    let longest = format!("longest streak {} days", stats.longest);
-    if !beside {
-        let parts: Vec<String> = [Some(longest), busiest].into_iter().flatten().collect();
-        return vec![parts.join("  ·  ")];
-    }
-    let mut lines = vec![
-        format!("{} contributions", locale_count(total)),
-        format!("current streak {} days", stats.current),
-        longest,
-    ];
-    lines.extend(busiest);
-    lines
-}
-
-fn stats_beside(calendar: &Calendar, inner_columns: i32) -> bool {
-    inner_columns - grid_layout(calendar, inner_columns).width - 3 >= STATS_COLUMN_WIDTH
-}
-
-fn github_rows(state: &State, columns: i32) -> i32 {
+fn github_rows(state: &State) -> i32 {
     match &state.github.calendar {
         None => 3,
-        Some(calendar) if stats_beside(calendar, columns - 4) => 9,
-        Some(_) => 10,
+        Some(_) => FRAME_ROWS + 1 + WEEKDAYS,
     }
+}
+
+const WEEKDAYS: i32 = 7;
+const WEEKDAY_COLUMNS: i32 = 5;
+const WEEKDAY_LABELS: [(i32, &str); 3] = [(1, "mon"), (3, "wed"), (5, "fri")];
+
+fn github_title(state: &State, calendar: &Calendar) -> String {
+    let stats = calendar_stats(calendar, &local_day(state.now));
+    let mut parts = vec![
+        format!("{} this year", locale_count(calendar.total)),
+        format!("longest streak {}", stats.longest),
+    ];
+    parts.extend(
+        stats
+            .busiest
+            .map(|busiest| format!("busiest {}", short_day(&busiest.date))),
+    );
+    let age = state.now - state.github.at;
+    if age > STALE_GITHUB_MS {
+        parts.push(format!("{} old", age_text(age)));
+    }
+    parts.join(" · ")
 }
 
 fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &Inks) {
@@ -137,6 +131,7 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         let title = BoxTitle {
             number: Some(number),
             name: "github",
+            accent: Some(GREEN),
             ..BoxTitle::default()
         };
         let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
@@ -148,22 +143,12 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         text(out.buf, x, y, &note, &look.faint, Some(inner));
         return;
     };
-    let stats = calendar_stats(calendar, &local_day(state.now));
-    let age = state.now - github.at;
-    let stale = if age > STALE_GITHUB_MS {
-        format!(" · {} old", age_text(age))
-    } else {
-        String::new()
-    };
-    let right = format!(
-        "{} this year · {} day streak{stale}",
-        locale_count(calendar.total),
-        stats.current
-    );
+    let right = github_title(state, calendar);
     let title = BoxTitle {
         number: Some(number),
         name: "github",
         right: vec![Segment::muted(&right)],
+        accent: Some(GREEN),
         ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
@@ -172,22 +157,27 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         i32::from(inner.y),
         i32::from(inner.height),
     );
-    let grid_rows = rows.min(7);
-    let beside = stats_beside(calendar, i32::from(inner.width));
-    let lines = stat_lines(&stats, calendar.total, beside);
-    if beside {
-        for (index, line) in lines.iter().enumerate() {
-            text(out.buf, x, y + index as i32, line, &look.faint, Some(inner));
+    let months = rows > WEEKDAYS;
+    let grid_y = y + i32::from(months);
+    let grid_x = x + WEEKDAY_COLUMNS;
+    let layout = grid_layout(calendar, i32::from(inner.width) - WEEKDAY_COLUMNS);
+    let grid = Rect::new(
+        grid_x as u16,
+        grid_y as u16,
+        layout.width.max(0) as u16,
+        (rows - i32::from(months)).clamp(0, WEEKDAYS) as u16,
+    );
+    if months {
+        for (offset, month) in month_marks(calendar, &layout) {
+            text(out.buf, grid_x + offset, y, month, &look.faint, Some(inner));
         }
-    } else if rows > grid_rows {
-        let line = lines.first().map_or("", String::as_str);
-        text(out.buf, x, y + rows - 1, line, &look.faint, Some(inner));
     }
-    let grid = Rect {
-        height: grid_rows as u16,
-        ..inner
-    };
-    contribution_grid(out.buf, out.hover, grid, calendar, look);
+    for (row, label) in WEEKDAY_LABELS {
+        if row < i32::from(grid.height) {
+            text(out.buf, x, grid_y + row, label, &look.faint, Some(inner));
+        }
+    }
+    contribution_grid(out.buf, out.hover, grid, calendar, &layout, look);
 }
 
 /// The Overview's boxes for one frame of `state`.
@@ -221,7 +211,7 @@ impl BoxViews for Overview<'_> {
                 weight: None,
             },
             "github" => {
-                let rows = github_rows(state, columns);
+                let rows = github_rows(state);
                 BoxSize {
                     min_rows: rows,
                     min_columns: 40,
@@ -247,7 +237,7 @@ impl BoxViews for Overview<'_> {
                 "tokens",
                 state,
                 look,
-                ChartStyle::CLASSIC,
+                ChartStyle::RESTYLED,
             ),
             "github" => draw_github(out, rect, number, state, look),
             _ => {}
@@ -289,15 +279,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_overview_fits_the_whole_year_and_its_stats() {
-        let lines = App::open(fixture_state(), 200, 50).screen();
-        let top = position(&lines, 0, |line| line.contains("github"));
-        assert!(lines[top..].join("\n").contains("longest streak"));
-        let sundays = lines[top + 1].matches('▀').count();
-        assert!(sundays >= 52, "{sundays} weeks shown");
-    }
-
-    #[test]
     fn the_tokens_chart_never_grows_past_its_cap_on_a_big_terminal() {
         let lines = App::open(fixture_state(), 200, 50).screen();
         let top = position(&lines, 0, |line| line.contains("³tokens"));
@@ -305,10 +286,70 @@ mod tests {
         assert!(bottom - top < 14, "tokens box is {} rows", bottom - top + 1);
     }
 
-    /// The column of the last `▀` on `line`, which ends in a border.
+    /// The column of the last `■` on `line`, which ends in a border.
     fn last_square(line: &str) -> u16 {
         assert!(line.ends_with('│'), "{line}");
-        column_of(line, line.rfind('▀').expect("a square"))
+        column_of(line, line.rfind('■').expect("a square"))
+    }
+
+    fn github_rows(lines: &[String]) -> (usize, usize) {
+        let top = position(lines, 0, |line| line.contains("┤⁴github├"));
+        let bottom = position(lines, top + 1, |line| line.contains('╰'));
+        (top, bottom)
+    }
+
+    #[test]
+    fn the_github_title_carries_the_years_stats() {
+        let lines = App::open(fixture_state(), 120, 40).screen();
+        let (top, _) = github_rows(&lines);
+        let title = &lines[top];
+        assert!(
+            title.contains("┤932 this year · longest streak 2 · busiest 27 Dec├"),
+            "{title}"
+        );
+        assert!(!lines.join("\n").contains("longest streak 2 days"));
+    }
+
+    #[test]
+    fn the_github_box_names_the_months_above_and_the_weekdays_beside_its_squares() {
+        let lines = App::open(fixture_state(), 120, 40).screen();
+        let (top, bottom) = github_rows(&lines);
+        assert_eq!(bottom - top - 1, 8, "a month row and a row per weekday");
+        let months = &lines[top + 1];
+        for month in ["Jan", "Jun", "Dec"] {
+            assert!(months.contains(month), "{month} in {months}");
+        }
+        for (row, day) in [(3, "│ mon  ■"), (5, "│ wed  ■"), (7, "│ fri  ■")] {
+            assert!(
+                lines[top + row].starts_with(&format!(" {day}")),
+                "{}",
+                lines[top + row]
+            );
+        }
+        assert!(
+            lines[top + 2].contains(&"■ ".repeat(10)),
+            "squares sit one column apart"
+        );
+    }
+
+    #[test]
+    fn a_wide_overview_fits_the_whole_year() {
+        let lines = App::open(fixture_state(), 200, 50).screen();
+        let (top, _) = github_rows(&lines);
+        let sundays = lines[top + 2].matches('■').count();
+        assert!(sundays >= 52, "{sundays} weeks shown");
+    }
+
+    #[test]
+    fn the_tokens_legend_sits_in_the_title_and_the_chart_starts_on_the_first_row() {
+        let lines = App::open(fixture_state(), 120, 40).screen();
+        let top = position(&lines, 0, |line| line.contains("³tokens · per day"));
+        assert!(lines[top].contains("┤● Claude  ● Codex├"), "{}", lines[top]);
+        let first = lines[top + 1].split('│').nth(3).unwrap_or("");
+        assert!(
+            first.trim_start().ends_with('M') || first.contains("M "),
+            "{first}"
+        );
     }
 
     fn shows_a_day_tip(screen: &str) -> bool {
@@ -326,32 +367,11 @@ mod tests {
     fn hovering_a_contribution_square_shows_its_day_and_count() {
         let mut app = App::open(fixture_state(), 120, 40);
         let lines = app.screen();
-        let grid_top = position(&lines, 0, |line| line.contains("▀ ▀ ▀ "));
+        let grid_top = position(&lines, 0, |line| line.contains("■ ■ ■ "));
         assert!(grid_top > 0);
         let row = grid_top + 3;
         app.hover(last_square(&lines[row]), row as u16);
         assert!(shows_a_day_tip(&app.text()), "{}", app.text());
-    }
-
-    #[test]
-    fn a_wide_github_box_draws_squares_seven_rows_tall_with_stats_beside_and_hover_still_works() {
-        let mut app = App::open(fixture_state(), 200, 60);
-        let lines = app.screen();
-        let top = position(&lines, 0, |line| line.contains("github"));
-        let bottom = position(&lines, top + 1, |line| line.contains('╰'));
-        assert_eq!(bottom - top - 1, 7, "one row per weekday");
-        let rows = &lines[top + 1..bottom];
-        let ten_squares = "▀ ".repeat(10);
-        assert!(
-            rows.iter().all(|line| line.contains(&ten_squares)),
-            "squares sit one column apart"
-        );
-        let stats = rows.join("\n");
-        assert!(stats.contains("932 contributions"));
-        assert!(stats.contains("current streak"));
-        let row = top + 1 + 3;
-        app.hover(last_square(&lines[row]), row as u16);
-        assert!(shows_a_day_tip(&app.text()));
     }
 
     #[test]

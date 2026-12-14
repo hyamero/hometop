@@ -10,10 +10,10 @@ use crate::core::types::ToolId;
 use crate::state::{State, visible_tools};
 use crate::ui::text::text;
 use crate::view::boxes::Surface;
-use crate::view::chart::{ChartSpec, ChartStyle, Series, draw_chart, plot_chart};
-use crate::view::frame::{BoxTitle, draw_box_frame};
+use crate::view::chart::{ChartSpec, ChartStyle, Series, plot_chart};
+use crate::view::frame::{BoxTitle, draw_box_frame, legend};
 use crate::view::hover::TipLine;
-use crate::view::palette::{Inks, tool_color};
+use crate::view::palette::{BLUE, Inks, tool_color};
 use crate::view::summaries::{summary_across, summary_of};
 use crate::view::widgets::has_usage;
 
@@ -184,13 +184,16 @@ pub fn draw_token_chart(
     style: ChartStyle,
 ) {
     let chart_name = format!("{name} · per day");
-    let title = BoxTitle {
-        number: Some(number),
-        name: &chart_name,
-        ..BoxTitle::default()
-    };
     let drawn = with_token_spec(state, style, |spec| {
-        draw_chart(out.buf, out.clicks, out.hover, rect, &title, spec, look);
+        let title = BoxTitle {
+            number: Some(number),
+            name: &chart_name,
+            right: legend(&spec.series),
+            accent: Some(BLUE),
+            ..BoxTitle::default()
+        };
+        let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+        plot_chart(out.buf, out.hover, inner, spec, look);
     });
     if drawn {
         return;
@@ -198,6 +201,7 @@ pub fn draw_token_chart(
     let title = BoxTitle {
         number: Some(number),
         name,
+        accent: Some(BLUE),
         ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;

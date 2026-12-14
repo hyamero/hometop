@@ -7,7 +7,7 @@ use crate::core::cost::{Summary, SummaryFilter};
 use crate::core::format::{compact_tokens, meter_tone, money};
 use crate::core::num::{js_max, js_min, js_number_string, js_round, pad_start};
 use crate::core::time::{
-    day_offset, day_parts, format_day, local, local_date, local_day, weekday_name,
+    day_offset, day_parts, format_day, local, local_date, local_day, month_of_day, weekday_name,
 };
 use crate::core::types::{LimitWindow, Limits, ToolId};
 use crate::state::{Calendar, State};
@@ -218,11 +218,11 @@ pub struct WeekStyle {
     pub glyph: &'static str,
 }
 
-/// The top half of a cell is about as wide as it is tall, so the bottom half and the next column are the gaps.
 const WEEK_STYLE: WeekStyle = WeekStyle {
     width: 2,
-    glyph: "▀",
+    glyph: "■",
 };
+const MONTH_COLUMNS: i32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GridLayout {
@@ -258,14 +258,51 @@ pub fn grid_layout(calendar: &Calendar, columns: i32) -> GridLayout {
     }
 }
 
+/// Each month's short name and the column it starts at, counted from the grid's left edge: over
+/// the first shown week that starts in it, when it clears the name before it. The first week's
+/// month gives way when it would crowd out the next.
+pub fn month_marks(calendar: &Calendar, layout: &GridLayout) -> Vec<(i32, &'static str)> {
+    let first_shown = layout.week_count - layout.shown;
+    let mut marks: Vec<(i32, &'static str)> = Vec::new();
+    let mut last: Option<&str> = None;
+    for week in 0..layout.shown {
+        let slot = ((first_shown + week) * 7 - layout.leading).max(0) as usize;
+        let Some(month) = calendar
+            .days
+            .get(slot)
+            .and_then(|day| month_of_day(&day.date))
+        else {
+            continue;
+        };
+        if last != Some(month) {
+            marks.push((week * layout.week.width, month));
+            last = Some(month);
+        }
+    }
+    if marks.get(1).is_some_and(|next| next.0 <= MONTH_COLUMNS) {
+        marks.remove(0);
+    }
+    let mut kept: Vec<(i32, &'static str)> = Vec::new();
+    for mark in marks {
+        let clears = kept
+            .last()
+            .is_none_or(|last| mark.0 > last.0 + MONTH_COLUMNS);
+        if clears && mark.0 + MONTH_COLUMNS <= layout.width {
+            kept.push(mark);
+        }
+    }
+    kept
+}
+
+/// The squares of `layout` (from `grid_layout`), against the right edge of `rect`.
 pub fn contribution_grid(
     buf: &mut Buffer,
     hover: &mut Hover,
     rect: Rect,
     calendar: &Calendar,
+    layout: &GridLayout,
     look: &Inks,
-) -> GridLayout {
-    let layout = grid_layout(calendar, i32::from(rect.width));
+) {
     let right_aligned_x = i32::from(rect.x) + i32::from(rect.width) - layout.width;
     let first_shown = layout.week_count - layout.shown;
     let styles = CONTRIBUTION_GREENS.map(|color| ink(color, PANEL, false, false));
@@ -303,7 +340,6 @@ pub fn contribution_grid(
             });
         }
     }
-    layout
 }
 
 #[cfg(test)]
@@ -399,11 +435,11 @@ mod tests {
         pointer: Option<(u16, u16)>,
     ) -> (Buffer, GridLayout) {
         let calendar = fixture_state().github.calendar.expect("a calendar");
-        let mut layout = None;
+        let layout = grid_layout(&calendar, i32::from(area.width));
         let buf = scene(columns, rows, pointer, |buf, hover| {
-            layout = Some(contribution_grid(buf, hover, area, &calendar, inks()));
+            contribution_grid(buf, hover, area, &calendar, &layout, inks());
         });
-        (buf, layout.expect("a layout"))
+        (buf, layout)
     }
 
     #[test]
