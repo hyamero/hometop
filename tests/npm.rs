@@ -1,5 +1,3 @@
-#![cfg(target_os = "macos")]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -46,6 +44,8 @@ fn packed_files(json: &str) -> Vec<String> {
         .collect()
 }
 
+const PLATFORMS: [&str; 4] = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
+
 /// Removed when dropped, so a failed assertion doesn't leave it behind.
 struct TempDir(PathBuf);
 
@@ -73,14 +73,32 @@ fn launcher_runs_the_binary() {
     let binary = env!("CARGO_BIN_EXE_hometop");
     run(Command::new("sh")
         .arg(root.join("scripts/stage-npm.sh"))
-        .args([&dist.display().to_string(), binary, binary]));
+        .arg(dist.display().to_string())
+        .args(PLATFORMS.map(|platform| format!("{platform}={binary}"))));
 
-    let host = if cfg!(target_arch = "aarch64") {
-        "darwin-arm64"
-    } else {
-        "darwin-x64"
-    };
-    for package in ["darwin-arm64", "darwin-x64", "hometop"] {
+    let host = format!(
+        "{}-{}",
+        if cfg!(target_os = "macos") {
+            "darwin"
+        } else {
+            "linux"
+        },
+        if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x64"
+        }
+    );
+    for platform in PLATFORMS {
+        let manifest = fs::read_to_string(dist.join(platform).join("package.json")).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        let (os, cpu) = platform.split_once('-').unwrap();
+        assert_eq!(manifest["name"], format!("@hyamero/hometop-{platform}"));
+        assert_eq!(manifest["os"], serde_json::json!([os]), "{platform}");
+        assert_eq!(manifest["cpu"], serde_json::json!([cpu]), "{platform}");
+        assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"), "{platform}");
+    }
+    for package in PLATFORMS.iter().chain(&["hometop"]) {
         let manifest = fs::read_to_string(dist.join(package).join("package.json")).unwrap();
         let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
         assert_eq!(
@@ -89,7 +107,7 @@ fn launcher_runs_the_binary() {
         );
     }
     let mut tarball_args = vec!["install".to_owned()];
-    for package in ["darwin-arm64", "darwin-x64", "hometop"] {
+    for package in PLATFORMS.iter().chain(&["hometop"]) {
         let json = run(npm(&dist.join(package), &cache).args([
             "pack",
             "--json",
@@ -104,7 +122,7 @@ fn launcher_runs_the_binary() {
                 "{package} lacks {notice}: {files:?}"
             );
         }
-        if package == "hometop" || package == host {
+        if *package == "hometop" || *package == host {
             tarball_args.push(tarballs.join(packed_filename(&json)).display().to_string());
         }
     }
@@ -125,4 +143,22 @@ fn launcher_runs_the_binary() {
         "--version",
     ]));
     assert_eq!(version, format!("{}\n", env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
+fn staging_refuses_an_unknown_platform() {
+    let dist = std::env::temp_dir().join(format!("hometop-npm-bad-{}", std::process::id()));
+    let _clean = TempDir(dist.clone());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = Command::new("sh")
+        .arg(root.join("scripts/stage-npm.sh"))
+        .arg(&dist)
+        .arg(format!("windows-x64={}", env!("CARGO_BIN_EXE_hometop")))
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("windows-x64"),
+        "{output:?}"
+    );
 }

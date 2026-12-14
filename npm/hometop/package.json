@@ -1,7 +1,7 @@
 {
   "name": "hometop",
   "version": "0.8.0",
-  "description": "A terminal dashboard for your Mac",
+  "description": "A terminal dashboard for macOS and Linux",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hyamero/hometop.git"
@@ -11,7 +11,9 @@
   "bin": { "hometop": "bin/hometop.js" },
   "optionalDependencies": {
     "@hyamero/hometop-darwin-arm64": "0.8.0",
-    "@hyamero/hometop-darwin-x64": "0.8.0"
+    "@hyamero/hometop-darwin-x64": "0.8.0",
+    "@hyamero/hometop-linux-arm64": "0.8.0",
+    "@hyamero/hometop-linux-x64": "0.8.0"
   },
   "engines": { "node": ">=18" },
   "files": ["bin", "NOTICE", "THIRD_PARTY_NOTICES"]
