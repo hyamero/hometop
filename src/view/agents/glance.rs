@@ -25,7 +25,6 @@ const TOOL_GAP: i32 = 4;
 const NAME_GAP: i32 = 3;
 const WINDOW_LABEL: i32 = 5;
 const WINDOW_GAP: i32 = 3;
-const METER_MOST: i32 = 10;
 const METER_LEAST: i32 = 4;
 const PERCENT: i32 = 4;
 
@@ -51,8 +50,10 @@ fn limit_lines<'a>(state: &'a State, tools: &[ToolId]) -> Vec<(ToolId, Limit<'a>
         .collect()
 }
 
-/// Sessions the overview lists; the rest are counted on one line.
+/// Sessions W2's box lists; the rest are counted on one line.
 const SESSIONS_MOST: usize = 5;
+/// The box's inner rows in W2 at 120×40. A taller box lists every session that fits.
+const W2_INNER_ROWS: i32 = 15;
 
 /// Grows with the tokens beside it; a box too short for the sessions counts the ones it leaves out.
 pub fn glance_size(state: &State, tools: &[ToolId]) -> BoxSize {
@@ -119,7 +120,7 @@ fn widest(sessions: &[&AgentSession], field: impl Fn(&AgentSession) -> String) -
         .fold(0, i32::max)
 }
 
-fn draw_sessions(out: &mut Surface, area: Rect, state: &State, look: &Inks) {
+fn draw_sessions(out: &mut Surface, area: Rect, most: usize, state: &State, look: &Inks) {
     let (x, y) = (i32::from(area.x), i32::from(area.y));
     let order = agent_order(state);
     if order.is_empty() {
@@ -132,8 +133,8 @@ fn draw_sessions(out: &mut Surface, area: Rect, state: &State, look: &Inks) {
         return;
     }
     let rows = usize::from(area.height);
-    let shown = if order.len() > rows.min(SESSIONS_MOST) {
-        rows.min(SESSIONS_MOST + 1).saturating_sub(1)
+    let shown = if order.len() > rows.min(most) {
+        rows.min(most.saturating_add(1)).saturating_sub(1)
     } else {
         order.len()
     };
@@ -228,10 +229,11 @@ fn draw_limit(
     let fixed = |count: i32| count * (WINDOW_LABEL + 1 + PERCENT) + (count - 1) * WINDOW_GAP;
     let meter_for = |count: i32| (room - fixed(count)) / count.max(1);
     let count = if meter_for(2) >= METER_LEAST { 2 } else { 1 };
-    let meter_width = meter_for(count).clamp(METER_LEAST, METER_MOST);
+    let meter_width = meter_for(count).max(METER_LEAST);
+    let leftover = (room - fixed(count) - count * meter_width).max(0);
     for (index, window) in windows.iter().take(count as usize).enumerate() {
         if index > 0 {
-            cursor += WINDOW_GAP;
+            cursor += WINDOW_GAP + leftover;
         }
         let label = pad_end(&window.label, WINDOW_LABEL as usize, " ");
         cursor = text(out.buf, cursor, y, &label, &look.muted, clip);
@@ -274,7 +276,12 @@ pub fn draw_glance(
         height: (rows - limit_rows - gap).max(0) as u16,
         ..inner
     };
-    draw_sessions(out, sessions, state, look);
+    let most = if rows > W2_INNER_ROWS {
+        usize::MAX
+    } else {
+        SESSIONS_MOST
+    };
+    draw_sessions(out, sessions, most, state, look);
     let name_width = limits
         .iter()
         .map(|(tool, _)| i32::from(width_of(tool.display_name())))
@@ -311,6 +318,32 @@ mod tests {
             .iter()
             .find(|line| line.contains(needle))
             .map_or("", String::as_str)
+    }
+
+    /// The column of the last character before the agents box's right border.
+    fn agents_text_end(line: &str) -> usize {
+        let chars: Vec<char> = line.chars().collect();
+        let border = (2..chars.len())
+            .find(|&at| chars[at] == '│')
+            .expect("a border");
+        (0..border)
+            .rev()
+            .find(|&at| chars[at] != ' ')
+            .expect("text")
+    }
+
+    #[test]
+    fn limit_rows_end_flush_with_the_session_ages_however_wide_the_box() {
+        for columns in [120, 154] {
+            let lines = overview(with_agents(SIX), columns, 40).screen();
+            let ages = agents_text_end(line_with(&lines, "● hometop"));
+            let codex = lines
+                .iter()
+                .find(|line| line.contains("● Codex") && line.contains('■'))
+                .expect("the codex limit row");
+            let limit = agents_text_end(codex);
+            assert_eq!(limit, ages, "at {columns} columns");
+        }
     }
 
     #[test]
@@ -365,6 +398,20 @@ mod tests {
         let screen = lines.join("\n");
         assert!(screen.contains("more on the Agents tab"), "{screen}");
         assert!(screen.contains("● hometop"));
+    }
+
+    #[test]
+    fn w2s_box_lists_five_sessions_and_a_taller_one_lists_every_session_that_fits() {
+        let at_w2 = overview(with_agents(SIX), 120, 40).text();
+        assert!(at_w2.contains("+1 more on the Agents tab"), "{at_w2}");
+        let tall = overview(with_agents(SIX), 154, 59).text();
+        assert!(!tall.contains("more on the Agents tab"), "{tall}");
+        let sessions = tall
+            .lines()
+            .filter(|line| line.contains(" ● ") || line.contains(" ○ "))
+            .filter(|line| !line.contains('■') && !line.contains('┤'))
+            .count();
+        assert_eq!(sessions, 6, "{tall}");
     }
 
     #[test]

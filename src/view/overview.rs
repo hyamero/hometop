@@ -181,15 +181,13 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         ..BoxTitle::default()
     };
     let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
-    let (x, y, rows) = (
-        i32::from(inner.x),
-        i32::from(inner.y),
-        i32::from(inner.height),
-    );
+    let (y, rows) = (i32::from(inner.y), i32::from(inner.height));
     let months = rows > WEEKDAYS;
     let grid_y = y + i32::from(months);
-    let grid_x = x + WEEKDAY_COLUMNS;
     let layout = grid_layout(calendar, i32::from(inner.width) - WEEKDAY_COLUMNS);
+    let spare = (i32::from(inner.width) - WEEKDAY_COLUMNS - layout.width).max(0);
+    let x = i32::from(inner.x) + spare / 2;
+    let grid_x = x + WEEKDAY_COLUMNS;
     let grid = Rect::new(
         grid_x as u16,
         grid_y as u16,
@@ -329,6 +327,21 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_github_box_centres_its_grid() {
+        let lines = App::open(fixture_state(), 154, 50).screen();
+        let (top, _) = github_rows(&lines);
+        let mon = &lines[top + 3];
+        assert!(mon.contains("mon"), "{mon}");
+        let label = column_of(mon, mon.find("mon").expect("mon"));
+        let left = label - 2;
+        let right = mon.chars().count() as u16 - 3 - last_square(mon);
+        assert!(
+            left.abs_diff(right) <= 1,
+            "{left} columns left, {right} right: {mon}"
+        );
+    }
+
+    #[test]
     fn the_github_title_carries_the_years_stats() {
         let lines = App::open(fixture_state(), 120, 40).screen();
         let (top, _) = github_rows(&lines);
@@ -349,12 +362,8 @@ mod tests {
         for month in ["Jan", "Jun", "Dec"] {
             assert!(months.contains(month), "{month} in {months}");
         }
-        for (row, day) in [(3, "│ mon  ■"), (5, "│ wed  ■"), (7, "│ fri  ■")] {
-            assert!(
-                lines[top + row].starts_with(&format!(" {day}")),
-                "{}",
-                lines[top + row]
-            );
+        for (row, day) in [(3, "mon  ■"), (5, "wed  ■"), (7, "fri  ■")] {
+            assert!(lines[top + row].contains(day), "{}", lines[top + row]);
         }
         assert!(
             lines[top + 2].contains(&"■ ".repeat(10)),
