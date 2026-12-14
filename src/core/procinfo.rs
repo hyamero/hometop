@@ -238,7 +238,6 @@ mod tests {
         assert_eq!(procs.open_files(pid), Vec::<PathBuf>::new());
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_listening_socket_is_found_with_its_port() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -255,6 +254,8 @@ mod tests {
         assert!(!live().listening(own_pid()).iter().any(|l| l.port == port));
     }
 
+    /// Linux's `[::]` socket is dual-stack and already holds the IPv4 port, so this pair can't
+    /// be bound there.
     #[cfg(target_os = "macos")]
     #[test]
     fn ipv4_and_ipv6_on_one_port_collapse() {
@@ -286,7 +287,36 @@ mod tests {
         assert_eq!(me.pgid, unsafe { libc::getpgrp() } as u32);
     }
 
-    #[cfg(target_os = "macos")]
+    #[test]
+    fn ipv4_and_ipv6_loopback_on_one_port_collapse() {
+        let v6 = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let port = v6.local_addr().unwrap().port();
+        let _v4 = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let found: Vec<_> = live()
+            .listening(own_pid())
+            .into_iter()
+            .filter(|l| l.port == port)
+            .collect();
+        assert_eq!(
+            found,
+            [Listener {
+                port,
+                bind: Bind::Loopback
+            }]
+        );
+    }
+
+    #[test]
+    fn a_loopback_and_an_all_interfaces_listener_are_both_found() {
+        let loopback = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let all = std::net::TcpListener::bind("[::]:0").unwrap();
+        let found = live().listening(own_pid());
+        for (listener, bind) in [(&loopback, Bind::Loopback), (&all, Bind::All)] {
+            let port = listener.local_addr().unwrap().port();
+            assert!(found.contains(&Listener { port, bind }), "{found:?}");
+        }
+    }
+
     #[test]
     fn a_connected_socket_is_not_listening() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

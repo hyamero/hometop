@@ -1,6 +1,61 @@
 //! What the Linux process table makes of `/proc` text, kept apart from the file reads so the
 //! Mac test run checks it too.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use super::{Bind, Listener};
+
+const TCP_LISTEN: &str = "0A";
+
+/// An address as `/proc/net/tcp` prints it: each 32-bit word in the machine's byte order.
+fn address(hex: &str, v6: bool) -> Option<IpAddr> {
+    let words: Vec<[u8; 4]> = (0..hex.len())
+        .step_by(8)
+        .map(|at| {
+            Some(
+                u32::from_str_radix(hex.get(at..at + 8)?, 16)
+                    .ok()?
+                    .to_ne_bytes(),
+            )
+        })
+        .collect::<Option<_>>()?;
+    match (v6, words.as_slice()) {
+        (false, [word]) => Some(IpAddr::V4(Ipv4Addr::from(*word))),
+        (true, [a, b, c, d]) => {
+            let bytes: [u8; 16] = [*a, *b, *c, *d].concat().try_into().ok()?;
+            Some(IpAddr::V6(Ipv6Addr::from(bytes)))
+        }
+        _ => None,
+    }
+}
+
+/// The listening rows of `/proc/<pid>/net/tcp` (or `tcp6`), by socket inode.
+pub fn tcp_listeners(text: &str, v6: bool) -> Vec<(u64, Listener)> {
+    text.lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.get(3) != Some(&TCP_LISTEN) {
+                return None;
+            }
+            let (host, port) = fields.get(1)?.split_once(':')?;
+            let listener = Listener {
+                port: u16::from_str_radix(port, 16).ok()?,
+                bind: Bind::of(address(host, v6)?),
+            };
+            Some((fields.get(9)?.parse().ok()?, listener))
+        })
+        .collect()
+}
+
+/// The inode in a `socket:[N]` fd link.
+pub fn socket_inode(link: &str) -> Option<u64> {
+    link.strip_prefix("socket:[")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()
+}
+
 /// The `/proc/<pid>/stat` fields the process views use.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PidStat {
@@ -95,5 +150,61 @@ mod tests {
         let text = "cpu  1 2 3 4\nintr 1 2 3\nbtime 1765700000\nprocesses 99\n";
         assert_eq!(boot_time(text), Some(1765700000.0));
         assert_eq!(boot_time("cpu  1 2 3 4\n"), None);
+    }
+
+    #[test]
+    fn listen_rows_decode_ports_and_binds() {
+        let v4 = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 111 1 0 100 0 0 10 0\n   1: 0100007F:1F91 0100007F:9C40 01 00000000:00000000 00:00000000 00000000  1000        0 112 1 0 100 0 0 10 0\n";
+        assert_eq!(
+            tcp_listeners(v4, false),
+            [(
+                111,
+                Listener {
+                    port: 8080,
+                    bind: Bind::Loopback
+                }
+            )]
+        );
+        let v6 = "  sl  local_address remote st\n   0: 00000000000000000000000000000000:0BB8 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000 0 221 1\n   1: 0000000000000000FFFF00000100007F:1F90 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000 0 222 1\n   2: 00000000000000000000000001000000:1388 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000 0 223 1\n   3: 0000000000000000FFFF00000501A8C0:0050 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000 0 224 1\n";
+        assert_eq!(
+            tcp_listeners(v6, true),
+            [
+                (
+                    221,
+                    Listener {
+                        port: 3000,
+                        bind: Bind::All
+                    }
+                ),
+                (
+                    222,
+                    Listener {
+                        port: 8080,
+                        bind: Bind::Loopback
+                    }
+                ),
+                (
+                    223,
+                    Listener {
+                        port: 5000,
+                        bind: Bind::Loopback
+                    }
+                ),
+                (
+                    224,
+                    Listener {
+                        port: 80,
+                        bind: Bind::Other("192.168.1.5".into())
+                    }
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn socket_links_give_their_inode() {
+        assert_eq!(socket_inode("socket:[4321]"), Some(4321));
+        assert_eq!(socket_inode("pipe:[4321]"), None);
+        assert_eq!(socket_inode("/dev/null"), None);
     }
 }

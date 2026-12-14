@@ -3,8 +3,10 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use super::linux_parse::{boot_time, cmdline, stat};
-use super::{Listener, LiveProcesses, ProcInfo, ProcessTable};
+use std::collections::HashSet;
+
+use super::linux_parse::{boot_time, cmdline, socket_inode, stat, tcp_listeners};
+use super::{Listener, LiveProcesses, ProcInfo, ProcessTable, collapse};
 
 fn proc_path(pid: u32, entry: &str) -> PathBuf {
     Path::new("/proc").join(pid.to_string()).join(entry)
@@ -80,7 +82,27 @@ impl ProcessTable for LiveProcesses {
             .collect()
     }
 
-    fn listening(&self, _pid: u32) -> Vec<Listener> {
-        Vec::new()
+    /// The pid's sockets matched by inode against its own network namespace's TCP tables.
+    fn listening(&self, pid: u32) -> Vec<Listener> {
+        let sockets: HashSet<u64> = std::fs::read_dir(proc_path(pid, "fd"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|fd| socket_inode(std::fs::read_link(fd.path()).ok()?.to_str()?))
+            .collect();
+        if sockets.is_empty() {
+            return Vec::new();
+        }
+        let table = |name: &str, v6: bool| {
+            let text = std::fs::read_to_string(proc_path(pid, name)).unwrap_or_default();
+            tcp_listeners(&text, v6)
+        };
+        collapse(
+            table("net/tcp", false)
+                .into_iter()
+                .chain(table("net/tcp6", true))
+                .filter(|(inode, _)| sockets.contains(inode))
+                .map(|(_, listener)| listener),
+        )
     }
 }
