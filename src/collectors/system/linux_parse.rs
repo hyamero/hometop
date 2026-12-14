@@ -163,6 +163,15 @@ pub fn mounts(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The device mounted at `mount`: the last line naming it, as a later mount hides an earlier one.
+pub fn source_of<'a>(mounts: &'a [(String, String)], mount: &str) -> Option<&'a str> {
+    mounts
+        .iter()
+        .rev()
+        .find(|(_, at)| at == mount)
+        .map(|(source, _)| source.as_str())
+}
+
 fn is_system_mount(mount: &str) -> bool {
     mount == "/boot" || mount.starts_with("/boot/") || mount.starts_with("/snap/")
 }
@@ -498,5 +507,17 @@ mod tests {
             std::fs::write(bat.join(file), text).unwrap();
         }
         assert_eq!(read_power_supplies(&dir), [battery("Discharging")]);
+    }
+
+    #[test]
+    fn a_mount_point_is_backed_by_its_latest_source() {
+        let mounts = [
+            ("/dev/nvme0n1p2".to_string(), "/".to_string()),
+            ("/dev/nvme0n1p2".to_string(), "/home".to_string()),
+            ("/dev/sdb1".to_string(), "/home".to_string()),
+        ];
+        assert_eq!(source_of(&mounts, "/"), Some("/dev/nvme0n1p2"));
+        assert_eq!(source_of(&mounts, "/home"), Some("/dev/sdb1"));
+        assert_eq!(source_of(&mounts, "/srv"), None);
     }
 }

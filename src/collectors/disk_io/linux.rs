@@ -13,11 +13,17 @@ fn device_number(text: &str) -> Option<u64> {
     Some((major.parse::<u64>().ok()? << 32) | minor.parse::<u64>().ok()?)
 }
 
-/// The whole disk under `mount`, by its device number, and its `stat` file. Partitions count
-/// against their disk so two partitions of one disk add up once in the totals. Mounts with no
-/// block device behind them (overlays, btrfs subvolumes' anonymous devices) have none.
-fn disk_of(mount: &str) -> Option<(u64, PathBuf)> {
-    let device = std::fs::metadata(mount).ok()?.dev();
+/// The whole disk under `mount`, by its device number, and its `stat` file. The number comes from
+/// the mounted device node where there is one, since btrfs gives every mount an anonymous device;
+/// partitions count against their disk so two partitions of one disk add up once in the totals.
+/// Mounts with no block device behind them (overlays, network file systems) have none.
+fn disk_of(mount: &str, source: Option<&str>) -> Option<(u64, PathBuf)> {
+    let device = source
+        .filter(|source| source.starts_with("/dev/"))
+        .and_then(|source| std::fs::metadata(source).ok())
+        .map(|node| node.rdev())
+        .filter(|&rdev| rdev != 0)
+        .or_else(|| std::fs::metadata(mount).ok().map(|mounted| mounted.dev()))?;
     let node = std::fs::canonicalize(format!(
         "/sys/dev/block/{}:{}",
         libc::major(device),
@@ -49,17 +55,23 @@ impl DiskIoReader {
         }
         self.owners.clear();
         self.stats.clear();
+        let mounted =
+            linux_parse::mounts(&std::fs::read_to_string("/proc/mounts").unwrap_or_default());
         for mount in mounts {
-            if let Some((id, stat)) = disk_of(mount) {
+            if let Some((id, stat)) = disk_of(mount, linux_parse::source_of(&mounted, mount)) {
                 self.owners.push((mount.clone(), id));
                 self.stats.entry(id).or_insert(stat);
             }
         }
     }
 
-    /// `None` on the first reading, which has nothing to compare with.
+    /// `None` on the first reading, which has nothing to compare with, and while no mount has a
+    /// disk to read.
     pub fn read(&mut self, mounts: &[String], at_ms: f64) -> Option<DiskRates> {
         self.follow(mounts);
+        if self.owners.is_empty() {
+            return None;
+        }
         let now: HashMap<u64, Counters> = self
             .stats
             .iter()
@@ -83,6 +95,14 @@ mod tests {
         assert_eq!(device_number("259:0\n"), Some(259 << 32));
         assert_eq!(device_number("8:17"), Some((8 << 32) | 17));
         assert_eq!(device_number("nope"), None);
+    }
+
+    #[test]
+    fn mounts_with_no_disk_behind_them_have_no_rates() {
+        let mut reader = DiskIoReader::default();
+        let mounts = ["/proc".to_string()];
+        assert_eq!(reader.read(&mounts, 0.0), None);
+        assert_eq!(reader.read(&mounts, 1000.0), None);
     }
 
     #[test]
