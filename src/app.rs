@@ -442,7 +442,7 @@ impl App {
     /// Runs `job` on its own thread, as opening, jumping and removing all wait on other programs.
     fn start_job(&mut self, job: Job) {
         let home = &self.dashboard.state.agents.home;
-        if let Some((escape, said)) = terminal_copy(&job, home) {
+        if let Some((escape, said)) = terminal_copy(&job, &self.env.vars, home) {
             let written = self
                 .out
                 .write_all(escape.as_bytes())

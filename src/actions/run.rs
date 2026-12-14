@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::clipboard::osc52;
 use super::{Job, Request};
 use crate::collectors::worktrees::facts::{git_env, git_in, repo_filters};
-use crate::core::exec::{ExecError, run_in};
+use crate::core::exec::ExecError;
 use crate::core::paths::which_on;
 use crate::view::agents::runs::home_path;
 
@@ -18,24 +18,65 @@ const QUICK: Duration = Duration::from_secs(10);
 /// would leave it half deleted.
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// Linux has no one clipboard program, so copying there asks the terminal (OSC 52).
+/// Linux copies through the terminal (OSC 52) when the session has no clipboard program to run.
 const COPIES_THROUGH_TERMINAL: bool = cfg!(target_os = "linux");
 
 /// A copy that goes through the terminal, which only the main thread writes to: the escape to
-/// write and what to say once it is written. `None` for every other job.
-pub fn terminal_copy(job: &Job, home: &str) -> Option<(String, String)> {
+/// write and what to say once it is written. `None` for every other job. Some terminals ignore
+/// the escape, so it says the path went to the terminal rather than that it was copied.
+pub fn terminal_copy(
+    job: &Job,
+    vars: &HashMap<String, String>,
+    home: &str,
+) -> Option<(String, String)> {
     match &job.request {
-        Request::Copy { path } if COPIES_THROUGH_TERMINAL => {
-            Some((osc52(path), format!("copied {}", home_path(path, home))))
+        Request::Copy { path } if COPIES_THROUGH_TERMINAL && clipboard_command(vars).is_none() => {
+            Some((
+                osc52(path),
+                format!("sent {} to the terminal's clipboard", home_path(path, home)),
+            ))
         }
         _ => None,
     }
 }
 
+#[cfg(target_os = "macos")]
+fn clipboard_command(_vars: &HashMap<String, String>) -> Option<Command> {
+    Some(Command::new("pbcopy"))
+}
+
+#[cfg(target_os = "linux")]
+fn clipboard_command(vars: &HashMap<String, String>) -> Option<Command> {
+    let (name, args) = linux_clipboard(vars)?;
+    let mut command = Command::new(crate::core::exec::program(name, Some(vars)));
+    command.args(args).env_clear().envs(vars);
+    Some(command)
+}
+
+/// The clipboard program for the session: Wayland's, else X11's; none over SSH or a console.
+#[cfg(any(target_os = "linux", test))]
+fn linux_clipboard(
+    vars: &HashMap<String, String>,
+) -> Option<(&'static str, &'static [&'static str])> {
+    let set = |key: &str| vars.get(key).is_some_and(|value| !value.is_empty());
+    let search = vars.get("PATH").map_or("", String::as_str);
+    let wayland: &[(&str, &[&str])] = &[("wl-copy", &[])];
+    let x11: &[(&str, &[&str])] = &[
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    let candidates = [(set("WAYLAND_DISPLAY"), wayland), (set("DISPLAY"), x11)];
+    candidates
+        .into_iter()
+        .filter(|(session, _)| *session)
+        .flat_map(|(_, programs)| programs.iter().copied())
+        .find(|(name, _)| which_on(search, name).is_some())
+}
+
 pub fn run_job(job: &Job, vars: &HashMap<String, String>, home: &str) -> Result<String, String> {
     match &job.request {
         Request::Open { path } => open(vars, path, home),
-        Request::Copy { path } => copy(path, home),
+        Request::Copy { path } => copy(clipboard_command(vars), path, home),
         Request::Remove { repo_root, path } => remove(&git_env(vars), repo_root, path, home),
         Request::Jump { pid } => jump(vars, *pid),
     }
@@ -54,13 +95,54 @@ fn open_args(path: &str) -> Vec<&str> {
 #[cfg(target_os = "macos")]
 const OPENER: &str = "open";
 
-#[cfg(target_os = "linux")]
-fn open_args(path: &str) -> Vec<&str> {
-    vec![path]
+#[cfg(target_os = "macos")]
+fn start_opener(vars: &HashMap<String, String>, path: &str) -> bool {
+    use crate::core::exec::run_in;
+
+    run_in(vars, OPENER, &open_args(path), QUICK).is_ok()
 }
 
 #[cfg(target_os = "linux")]
 const OPENER: &str = "xdg-open";
+
+/// Without a desktop environment xdg-open runs the file manager in the foreground, so it counts
+/// as opened once it is still running this long.
+#[cfg(target_os = "linux")]
+const OPENED_AFTER: Duration = Duration::from_secs(1);
+
+#[cfg(target_os = "linux")]
+fn start_opener(vars: &HashMap<String, String>, path: &str) -> bool {
+    launch(vars, OPENER, &[path], OPENED_AFTER)
+}
+
+/// Starts `command` with no pipes for it or what it leaves running to hold, and says whether it
+/// exited well or was still running after `wait`; one still running is reaped by a thread.
+#[cfg(any(target_os = "linux", test))]
+fn launch(vars: &HashMap<String, String>, command: &str, args: &[&str], wait: Duration) -> bool {
+    let started = Command::new(crate::core::exec::program(command, Some(vars)))
+        .args(args)
+        .env_clear()
+        .envs(vars)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = started else {
+        return false;
+    };
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if std::time::Instant::now() >= until => {
+                std::thread::spawn(move || child.wait());
+                return true;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => return false,
+        }
+    }
+}
 
 fn open(vars: &HashMap<String, String>, path: &str, home: &str) -> Result<String, String> {
     let folder = Path::new(path);
@@ -71,13 +153,18 @@ fn open(vars: &HashMap<String, String>, path: &str, home: &str) -> Result<String
     if cfg!(target_os = "linux") && which_on(search, OPENER).is_none() {
         return Err(format!("{OPENER} isn't installed"));
     }
-    run_in(vars, OPENER, &open_args(path), QUICK)
-        .map(|_| format!("opened {}", home_path(path, home)))
-        .map_err(|_| "couldn't open it".to_string())
+    if start_opener(vars, path) {
+        Ok(format!("opened {}", home_path(path, home)))
+    } else {
+        Err("couldn't open it".to_string())
+    }
 }
 
-fn copy(path: &str, home: &str) -> Result<String, String> {
-    let copied = Command::new("pbcopy")
+fn copy(command: Option<Command>, path: &str, home: &str) -> Result<String, String> {
+    let Some(mut command) = command else {
+        return Err("couldn't copy it".to_string());
+    };
+    let copied = command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -143,6 +230,7 @@ fn jump(_vars: &HashMap<String, String>, _pid: u32) -> Result<String, String> {
 #[cfg(target_os = "macos")]
 fn jump(vars: &HashMap<String, String>, pid: u32) -> Result<String, String> {
     use super::jump::{ancestors, bring_forward, host_of};
+    use crate::core::exec::run_in;
     use crate::core::procinfo::{LiveProcesses, tty_of};
 
     let chain = ancestors(&LiveProcesses, pid);
@@ -243,7 +331,73 @@ mod tests {
     }
 
     #[test]
-    fn only_linux_copies_through_the_terminal() {
+    fn a_launch_counts_once_it_exits_well_or_keeps_running() {
+        let quick = Duration::from_millis(300);
+        let vars: HashMap<String, String> = std::env::vars().collect();
+        assert!(launch(&vars, "true", &[], quick));
+        assert!(!launch(&vars, "false", &[], quick));
+        assert!(!launch(&vars, "hometop-no-such-program", &[], quick));
+        let started = std::time::Instant::now();
+        assert!(launch(&vars, "sleep", &["2"], quick));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_launch_does_not_wait_for_what_it_left_running() {
+        let vars: HashMap<String, String> = std::env::vars().collect();
+        let started = std::time::Instant::now();
+        assert!(launch(
+            &vars,
+            "sh",
+            &["-c", "sleep 3 & exit 0"],
+            Duration::from_secs(2)
+        ));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    fn path_with(programs: &[&str]) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::core::test_dir("clipboard-path");
+        for program in programs {
+            let file = dir.join(program);
+            fs::write(&file, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        dir.display().to_string()
+    }
+
+    fn vars(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn linux_copies_with_the_sessions_clipboard_program() {
+        let path = path_with(&["wl-copy", "xclip", "xsel"]);
+        let wayland = vars(&[
+            ("PATH", &path),
+            ("WAYLAND_DISPLAY", "wayland-0"),
+            ("DISPLAY", ":0"),
+        ]);
+        assert_eq!(linux_clipboard(&wayland), Some(("wl-copy", &[][..])));
+        let x11 = vars(&[("PATH", &path), ("DISPLAY", ":0")]);
+        assert_eq!(
+            linux_clipboard(&x11),
+            Some(("xclip", &["-selection", "clipboard"][..]))
+        );
+        let xsel_only = vars(&[("PATH", &path_with(&["xsel"])), ("DISPLAY", ":0")]);
+        assert_eq!(
+            linux_clipboard(&xsel_only),
+            Some(("xsel", &["--clipboard", "--input"][..]))
+        );
+        let ssh = vars(&[("PATH", &path)]);
+        assert_eq!(linux_clipboard(&ssh), None);
+    }
+
+    #[test]
+    fn only_linux_without_a_clipboard_program_copies_through_the_terminal() {
         let job = Job {
             about: crate::state::Selected::Worktree {
                 path: "/h/work".into(),
@@ -252,9 +406,18 @@ mod tests {
                 path: "/h/work".into(),
             },
         };
-        let copy = terminal_copy(&job, "/h");
+        let headless = vars(&[("PATH", "/nowhere")]);
+        let copy = terminal_copy(&job, &headless, "/h");
         if cfg!(target_os = "linux") {
-            assert_eq!(copy, Some((osc52("/h/work"), "copied ~/work".to_string())));
+            assert_eq!(
+                copy,
+                Some((
+                    osc52("/h/work"),
+                    "sent ~/work to the terminal's clipboard".to_string()
+                ))
+            );
+            let desktop = vars(&[("PATH", &path_with(&["xclip"])), ("DISPLAY", ":0")]);
+            assert_eq!(terminal_copy(&job, &desktop, "/h"), None);
         } else {
             assert_eq!(copy, None);
         }
