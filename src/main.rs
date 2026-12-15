@@ -1,6 +1,8 @@
 use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 
+use hometop::app::Source;
+
 fn main() -> ExitCode {
     if std::env::args().any(|arg| arg == "--version") {
         println!("{}", hometop::VERSION);
@@ -16,7 +18,12 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    match hometop::app::run() {
+    let source = if std::env::args().any(|arg| arg == "--demo") {
+        Source::Demo
+    } else {
+        Source::Live
+    };
+    match hometop::app::run(source) {
         Ok(status) => ExitCode::from(status),
         Err(error) => {
             eprintln!("hometop: {error}");

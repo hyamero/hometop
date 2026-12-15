@@ -8,6 +8,8 @@ mod collectors;
 mod terminal;
 
 use std::io::{self, BufWriter, Stdout, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -15,7 +17,7 @@ use crossterm::event::{Event as Input, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::actions::run::{run_job, terminal_copy};
+use crate::actions::run::{LiveRunner, Runner};
 use crate::actions::{Job, Request, disarm_remove, record_action};
 use crate::collectors::agents::servers::Own;
 use crate::collectors::agents::stop::{StopRequest, Stopper};
@@ -286,8 +288,10 @@ enum Turn {
 }
 
 struct App {
-    env: Env,
-    settings: std::path::PathBuf,
+    /// Where settings are saved; `None` keeps them for this run only.
+    settings: Option<PathBuf>,
+    /// Where wallpaper scripts are looked for; `None` looks nowhere.
+    wallpapers: Option<PathBuf>,
     dashboard: Dashboard,
     renderer: Renderer,
     out: BufWriter<Stdout>,
@@ -295,6 +299,7 @@ struct App {
     collectors: Option<Collectors>,
     clock_due: Instant,
     stopper: Stopper,
+    runner: Arc<dyn Runner>,
     /// For the action jobs' threads to report back on.
     events: Sender<Event>,
 }
@@ -313,7 +318,10 @@ impl App {
 
     /// The scripts in the wallpapers folder, run on this thread since a Luau VM can't leave it.
     fn scan_wallpapers(&mut self) {
-        let scenes = self.library.scan(&wallpapers_dir(&self.env));
+        let Some(dir) = &self.wallpapers else {
+            return;
+        };
+        let scenes = self.library.scan(dir);
         let dashboard = &mut self.dashboard;
         dashboard.ui.set_custom_scenes(&mut dashboard.state, scenes);
         dashboard.changed();
@@ -423,9 +431,11 @@ impl App {
                 collectors.config_changed(before, state);
             }
         }
-        if reaction.config_before.is_some() {
+        if reaction.config_before.is_some()
+            && let Some(settings) = &self.settings
+        {
             // An unwritable config directory only costs the settings their persistence.
-            let _ = save_config(&self.settings, &state.config);
+            let _ = save_config(settings, &state.config);
         }
         if reaction.options_opened {
             self.scan_wallpapers();
@@ -441,8 +451,7 @@ impl App {
 
     /// Runs `job` on its own thread, as opening, jumping and removing all wait on other programs.
     fn start_job(&mut self, job: Job) {
-        let home = &self.dashboard.state.agents.home;
-        if let Some(copy) = terminal_copy(&job, &self.env.vars, home) {
+        if let Some(copy) = self.runner.terminal_copy(&job) {
             let written = self
                 .out
                 .write_all(copy.escape.as_bytes())
@@ -457,13 +466,12 @@ impl App {
             }
         }
         let events = self.events.clone();
-        let vars = self.env.vars.clone();
-        let home = self.dashboard.state.agents.home.clone();
+        let runner = Arc::clone(&self.runner);
         let filed = job.clone();
         let spawned = std::thread::Builder::new()
             .name("action".to_string())
             .spawn(move || {
-                let result = run_job(&job, &vars, &home);
+                let result = runner.run(&job);
                 let _ = events.send(Event::Acted { job, result });
             });
         if spawned.is_err() {
@@ -550,10 +558,37 @@ fn env_var<'a>(env: &'a Env, name: &str) -> Option<&'a str> {
     env.vars.get(name).map(String::as_str)
 }
 
-/// Runs the dashboard until it quits, with the terminal taken over and given back; returns the
-/// status to exit with.
-pub fn run() -> io::Result<u8> {
-    let env = current_env();
+/// Where the dashboard's data comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// This machine, through the collectors.
+    Live,
+    /// Made-up data, with every action inert: `--demo`.
+    Demo,
+}
+
+/// What starts feeding the dashboard once its first frame is on screen.
+enum Feed {
+    Live {
+        env: Env,
+        temps: Option<TempsReader>,
+    },
+    Demo {
+        origin: f64,
+    },
+}
+
+/// The app's parts for `source`, with what will feed it.
+struct Parts {
+    state: State,
+    settings: Option<PathBuf>,
+    wallpapers: Option<PathBuf>,
+    stopper: Stopper,
+    runner: Arc<dyn Runner>,
+    feed: Feed,
+}
+
+fn live_parts(env: Env) -> Parts {
     let settings = config_path(&env);
     let owner = Owner {
         override_name: env.vars.get("HOMETOP_NAME").cloned(),
@@ -566,8 +601,47 @@ pub fn run() -> io::Result<u8> {
     state.jumps_to_terminals = crate::actions::run::JUMPS_TO_TERMINALS;
     state.agents.home = env.home.to_string_lossy().into_owned();
     state.detected = detect_tools(&env);
+    Parts {
+        settings: Some(settings),
+        wallpapers: Some(wallpapers_dir(&env)),
+        stopper: Stopper::new(
+            Box::new(LiveProcesses),
+            Box::new(LiveSignaller),
+            env.home.clone(),
+            Own::current(),
+        ),
+        runner: Arc::new(LiveRunner {
+            vars: env.vars.clone(),
+            home: state.agents.home.clone(),
+        }),
+        state,
+        feed: Feed::Live { env, temps },
+    }
+}
+
+/// The demo reads nothing but `HOMETOP_NAME` and saves nothing.
+fn demo_parts(env: &Env) -> Parts {
+    let origin = now_ms();
+    Parts {
+        state: crate::demo::state(origin, env.vars.get("HOMETOP_NAME").cloned()),
+        settings: None,
+        wallpapers: None,
+        stopper: crate::demo::stopper(origin),
+        runner: Arc::new(crate::demo::InertRunner),
+        feed: Feed::Demo { origin },
+    }
+}
+
+/// Runs the dashboard until it quits, with the terminal taken over and given back; returns the
+/// status to exit with.
+pub fn run(source: Source) -> io::Result<u8> {
+    let env = current_env();
     let no_color = env_var(&env, "NO_COLOR").is_some_and(|value| !value.is_empty());
     let depth = color_depth(env_var(&env, "COLORTERM"), env_var(&env, "TERM"), no_color);
+    let parts = match source {
+        Source::Live => live_parts(env),
+        Source::Demo => demo_parts(&env),
+    };
     let (columns, rows) = crossterm::terminal::size()?;
     let mut out = BufWriter::with_capacity(64 * 1024, io::stdout());
     terminal::restore_on_panic();
@@ -575,23 +649,19 @@ pub fn run() -> io::Result<u8> {
     let (tx, events) = mpsc::channel();
     let now = Instant::now();
     let mut app = App {
-        dashboard: Dashboard::new(state, columns, rows, now),
+        dashboard: Dashboard::new(parts.state, columns, rows, now),
         renderer: Renderer::new(depth),
         out,
         library: Library::default(),
         collectors: None,
         clock_due: now,
-        stopper: Stopper::new(
-            Box::new(LiveProcesses),
-            Box::new(LiveSignaller),
-            env.home.clone(),
-            Own::current(),
-        ),
-        settings,
-        env,
+        stopper: parts.stopper,
+        runner: parts.runner,
+        settings: parts.settings,
+        wallpapers: parts.wallpapers,
         events: tx.clone(),
     };
-    let ran = start(&mut app, temps, tx).and_then(|()| app.run(&events));
+    let ran = start(&mut app, parts.feed, tx).and_then(|()| app.run(&events));
     if let Some(collectors) = app.collectors.take() {
         collectors.stop();
     }
@@ -600,20 +670,25 @@ pub fn run() -> io::Result<u8> {
 }
 
 /// The first frame, then what can wait until it is on screen: the cached calendar, the threads,
-/// the clock and the wallpaper scripts.
-fn start(app: &mut App, temps: Option<TempsReader>, tx: mpsc::Sender<Event>) -> io::Result<()> {
+/// the clock and the wallpaper scripts; in the demo, its feed.
+fn start(app: &mut App, feed: Feed, tx: mpsc::Sender<Event>) -> io::Result<()> {
     terminal::spawn_input(tx.clone())?;
     terminal::spawn_signals(tx.clone())?;
     app.paint()?;
-    let state = &mut app.dashboard.state;
-    if let Some(cached) = load_calendar_cache(&cache_dir(&app.env)) {
-        state.github = Github {
-            calendar: Some(cached.calendar),
-            at: cached.at,
-            error: None,
-        };
+    match feed {
+        Feed::Live { env, temps } => {
+            let state = &mut app.dashboard.state;
+            if let Some(cached) = load_calendar_cache(&cache_dir(&env)) {
+                state.github = Github {
+                    calendar: Some(cached.calendar),
+                    at: cached.at,
+                    error: None,
+                };
+            }
+            app.collectors = Some(Collectors::start(&env, state, temps, &tx)?);
+        }
+        Feed::Demo { origin } => crate::demo::spawn(origin, tx)?,
     }
-    app.collectors = Some(Collectors::start(&app.env, state, temps, &tx)?);
     app.scan_wallpapers();
     Ok(())
 }
@@ -732,14 +807,8 @@ mod tests {
     fn app() -> App {
         let dir = crate::core::test_dir("app");
         App {
-            env: Env {
-                home: dir.clone(),
-                path: String::new(),
-                cache_home: dir.join("cache"),
-                data_home: dir.join("data"),
-                vars: Default::default(),
-            },
-            settings: dir.join("config.json"),
+            settings: Some(dir.join("config.json")),
+            wallpapers: None,
             dashboard: open(fixture_state()),
             renderer: Renderer::new(crate::ui::render::ColorDepth::None),
             out: BufWriter::new(io::stdout()),
@@ -749,9 +818,13 @@ mod tests {
             stopper: Stopper::new(
                 Box::new(FakeProcesses::default()),
                 Box::new(RecordingSignaller::default()),
-                dir,
+                dir.clone(),
                 Own::current(),
             ),
+            runner: Arc::new(LiveRunner {
+                vars: Default::default(),
+                home: dir.to_string_lossy().into_owned(),
+            }),
             events: mpsc::channel().0,
         }
     }
@@ -879,6 +952,108 @@ mod tests {
                 target: Target::Pid(4242)
             })
         );
+    }
+
+    /// An app as `--demo` opens it, with the channel its jobs report on and the folder its
+    /// environment points at.
+    fn demo_app() -> (App, Receiver<Event>, PathBuf) {
+        let dir = crate::core::test_dir("demo");
+        let env = Env {
+            home: dir.clone(),
+            path: String::new(),
+            cache_home: dir.join("cache"),
+            data_home: dir.join("data"),
+            vars: Default::default(),
+        };
+        let parts = demo_parts(&env);
+        let (tx, rx) = mpsc::channel();
+        let app = App {
+            dashboard: open(parts.state),
+            renderer: Renderer::new(crate::ui::render::ColorDepth::None),
+            out: BufWriter::new(io::stdout()),
+            library: Library::default(),
+            collectors: None,
+            clock_due: Instant::now(),
+            stopper: parts.stopper,
+            runner: parts.runner,
+            settings: parts.settings,
+            wallpapers: parts.wallpapers,
+            events: tx,
+        };
+        (app, rx, dir)
+    }
+
+    #[test]
+    fn a_demo_stop_signals_nothing() {
+        let (mut app, _rx, _dir) = demo_app();
+        let state = &mut app.dashboard.state;
+        state.tab = 2;
+        state.agents.selected = Some(Selected::Server {
+            pid: 30520,
+            port: 5173,
+        });
+        let now = Instant::now();
+        let x = key(KeyCode::Char('x'), KeyModifiers::NONE);
+        app.dashboard.input(&x, now);
+        app.dashboard.state.now += crate::state::CONFIRM_AFTER_MS;
+        let request = app.dashboard.input(&x, now).stop.expect("a confirmed stop");
+        assert_eq!(request.pid, 30520);
+        app.stop_server(&request);
+        assert_eq!(
+            app.dashboard.state.agents.stop,
+            Some(crate::state::StopFlow::Note {
+                pid: 30520,
+                start_ms: request.start_ms,
+                text: "couldn't stop it: nothing happens in the demo".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_demo_job_touches_nothing() {
+        let (mut app, rx, dir) = demo_app();
+        let kept = dir.join("kept");
+        std::fs::create_dir_all(&kept).expect("a folder to keep");
+        let path = kept.to_string_lossy().into_owned();
+        let about = Selected::Worktree { path: path.clone() };
+        let requests = [
+            Request::Jump {
+                pid: std::process::id(),
+            },
+            Request::Open { path: path.clone() },
+            Request::Copy { path: path.clone() },
+            Request::Remove {
+                repo_root: dir.to_string_lossy().into_owned(),
+                path: path.clone(),
+            },
+        ];
+        for request in requests {
+            app.start_job(Job {
+                about: about.clone(),
+                request: request.clone(),
+            });
+            let Ok(Event::Acted { job, result }) = rx.recv_timeout(Duration::from_secs(5)) else {
+                panic!("{request:?} reported back");
+            };
+            assert_eq!(job.request, request);
+            let said = result.expect_err("an inert job");
+            assert!(said.starts_with("demo · would "), "{said}");
+        }
+        assert!(kept.is_dir(), "the folder is still there");
+    }
+
+    #[test]
+    fn the_demo_saves_no_settings_and_reads_no_wallpapers() {
+        let (mut app, _rx, dir) = demo_app();
+        let turn = app.react(&key(KeyCode::Char('1'), KeyModifiers::NONE));
+        assert!(matches!(turn, Ok(Turn::Continue)));
+        app.react(&key(KeyCode::Char('m'), KeyModifiers::NONE))
+            .expect("the menu");
+        app.react(&key(KeyCode::Char('o'), KeyModifiers::NONE))
+            .expect("the options");
+        let left: Vec<_> = std::fs::read_dir(&dir).expect("the folder").collect();
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(app.dashboard.state.config.hidden.overview.len(), 1);
     }
 
     fn one_server() -> State {

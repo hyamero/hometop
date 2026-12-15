@@ -422,7 +422,7 @@ mod tests {
         };
         assert_eq!(about, chore);
         assert!(path.ends_with("chore-v5"));
-        assert!(repo_root.ends_with("referenta"));
+        assert!(repo_root.ends_with("acme"));
         assert_eq!(action_line(&state), Some(("removing…".to_string(), false)));
     }
 
@@ -457,7 +457,7 @@ mod tests {
         let (line, _) = action_line(&state).unwrap();
         assert_eq!(
             line,
-            "remove /Users/octo/.worktrees/referenta/chore-v5 and its ignored files? \
+            "remove /Users/octo/.worktrees/acme/chore-v5 and its ignored files? \
              x to confirm · esc to cancel"
         );
     }
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn no_second_removal_arms_while_one_runs() {
         let mut state = agents_tab();
-        let images = "/Users/octo/.worktrees/referenta/fix-images".to_string();
+        let images = "/Users/octo/.worktrees/acme/fix-images".to_string();
         let removing = Some(RemoveFlow::Removing {
             path: images.clone(),
         });
@@ -581,13 +581,13 @@ mod tests {
         let chore = worktree(&state, "chore/v5");
         pick(&mut state, chore.clone());
         state.agents.remove = Some(RemoveFlow::Removing {
-            path: "/Users/octo/.worktrees/referenta/chore-v5".into(),
+            path: "/Users/octo/.worktrees/acme/chore-v5".into(),
         });
         let job = Job {
             about: chore,
             request: Request::Remove {
                 repo_root: "/r".into(),
-                path: "/Users/octo/.worktrees/referenta/chore-v5".into(),
+                path: "/Users/octo/.worktrees/acme/chore-v5".into(),
             },
         };
         record_action(&mut state, job, Err("couldn't remove it: busy".into()));

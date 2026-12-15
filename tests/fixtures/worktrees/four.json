@@ -38,11 +38,11 @@
     "merged": false
   },
   {
-    "path": "/Users/octo/.worktrees/referenta/chore-v5",
-    "realPath": "/Users/octo/.worktrees/referenta/chore-v5",
-    "repo": "referenta",
-    "repoRoot": "/Users/octo/Documents/Projects/referenta",
-    "admin": "/Users/octo/Documents/Projects/referenta/.git/worktrees/chore-v5",
+    "path": "/Users/octo/.worktrees/acme/chore-v5",
+    "realPath": "/Users/octo/.worktrees/acme/chore-v5",
+    "repo": "acme",
+    "repoRoot": "/Users/octo/Documents/Projects/acme",
+    "admin": "/Users/octo/Documents/Projects/acme/.git/worktrees/chore-v5",
     "branch": "chore/v5",
     "defaultBranch": "main",
     "locked": false,
@@ -57,11 +57,11 @@
     "merged": true
   },
   {
-    "path": "/Users/octo/.worktrees/referenta/fix-images",
-    "realPath": "/Users/octo/.worktrees/referenta/fix-images",
-    "repo": "referenta",
-    "repoRoot": "/Users/octo/Documents/Projects/referenta",
-    "admin": "/Users/octo/Documents/Projects/referenta/.git/worktrees/fix-images",
+    "path": "/Users/octo/.worktrees/acme/fix-images",
+    "realPath": "/Users/octo/.worktrees/acme/fix-images",
+    "repo": "acme",
+    "repoRoot": "/Users/octo/Documents/Projects/acme",
+    "admin": "/Users/octo/Documents/Projects/acme/.git/worktrees/fix-images",
     "branch": "fix/images",
     "defaultBranch": "main",
     "locked": false,

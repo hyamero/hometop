@@ -105,6 +105,14 @@ fn launcher_runs_the_binary() {
             manifest["repository"]["url"], "git+https://github.com/hyamero/hometop.git",
             "{package}"
         );
+        let readme = fs::read_to_string(dist.join(package).join("README.md")).unwrap();
+        assert!(
+            !readme.contains("](.github/")
+                && readme.contains(
+                    "](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/"
+                ),
+            "{package} README keeps repo-relative images"
+        );
     }
     let mut tarball_args = vec!["install".to_owned()];
     for package in PLATFORMS.iter().chain(&["hometop"]) {

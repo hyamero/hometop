@@ -287,7 +287,7 @@ mod tests {
         );
         assert!(!line_now.contains("tab next"), "{line_now}");
         state.agents.selected = Some(Selected::Worktree {
-            path: "/Users/octo/.worktrees/referenta/chore-v5".into(),
+            path: "/Users/octo/.worktrees/acme/chore-v5".into(),
         });
         let line_now = line(&state);
         assert!(line_now.contains("x remove  m menu"), "{line_now}");

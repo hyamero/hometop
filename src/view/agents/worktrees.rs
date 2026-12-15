@@ -387,7 +387,7 @@ mod tests {
 
         let mut state = four();
         state.agents.selected = Some(Selected::Worktree {
-            path: "/Users/octo/.worktrees/referenta/chore-v5".into(),
+            path: "/Users/octo/.worktrees/acme/chore-v5".into(),
         });
         let buf = worktrees_box(&state, 38, 6);
         let (x, y) = find(&buf, "chore/v5").expect("the row");
@@ -405,12 +405,12 @@ mod tests {
         assert_eq!(
             app.state.agents.selected,
             Some(Selected::Worktree {
-                path: "/Users/octo/.worktrees/referenta/chore-v5".into()
+                path: "/Users/octo/.worktrees/acme/chore-v5".into()
             })
         );
         let text = app.text();
         assert!(
-            text.contains("worktree      ~/.worktrees/referenta/chore-v5"),
+            text.contains("worktree      ~/.worktrees/acme/chore-v5"),
             "{text}"
         );
     }
