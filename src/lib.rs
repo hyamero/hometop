@@ -3,6 +3,7 @@ pub mod app;
 pub mod collectors;
 pub mod config;
 pub mod core;
+pub mod demo;
 pub mod event;
 pub mod keys;
 pub mod logs;

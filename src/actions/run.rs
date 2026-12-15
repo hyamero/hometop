@@ -87,6 +87,29 @@ fn linux_clipboard(
         .find(|(name, _)| which_on(search, name).is_some())
 }
 
+/// What carries out a filed job: the machine's programs, or nothing at all in the demo.
+pub trait Runner: Send + Sync {
+    /// The copy the main thread writes to the terminal itself, if the job is one.
+    fn terminal_copy(&self, job: &Job) -> Option<TerminalCopy>;
+    /// Runs on an action thread.
+    fn run(&self, job: &Job) -> Result<String, String>;
+}
+
+pub struct LiveRunner {
+    pub vars: HashMap<String, String>,
+    pub home: String,
+}
+
+impl Runner for LiveRunner {
+    fn terminal_copy(&self, job: &Job) -> Option<TerminalCopy> {
+        terminal_copy(job, &self.vars, &self.home)
+    }
+
+    fn run(&self, job: &Job) -> Result<String, String> {
+        run_job(job, &self.vars, &self.home)
+    }
+}
+
 pub fn run_job(job: &Job, vars: &HashMap<String, String>, home: &str) -> Result<String, String> {
     match &job.request {
         Request::Open { path } => open(vars, path, home),

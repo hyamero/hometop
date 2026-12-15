@@ -65,3 +65,25 @@ fn says_plainly_when_its_input_is_not_a_terminal() {
         "hometop: needs a terminal to read keys from; run it without redirecting its input\n"
     );
 }
+
+#[test]
+fn demo_still_needs_a_terminal_and_leaves_home_alone() {
+    let home = std::env::temp_dir().join(format!("hometop-cli-demo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).expect("a home");
+    let output = Command::new(env!("CARGO_BIN_EXE_hometop"))
+        .arg("--demo")
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .output()
+        .expect("run hometop");
+    assert!(!output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "hometop: needs a terminal to draw on; run it without redirecting its output\n"
+    );
+    let left: Vec<_> = std::fs::read_dir(&home).expect("the home").collect();
+    assert!(left.is_empty(), "{left:?}");
+    let _ = std::fs::remove_dir_all(&home);
+}
