@@ -13,7 +13,7 @@ use crate::ui::text::{text, truncate, width_of};
 use crate::view::boxes::Surface;
 use crate::view::braille::braille_columns;
 use crate::view::clicks::Action;
-use crate::view::frame::{BoxTitle, Button, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Button, Segment};
 use crate::view::palette::{
     BACKGROUND, FAINT, Inks, MUTED, PANEL, PINK, RAISED, TEXT, WHITE, fade, heat, ink, tool_color,
 };
@@ -243,7 +243,7 @@ pub fn draw_processes(out: &mut Surface, rect: Rect, number: u32, state: &State,
         border: None,
         accent: Some(PINK),
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let (left, top) = (i32::from(inner.x), i32::from(inner.y));
     let layout = columns_for(i32::from(inner.width));
     draw_line(out.buf, left, top, &header(state, &layout), PANEL);

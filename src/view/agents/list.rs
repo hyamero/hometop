@@ -13,7 +13,7 @@ use crate::view::agents::detail::{PANEL_ROWS, Panel, panel};
 use crate::view::agents::runs::{Run, call_runs, draw_runs, run, runs_width};
 use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame, menu_button};
+use crate::view::frame::{BoxTitle, Segment, menu_button};
 use crate::view::palette::{
     AMBER, DIM, FAINT, GREEN, Inks, MUTED, PANEL, RAISED, RED, TEXT, WHITE, alert_or, ink,
     tool_color,
@@ -467,7 +467,7 @@ pub(super) fn draw_list(out: &mut Surface, rect: Rect, number: u32, state: &Stat
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let height = usize::from(inner.height);
     let picked = panel(state);
     let panel_lines = picked.as_ref().map_or(0, |panel| panel.lines.len());

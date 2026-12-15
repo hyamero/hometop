@@ -145,6 +145,7 @@ pub(crate) mod fixtures {
             greeted: false,
             proc_offset: None,
             window: None,
+            title_gap: false,
         };
         let rect = out.buf.area;
         draw(&mut out, rect);

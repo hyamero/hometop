@@ -10,7 +10,7 @@ use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::palette::{
     AMBER, DIM, FAINT, GREEN, Inks, MUTED, PANEL, RAISED, TEXT, WHITE, ink, tool_color,
 };
@@ -231,7 +231,7 @@ pub(super) fn draw_servers(out: &mut Surface, rect: Rect, number: u32, state: &S
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     if servers.is_empty() {
         let (x, y) = (i32::from(inner.x), i32::from(inner.y));
         let line = "no dev servers listening";

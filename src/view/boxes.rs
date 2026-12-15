@@ -9,7 +9,9 @@ use ratatui::layout::Rect;
 use crate::tabs::TabSpec;
 use crate::ui::layout::{Dir, split};
 use crate::view::clicks::Clicks;
+use crate::view::frame::{BoxInner, BoxTitle, box_inner, draw_box_frame};
 use crate::view::hover::Hover;
+use crate::view::palette::Inks;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rows {
@@ -22,10 +24,50 @@ pub struct BoxSize {
     pub min_rows: i32,
     pub min_columns: i32,
     pub rows: Rows,
-    /// How tall a growing box may get; `None` is no limit.
+    /// How tall a growing box may get; `None` is no limit. A fixed box with a max above its
+    /// rows grows toward it when the screen has rows to spare.
     pub max_rows: Option<i32>,
     /// The box's share of its row's width; `None` is 1.
     pub weight: Option<i32>,
+}
+
+impl BoxSize {
+    /// The size with a row for a blank line under the title.
+    fn with_title_gap(self) -> BoxSize {
+        BoxSize {
+            rows: match self.rows {
+                Rows::Fixed(rows) => Rows::Fixed(rows + 1),
+                Rows::Grow => Rows::Grow,
+            },
+            max_rows: self.max_rows.map(|rows| rows + 1),
+            ..self
+        }
+    }
+
+    /// The most rows it takes, or `UNLIMITED`.
+    fn tallest(self) -> i32 {
+        match self.rows {
+            Rows::Fixed(rows) => self.max_rows.map_or(rows, |max| max.max(rows)),
+            Rows::Grow => self.max_rows.unwrap_or(UNLIMITED),
+        }
+    }
+
+    /// The rows it must still get beside a blank title row, having got `had` without one: a fixed
+    /// box its rows, a growing box with a most the rows it had, and one without its least.
+    fn keeps(self, had: i32) -> i32 {
+        match (self.rows, self.max_rows) {
+            (Rows::Fixed(rows), _) => rows.max(self.min_rows),
+            (Rows::Grow, Some(max)) => had.min(max),
+            (Rows::Grow, None) => self.min_rows,
+        }
+    }
+
+    fn grows(self) -> bool {
+        match self.rows {
+            Rows::Fixed(rows) => self.max_rows.is_some_and(|max| max > rows),
+            Rows::Grow => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +95,36 @@ pub struct Surface<'a> {
     pub proc_offset: Option<usize>,
     /// Where a box left room for the wallpaper.
     pub window: Option<Rect>,
+    /// The box being drawn leaves a blank row under its title.
+    pub title_gap: bool,
+}
+
+impl Surface<'_> {
+    /// Draws a box's border and title, and gives the rect it holds.
+    pub fn frame(&mut self, rect: Rect, title: &BoxTitle, look: &Inks) -> BoxInner {
+        let inner = draw_box_frame(self.buf, rect, title, look, self.clicks);
+        BoxInner {
+            rect: self.below_gap(inner.rect),
+            ..inner
+        }
+    }
+
+    /// The rect `frame` gives for a box at `rect`.
+    pub fn inner(&self, rect: Rect) -> Rect {
+        self.below_gap(box_inner(rect))
+    }
+
+    fn below_gap(&self, inner: Rect) -> Rect {
+        if self.title_gap && inner.height >= 2 {
+            Rect {
+                y: inner.y + 1,
+                height: inner.height - 1,
+                ..inner
+            }
+        } else {
+            inner
+        }
+    }
 }
 
 /// A tab's boxes (`BoxView`): how big each wants to be, and how it draws once placed.
@@ -63,6 +135,11 @@ pub trait BoxViews {
     /// The colour a box tints its border with, if it has one.
     fn accent(&self, _id: &str) -> Option<u32> {
         None
+    }
+
+    /// Whether a box leaves a blank row under its title when the tab has the rows for it.
+    fn title_gap(&self, _id: &str) -> bool {
+        true
     }
 }
 
@@ -157,7 +234,7 @@ fn plan_row(
         .map(|size| size.min_rows)
         .max()
         .unwrap_or(i32::MIN);
-    let grows = sizes.iter().any(|size| size.rows == Rows::Grow);
+    let grows = sizes.iter().any(|size| size.grows());
     let fixed = sizes
         .iter()
         .map(|size| match size.rows {
@@ -167,10 +244,7 @@ fn plan_row(
         .fold(min_rows, i32::max);
     let tallest = sizes
         .iter()
-        .map(|size| match size.rows {
-            Rows::Fixed(rows) => rows,
-            Rows::Grow => size.max_rows.unwrap_or(UNLIMITED),
-        })
+        .map(|size| size.tallest())
         .max()
         .unwrap_or(i32::MIN);
     RowPlan {
@@ -302,17 +376,14 @@ fn beside_plan(left: &[RowPlan], side: BoxSize) -> RowPlan<'static> {
         Rows::Fixed(rows) => rows.max(side.min_rows),
         Rows::Grow => side.min_rows,
     };
-    let side_max = match side.rows {
-        Rows::Fixed(rows) => rows,
-        Rows::Grow => side.max_rows.unwrap_or(UNLIMITED),
-    };
+    let side_max = side.tallest();
     let sum = |rows: fn(&RowPlan) -> i32| left.iter().map(rows).fold(0, i32::saturating_add);
     RowPlan {
         boxes: Vec::new(),
         min_rows: sum(|plan| plan.min_rows).max(side.min_rows),
         max_rows: sum(|plan| plan.max_rows).max(side_max),
         start_rows: sum(|plan| plan.start_rows).max(side_start),
-        grows: side.rows == Rows::Grow || left.iter().any(|plan| plan.grows),
+        grows: side.grows() || left.iter().any(|plan| plan.grows),
     }
 }
 
@@ -465,6 +536,39 @@ pub fn layout_boxes(
         }
     }
     layout
+}
+
+/// Lays the tab out with a blank row under the title of each box `gapped` names when no box
+/// loses content to it (see `BoxSize::keeps`), and without them otherwise. Gives the layout
+/// and whether it has the blank rows.
+pub fn layout_with_title_gaps(
+    area: Rect,
+    spec: &TabSpec,
+    hidden: &HashSet<&str>,
+    sizer: impl Fn(&str, i32) -> BoxSize,
+    gapped: impl Fn(&str) -> bool,
+) -> (Layout<'static>, bool) {
+    let roomy = layout_boxes(area, spec, hidden, |id, columns| {
+        let size = sizer(id, columns);
+        if gapped(id) {
+            size.with_title_gap()
+        } else {
+            size
+        }
+    });
+    let tight = layout_boxes(area, spec, hidden, &sizer);
+    let fits = roomy.dropped.len() <= tight.dropped.len()
+        && roomy.placed.iter().all(|placed| {
+            let size = sizer(placed.id, i32::from(placed.rect.width));
+            let rows = i32::from(placed.rect.height) - i32::from(gapped(placed.id));
+            let tight_rows = tight
+                .placed
+                .iter()
+                .find(|other| other.id == placed.id)
+                .map_or(0, |other| i32::from(other.rect.height));
+            rows >= size.keeps(tight_rows)
+        });
+    if fits { (roomy, true) } else { (tight, false) }
 }
 
 #[cfg(test)]
@@ -660,5 +764,36 @@ mod tests {
         assert_eq!(rect_of(&layout, "tokens").map(|rect| rect.height), Some(14));
         let github = rect_of(&layout, "github").expect("github");
         assert_eq!((github.y, github.height), (9 + 14, 9));
+    }
+
+    #[test]
+    fn a_fixed_box_with_a_max_grows_toward_it_when_rows_are_spare() {
+        let size = |id: &str| match id {
+            "mac" => BoxSize {
+                max_rows: Some(10),
+                ..fixed(5, 30, 7)
+            },
+            "agents" | "tokens" => fixed(4, 30, 6),
+            "github" => fixed(9, 30, 9),
+            other => panic!("no box {other}"),
+        };
+        let layout = overview(Rect { height: 40, ..AREA }, &[], size);
+        assert_eq!(rect_of(&layout, "mac").map(|rect| rect.height), Some(10));
+        let short = overview(Rect { height: 22, ..AREA }, &[], size);
+        assert_eq!(rect_of(&short, "mac").map(|rect| rect.height), Some(7));
+    }
+
+    #[test]
+    fn the_title_gap_adds_a_row_to_a_box_and_to_its_max() {
+        let roomy = BoxSize {
+            max_rows: Some(10),
+            ..fixed(5, 30, 7)
+        }
+        .with_title_gap();
+        assert_eq!(
+            (roomy.rows, roomy.max_rows, roomy.min_rows),
+            (Rows::Fixed(8), Some(11), 5)
+        );
+        assert_eq!(grow(6, 20, 2).with_title_gap().max_rows, None);
     }
 }

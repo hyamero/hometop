@@ -13,7 +13,7 @@ use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::palette::{
     DIM, FAINT, Inks, MUTED, PANEL, RAISED, TEAL, TEXT, WHITE, ink, tool_color,
 };
@@ -234,7 +234,7 @@ pub(super) fn draw_worktrees(
         accent: Some(TEAL),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     if worktrees.is_empty() {
         let (x, y) = (i32::from(inner.x), i32::from(inner.y));
         text(out.buf, x, y, "no worktrees", &look.faint, Some(inner));

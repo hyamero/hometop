@@ -11,7 +11,7 @@ use crate::state::{State, visible_tools};
 use crate::ui::text::text;
 use crate::view::boxes::Surface;
 use crate::view::chart::{ChartSpec, ChartStyle, Series, plot_chart};
-use crate::view::frame::{BoxTitle, draw_box_frame, legend};
+use crate::view::frame::{BoxTitle, legend};
 use crate::view::hover::TipLine;
 use crate::view::palette::{BLUE, Inks, tool_color};
 use crate::view::summaries::{summary_across, summary_of};
@@ -192,7 +192,7 @@ pub fn draw_token_chart(
             accent: Some(BLUE),
             ..BoxTitle::default()
         };
-        let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+        let inner = out.frame(rect, &title, look).rect;
         plot_chart(out.buf, out.hover, inner, spec, look);
     });
     if drawn {
@@ -204,7 +204,7 @@ pub fn draw_token_chart(
         accent: Some(BLUE),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let (x, y) = (i32::from(inner.x), i32::from(inner.y));
     text(
         out.buf,

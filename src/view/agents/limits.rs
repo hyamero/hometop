@@ -9,7 +9,7 @@ use crate::core::types::{LimitWindow, ToolId};
 use crate::state::State;
 use crate::ui::text::{printable, text, truncate, width_of, wrap};
 use crate::view::boxes::Surface;
-use crate::view::frame::{BoxTitle, draw_box_frame};
+use crate::view::frame::BoxTitle;
 use crate::view::palette::{AMBER, FAINT, Inks, PANEL, TEXT, alert_or, color_ink, ink, tool_color};
 use crate::view::widgets::{card_title, has_reset, limits_for, meter, percent_text};
 
@@ -281,7 +281,7 @@ pub(super) fn draw_limits(
         accent: Some(AMBER),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let lines = fit(
         box_lines(state, tools, i32::from(inner.width)),
         usize::from(inner.height),
@@ -340,6 +340,7 @@ mod tests {
             greeted: false,
             proc_offset: None,
             window: None,
+            title_gap: false,
         };
         let rect = out.buf.area;
         draw_limits(&mut out, rect, 3, state, tools, inks());
