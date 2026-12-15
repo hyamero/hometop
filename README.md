@@ -41,7 +41,8 @@ branch and actions under the table), `²limits` (every window each tool
 reports), `³servers` (local dev servers, with the stale ones whose agent ended
 or that were left orphaned), `⁴worktrees` (git worktrees by disk size, marked
 when they have uncommitted changes, are merged, locked, missing or in use), and
-`⁵history` (30 days of tokens and cost per model).
+`⁵history` (30 days of tokens and cost per model). It's inspired by
+[abtop](https://github.com/graykode/abtop).
 
 ![The Agents tab](.github/assets/agents.png)
 
@@ -49,6 +50,7 @@ when they have uncommitted changes, are merged, locked, missing or in use), and
 
 `¹cpu` (history and every core), `²gpu`, `³mem`, `⁴disks` (space and io for each
 volume, with the SSD and battery readings), `⁵proc` (the process list) and `⁶net`.
+It's inspired by [btop](https://github.com/aristocratos/btop).
 
 ![The System tab](.github/assets/system.png)
 
