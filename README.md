@@ -249,11 +249,6 @@ After adding or updating a dependency, run
 `cargo install cargo-about --locked --features cli`); a test fails while that
 file is out of date.
 
-## Credits
-
-hometop's layout, text and colour code is ported from Vercel's
-[tui](https://github.com/vercel-labs/tui) (Apache-2.0).
-
 ## License
 
 Apache-2.0. Model price data from [LiteLLM](https://github.com/BerriAI/litellm)
