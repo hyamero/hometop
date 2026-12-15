@@ -67,9 +67,11 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-This product includes drawing algorithms (src/ui/) ported from Vercel tui
-0.4.1 (https://github.com/vercel-labs/tui), used under the Apache License,
-Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0):
+This product includes code ported from Vercel tui 0.4.1
+(https://github.com/vercel-labs/tui): the drawing layer (src/ui/), key
+matching (src/keys.rs), terminal setup (src/app/terminal.rs) and pointer
+handling (src/app.rs), used under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0):
 
 Copyright 2026 Vercel, Inc.
 
@@ -85,6 +87,13 @@ Ported from tui's dist/ sources:
       ordered dithering (draw/shader.js)
     * colour depth: colorDepthOf, rgbTo256 and rgbTo16
       (cells/renderer.js)
+    * rendering: createRenderer's frame diffing and the SGR sequences it
+      writes (cells/renderer.js)
+    * keys: the Key shape and matchesShortcut (terminal/keys.js)
+    * terminal: taking the terminal over and giving it back, as
+      bindTerminal does (terminal/terminal.js)
+    * pointer: point, how mouse reports move the pointer and click
+      (app/app.js)
 
 The width tables (src/ui/width_data.rs) are copied from tui's
 text/width-data.js, which is derived from the Unicode Character Database
