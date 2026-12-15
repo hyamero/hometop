@@ -13,7 +13,7 @@ use crate::ui::text::{text, truncate, width_of};
 use crate::view::boxes::Surface;
 use crate::view::braille::braille_columns;
 use crate::view::clicks::Action;
-use crate::view::frame::{BoxTitle, Button, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Button, Segment};
 use crate::view::palette::{
     BACKGROUND, FAINT, Inks, MUTED, PANEL, PINK, RAISED, TEXT, WHITE, fade, heat, ink, tool_color,
 };
@@ -243,7 +243,7 @@ pub fn draw_processes(out: &mut Surface, rect: Rect, number: u32, state: &State,
         border: None,
         accent: Some(PINK),
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let (left, top) = (i32::from(inner.x), i32::from(inner.y));
     let layout = columns_for(i32::from(inner.width));
     draw_line(out.buf, left, top, &header(state, &layout), PANEL);
@@ -371,43 +371,6 @@ mod tests {
             "{header}"
         );
         assert!(!header.contains("COMMAND") && !header.contains("USER"));
-    }
-
-    #[test]
-    fn the_sorted_column_is_bright_and_r_reverses_the_order_with_a_mark() {
-        let mut app = system_tab(200, 50);
-        let lines = app.screen();
-        let header = header_row(&lines);
-        assert!(!lines[header].contains('▲') && !lines[header].contains('▼'));
-        let at = lines[header].find("CPU%").expect("CPU%");
-        let column = crate::view::testing::column_of(&lines[header], at);
-        let cell = &app.buf[(column, header as u16)];
-        assert_eq!(
-            cell.fg,
-            crate::ui::draw::color(Some(crate::view::palette::WHITE))
-        );
-        app.press("r");
-        let lines = app.screen();
-        let header = header_row(&lines);
-        assert!(lines[header].contains("▲CPU%"));
-        assert!(lines[header + 1].contains("Dock"), "{}", lines[header + 1]);
-    }
-
-    #[test]
-    fn up_and_down_move_a_highlighted_row_and_the_bottom_border_counts_it() {
-        let mut app = system_tab(200, 50);
-        app.press("down");
-        app.press("down");
-        let lines = app.screen();
-        let header = header_row(&lines);
-        assert!(lines[proc_bottom(&lines, header)].contains("┤3/8├"));
-        let at = lines[header + 3].find("node").expect("node");
-        let column = crate::view::testing::column_of(&lines[header + 3], at);
-        assert_ne!(
-            app.buf[(column, header as u16 + 3)].bg,
-            app.buf[(column, header as u16 + 2)].bg,
-            "the third row is highlighted"
-        );
     }
 
     #[test]

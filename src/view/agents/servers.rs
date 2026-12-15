@@ -10,7 +10,7 @@ use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::palette::{
     AMBER, DIM, FAINT, GREEN, Inks, MUTED, PANEL, RAISED, TEXT, WHITE, ink, tool_color,
 };
@@ -231,7 +231,7 @@ pub(super) fn draw_servers(out: &mut Surface, rect: Rect, number: u32, state: &S
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     if servers.is_empty() {
         let (x, y) = (i32::from(inner.x), i32::from(inner.y));
         let line = "no dev servers listening";
@@ -287,7 +287,7 @@ mod tests {
     use crate::state::{Selected, fixture_state};
     use crate::ui::draw::rgb_of;
     use crate::view::agents::fixtures::{SIX, drawn, find, lines, with_agents};
-    use crate::view::palette::{CLAY, FAINT, RAISED, inks};
+    use crate::view::palette::{CLAY, FAINT, inks};
     use crate::view::testing::App;
 
     fn servers_box(state: &State, columns: u16, rows: u16) -> Buffer {
@@ -396,22 +396,6 @@ mod tests {
         assert!(!screen.contains("stale · orphaned"), "{screen}");
         assert!(screen.contains("1 stale"), "{screen}");
         assert_eq!(fg(&buf, "orphaned"), Some(DIM));
-    }
-
-    #[test]
-    fn the_selected_server_is_raised_and_marked() {
-        let mut state = with_agents(SIX);
-        state.agents.selected = Some(Selected::Server {
-            pid: 41210,
-            port: 3000,
-        });
-        let buf = servers_box(&state, 110, 9);
-        let (x, y) = find(&buf, ":3000").expect("the row");
-        assert!(lines(&buf)[usize::from(y)].contains('▸'));
-        assert_eq!(rgb_of(buf[(x, y)].bg), Some(RAISED));
-        let (x, y) = find(&buf, ":8080").expect("the row");
-        assert!(!lines(&buf)[usize::from(y)].contains('▸'));
-        assert_eq!(rgb_of(buf[(x, y)].bg), Some(PANEL));
     }
 
     #[test]

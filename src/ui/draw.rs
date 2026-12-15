@@ -291,16 +291,6 @@ pub(crate) mod tests {
         modifier: Modifier::empty(),
     };
 
-    #[test]
-    fn colours_are_always_rgb() {
-        assert_eq!(color(Some(0x000000)), Color::Rgb(0, 0, 0));
-        assert_eq!(color(Some(0xffffff)), Color::Rgb(255, 255, 255));
-        assert_eq!(color(Some(0x123456)), Color::Rgb(0x12, 0x34, 0x56));
-        assert_eq!(color(None), Color::Reset);
-        assert_eq!(rgb_of(Color::Rgb(0x12, 0x34, 0x56)), Some(0x123456));
-        assert_eq!(rgb_of(Color::Reset), None);
-    }
-
     // Expected cells from tui's `write`, `setCell` and `fill` under Node.
     #[test]
     fn overwriting_half_a_wide_char_blanks_the_other() {

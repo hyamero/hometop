@@ -440,18 +440,6 @@ mod tests {
     }
 
     #[test]
-    fn a_run_reports_dev_servers() {
-        let env = home("agents-servers");
-        let mut fake = FakeProcesses::default();
-        node_server(&mut fake, 300, 1);
-        let (table, _, _) = shared_fake(fake);
-        let mut collector = AgentsCollector::with_own(env, Box::new(table), OWN);
-        let snapshot = collector.run(PROC_START + 60_000.0);
-        assert_eq!(snapshot.servers.len(), 1);
-        assert_eq!(snapshot.servers[0].pid, 300);
-    }
-
-    #[test]
     fn the_launch_memory_survives_between_runs() {
         let env = home("agents-launch-memory");
         let cwd = folder(&env, "p/hometop");

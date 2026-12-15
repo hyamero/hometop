@@ -914,7 +914,7 @@ mod tests {
     }
 
     #[test]
-    fn bypass_permissions_never_waits_for_approval() {
+    fn permission_modes_decide_whether_a_pending_tool_waits_for_approval() {
         let mode = |mode: &str| {
             let home = Home::new("claude-mode");
             home.session(102, json!({}));
@@ -929,10 +929,7 @@ mod tests {
         assert_eq!(mode("bypassPermissions"), AgentState::Working);
         assert_eq!(mode("acceptEdits"), AgentState::Approve);
         assert_eq!(mode("default"), AgentState::Approve);
-    }
 
-    #[test]
-    fn accept_edits_never_waits_for_approval_on_edits() {
         let home = Home::new("claude-accept-edits");
         home.session(101, json!({ "status": "busy" }));
         home.write_transcript(

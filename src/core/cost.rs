@@ -113,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn summarize_flags_unknown_models_as_unpriced_and_filters_by_tool_and_model() {
+    fn summarize_flags_unknown_models_with_tokens_as_unpriced_and_filters_by_tool_and_model() {
         let mut mystery = entry("2026-12-09", "mystery", 50.0, 0.0);
         mystery.tool = ToolId::Codex;
         let entries = [entry("2026-12-09", "claude-opus-5-5", 1000.0, 0.0), mystery];
@@ -128,6 +128,10 @@ mod tests {
             ..range("2026-12-09", "2026-12-09")
         };
         assert_eq!(summarize(&entries, &model).counts.input, 50.0);
+        let mut empty = entry("2026-12-09", "mystery", 0.0, 0.0);
+        empty.counts.cache_write = 0.0;
+        empty.counts.cache_read = 0.0;
+        assert!(!summarize(&[empty], &range("2026-12-09", "2026-12-09")).unpriced);
     }
 
     #[test]
@@ -159,13 +163,5 @@ mod tests {
                 + 100.0 * opus().cache_read
         );
         assert_eq!(cost_of(&entry("2026-12-09", "mystery", 5.0, 5.0)), 0.0);
-    }
-
-    #[test]
-    fn unpriced_entries_without_tokens_stay_priced() {
-        let mut empty = entry("2026-12-09", "mystery", 0.0, 0.0);
-        empty.counts.cache_write = 0.0;
-        empty.counts.cache_read = 0.0;
-        assert!(!summarize(&[empty], &range("2026-12-09", "2026-12-09")).unpriced);
     }
 }

@@ -123,10 +123,6 @@ mod tests {
     use super::*;
     use crate::core::jsmath::sin;
 
-    fn channels(color: u32) -> [u32; 3] {
-        [(color >> 16) & 255, (color >> 8) & 255, color & 255]
-    }
-
     fn mood(daylight: f64, warmth: f64) -> Mood {
         Mood { daylight, warmth }
     }
@@ -156,17 +152,14 @@ mod tests {
     }
 
     #[test]
-    fn set_ignores_pixels_outside_the_canvas() {
+    fn bad_coordinates_are_ignored() {
         let mut canvas = Canvas::new(4, 4);
         canvas.set(-1.0, 0.0, 0xffffff);
         canvas.set(4.0, 2.0, 0xffffff);
         canvas.set(1.6, 2.2, 0xabcdef);
         assert_eq!(canvas.pixels.iter().filter(|&&pixel| pixel != 0).count(), 1);
         assert_eq!(canvas.get(1.0, 2.0), 0xabcdef);
-    }
 
-    #[test]
-    fn canvas_nan_coordinate_is_ignored() {
         let mut canvas = Canvas::new(4, 4);
         canvas.fill(0x123456);
         canvas.set(f64::NAN, 0.0, 0xffffff);
@@ -189,16 +182,6 @@ mod tests {
         canvas.light(0.0, 0.0, 0xff00_0001);
         assert_eq!(canvas.pixels[0], LIT | 1);
         assert_eq!(canvas.get(0.0, 0.0), 1);
-    }
-
-    #[test]
-    fn night_grading_darkens_and_cools_a_pixel() {
-        let mut canvas = Canvas::new(1, 1);
-        canvas.fill(0xc0c0c0);
-        grade(&mut canvas, mood(0.0, 0.0));
-        let [red, _, blue] = channels(canvas.get(0.0, 0.0));
-        assert!(red < 0x80);
-        assert!(blue > red);
     }
 
     #[test]

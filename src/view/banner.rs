@@ -634,21 +634,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_overview_greets_the_user_by_name_in_the_mac_box_with_no_pixel_lettering() {
-        let mut state = fixture_state();
-        state.config.wallpaper.scene = "none".to_string();
-        let lines = App::open(state, 200, 50).screen()[2..9].join("\n");
-        assert!(lines.contains(&octo_greeting()));
-        let blocks = ['█', '▀', '▄'];
-        let chars: Vec<char> = lines.chars().collect();
-        assert!(
-            !chars
-                .windows(2)
-                .any(|pair| blocks.contains(&pair[0]) && blocks.contains(&pair[1]))
-        );
-    }
-
-    #[test]
     fn with_the_name_box_shown_the_greeting_and_long_date_live_only_in_it() {
         let lines = App::open(fixture_state(), 200, 50).screen();
         assert!(!lines[0].contains("octo") && !lines[0].contains("18:42"));

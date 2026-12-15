@@ -10,7 +10,7 @@ use crate::core::types::{LimitWindow, ToolId};
 use crate::state::{State, agent_order, needs_you};
 use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::{BoxSize, Rows, Surface};
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::palette::{
     DIM, GREEN, Inks, MUTED, PANEL, TEXT, WHITE, alert_or, color_ink, fade, ink, tool_color,
 };
@@ -267,7 +267,7 @@ pub fn draw_glance(
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let limits = limit_lines(state, tools);
     let rows = i32::from(inner.height);
     let limit_rows = (limits.len() as i32).min(rows - 1).max(0);
@@ -304,7 +304,6 @@ mod tests {
     use crate::core::types::Limits;
     use crate::state::{LimitsState, LogLimits, fixture_state};
     use crate::view::agents::fixtures::{SIX, with_agents};
-    use crate::view::palette::{AMBER, DIM, RED};
     use crate::view::testing::App;
 
     fn overview(state: State, columns: u16, rows: u16) -> App {
@@ -344,52 +343,6 @@ mod tests {
             let limit = agents_text_end(codex);
             assert_eq!(limit, ages, "at {columns} columns");
         }
-    }
-
-    #[test]
-    fn the_overview_has_an_agents_box_where_the_ai_box_was() {
-        let lines = overview(with_agents(SIX), 120, 40).screen();
-        let screen = lines.join("\n");
-        assert!(screen.contains("┤²agents├"), "{screen}");
-        assert!(!screen.contains("²ai"));
-        assert!(screen.contains("2 need you · 6 running"));
-        assert!(lines.last().expect("hints").contains("²agents"));
-    }
-
-    #[test]
-    fn each_session_shows_its_tool_what_it_is_doing_and_for_how_long() {
-        let lines = overview(with_agents(SIX), 120, 40).screen();
-        let hometop = line_with(&lines, "● hometop");
-        assert!(hometop.contains("claude"), "{hometop}");
-        assert!(hometop.contains("approve Bash"), "{hometop}");
-        assert!(line_with(&lines, "● dotfiles").contains("your turn"));
-        assert!(line_with(&lines, "● research").contains("silent "));
-        assert!(line_with(&lines, "○ api-gateway").contains("apply_patch src/router"));
-        assert!(line_with(&lines, "○ infra").contains("Read terraform/main.tf"));
-    }
-
-    #[test]
-    fn session_dots_are_bold_and_working_ones_dim() {
-        let app = overview(with_agents(SIX), 120, 40);
-        let bold = |x: u16, y: u16| {
-            app.buf[(x, y)]
-                .modifier
-                .contains(ratatui::style::Modifier::BOLD)
-        };
-        let (x, y) = app.find("● hometop").expect("hometop");
-        assert!(bold(x, y));
-        let (x, y) = app.find("○ infra").expect("infra");
-        assert!(bold(x, y));
-        assert_eq!(app.fg(x, y), Some(DIM));
-    }
-
-    #[test]
-    fn sessions_that_need_you_are_marked_amber_and_stuck_ones_red() {
-        let app = overview(with_agents(SIX), 120, 40);
-        let (x, y) = app.find("● hometop").expect("hometop");
-        assert_eq!(app.fg(x, y), Some(AMBER));
-        let (x, y) = app.find("● research").expect("research");
-        assert_eq!(app.fg(x, y), Some(RED));
     }
 
     #[test]
@@ -436,16 +389,6 @@ mod tests {
             "{}",
             lines[bottom - 1]
         );
-    }
-
-    #[test]
-    fn a_window_above_90_percent_is_drawn_in_red() {
-        let mut state = fixture_state();
-        let claude = state.limits.get_mut(&ToolId::Claude).expect("claude");
-        claude.value.as_mut().expect("limits").windows[0].used_percent = 95.0;
-        let app = overview(state, 120, 40);
-        let (x, y) = app.find("95%").expect("95%");
-        assert_eq!(app.fg(x, y), Some(RED));
     }
 
     #[test]

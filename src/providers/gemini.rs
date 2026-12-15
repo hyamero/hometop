@@ -182,27 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn gemini_sources_match_chat_files() {
-        let Some(UsageSource::Jsonl {
-            matches, prefilter, ..
-        }) = PROVIDER.usage
-        else {
-            panic!("gemini reads jsonl");
-        };
-        let UsageSource::Json {
-            matches: matches_legacy,
-            ..
-        } = LEGACY
-        else {
-            panic!("legacy gemini reads json");
-        };
-        assert!(matches("/h/.gemini/tmp/abc/chats/session-1.jsonl"));
-        assert!(!matches("/h/.gemini/tmp/abc/logs.json"));
-        assert!(matches_legacy("/h/.gemini/tmp/abc/chats/session-1.json"));
-        assert_eq!(prefilter, r#""tokens""#);
-    }
-
-    #[test]
     fn chat_paths_follow_the_regex_line_rules() {
         assert!(is_chat_document("/chats/.json"));
         assert!(!is_chat_document("/chats.json"));

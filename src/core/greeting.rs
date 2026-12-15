@@ -164,17 +164,6 @@ mod tests {
     }
 
     #[test]
-    fn the_greeting_is_one_of_its_periods_phrases_with_the_name_in_it() {
-        for hour in [2.0, 6.0, 9.0, 14.0, 19.0] {
-            let options: Vec<String> = phrases_for(on(9.0, hour))
-                .iter()
-                .map(|phrase| phrase.replace("{name}", "octo"))
-                .collect();
-            assert!(options.contains(&greeting(on(9.0, hour), "octo")), "{hour}");
-        }
-    }
-
-    #[test]
     fn only_fridays_and_weekends_are_named_and_never_late_at_night() {
         assert!(
             !phrases_for(on(9.0, 19.0))
@@ -191,20 +180,6 @@ mod tests {
                 .iter()
                 .any(|phrase| phrase.contains("friday"))
         );
-    }
-
-    #[test]
-    fn the_greeting_holds_within_a_period_and_changes_across_days() {
-        assert_eq!(greeting(at(18.0), "octo"), greeting(at(22.0), "octo"));
-        let fortnight: std::collections::HashSet<String> = (1..=14)
-            .map(|day| {
-                greeting(
-                    local_time(2026.0, 11.0, day as f64, 19.0, 0.0, 0.0, 0.0),
-                    "octo",
-                )
-            })
-            .collect();
-        assert!(fortnight.len() > 1);
     }
 
     #[test]

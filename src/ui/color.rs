@@ -35,7 +35,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn packed_quantizes_to_32_levels() {
+    fn packed_quantizes_to_32_levels_rounding_up_from_the_threshold() {
         assert_eq!(quantize(0xff8040, 0.5), 0xff8442);
         let ink = packed(0xff8040, 0x000000, 0.5, 0.5);
         assert_eq!(
@@ -46,11 +46,7 @@ mod tests {
                 ..Ink::default()
             }
         );
-    }
-
-    // Expected values from tui's `styles.rgb` and `packedColor` under Node.
-    #[test]
-    fn quantize_rounds_up_from_the_threshold() {
+        // Expected values from tui's `styles.rgb` and `packedColor` under Node.
         assert_eq!(quantize(0x7f7f7f, 0.96875), 0x848484);
         assert_eq!(quantize(0x010101, 0.03125), 0x000000);
         assert_eq!(quantize(0xffffff, 0.99), 0xffffff);

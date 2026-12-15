@@ -712,27 +712,28 @@ mod tests {
     }
 
     #[test]
-    fn deadline_none_without_wallpaper() {
+    fn the_deadline_is_8fps_active_1fps_idle_and_none_without_a_wallpaper_or_behind_the_menu() {
         let now = Instant::now();
-        assert_eq!(next_deadline(now, false, false, 0), None);
-    }
-
-    #[test]
-    fn deadline_8fps_active_1fps_idle() {
-        let now = Instant::now();
-        assert_eq!(next_deadline(now, true, false, 0), Some(now + ms(125)));
         let idle = 5 * MINUTE;
-        assert_eq!(
-            next_deadline(now, true, false, idle - 1),
-            Some(now + ms(125))
-        );
-        assert_eq!(next_deadline(now, true, false, idle), Some(now + ms(1000)));
-    }
-
-    #[test]
-    fn deadline_none_while_menu_open() {
-        let now = Instant::now();
-        assert_eq!(next_deadline(now, true, true, 0), None);
+        for (case, wallpaper, menu_open, idle_for, expected) in [
+            ("without a wallpaper", false, false, 0, None),
+            ("active", true, false, 0, Some(now + ms(125))),
+            (
+                "just under idle",
+                true,
+                false,
+                idle - 1,
+                Some(now + ms(125)),
+            ),
+            ("idle", true, false, idle, Some(now + ms(1000))),
+            ("while the menu is open", true, true, 0, None),
+        ] {
+            assert_eq!(
+                next_deadline(now, wallpaper, menu_open, idle_for),
+                expected,
+                "{case}"
+            );
+        }
     }
 
     fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Input {

@@ -10,7 +10,7 @@ use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::ai::{ModelRow, PERIODS, plot_token_chart, usage_tools};
 use crate::view::boxes::Surface;
 use crate::view::chart::ChartStyle;
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::palette::{BLUE, Inks, METER_EMPTY, PANEL, color_ink, ink, tool_color};
 use crate::view::summaries::summary_across;
 
@@ -214,7 +214,7 @@ pub(super) fn draw_history(
         accent: Some(BLUE),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let width = i32::from(inner.width);
     let (layout, chart_width) = split_list_and_chart(models, width);
     let list = Rect {
@@ -264,6 +264,7 @@ mod tests {
             greeted: false,
             proc_offset: None,
             window: None,
+            title_gap: false,
         };
         let rect = out.buf.area;
         draw_history(&mut out, rect, 4, state, &models, inks());

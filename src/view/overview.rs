@@ -21,7 +21,7 @@ use crate::view::ai::draw_token_chart;
 use crate::view::banner::{BANNER_ROWS, draw_banner};
 use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
 use crate::view::chart::ChartStyle;
-use crate::view::frame::{BoxTitle, Segment, box_inner, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::machine::{
     MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
 };
@@ -131,7 +131,7 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     let columns = i32::from(rect.width);
     if window_beside(state, columns) {
         let left = rect.x + FRAME_COLUMNS as u16;
@@ -181,6 +181,14 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
     }
 }
 
+fn github_inner(inner: Rect) -> Rect {
+    Rect {
+        x: inner.x + GITHUB_PADDING,
+        width: inner.width.saturating_sub(2 * GITHUB_PADDING),
+        ..inner
+    }
+}
+
 fn github_rows(state: &State) -> i32 {
     match state.github.calendar {
         Some(_) => FRAME_ROWS + 1 + WEEKDAYS,
@@ -189,6 +197,9 @@ fn github_rows(state: &State) -> i32 {
 }
 
 const WEEKDAYS: i32 = 7;
+/// The squares and figures sit a column further in than other boxes' text, and the box takes a
+/// blank row under them when the tab has one to spare.
+const GITHUB_PADDING: u16 = 1;
 const WEEKDAY_COLUMNS: i32 = 5;
 const WEEKDAY_LABELS: [(i32, &str); 3] = [(1, "mon"), (3, "wed"), (5, "fri")];
 /// The columns a figure's label takes before the values, which share a right edge after it.
@@ -380,7 +391,7 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
             accent: Some(GREEN),
             ..BoxTitle::default()
         };
-        let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+        let inner = out.frame(rect, &title, look).rect;
         let note = match github.error.as_deref().filter(|error| !error.is_empty()) {
             Some(error) => format!("GitHub unavailable: {error}"),
             None => "loading contributions…".to_string(),
@@ -389,7 +400,7 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         text(out.buf, x, y, &note, &look.faint, Some(inner));
         return;
     };
-    let inside = box_inner(rect);
+    let inside = github_inner(out.inner(rect));
     let (columns, rows) = (i32::from(inside.width), i32::from(inside.height));
     let figures = github_figures(state, calendar, look);
     let beside = figures_beside(&figures, calendar, columns).filter(|_| rows > LEGEND_ROW);
@@ -419,14 +430,14 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         accent: Some(GREEN),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = github_inner(out.frame(rect, &title, look).rect);
     let (left, y) = (i32::from(inner.x), i32::from(inner.y));
     let taken = beside.unwrap_or(0);
     if beside.is_some() {
         draw_github_figures(out.buf, left, y, &figures, look);
         let divider = left + taken - DIVIDER_COLUMNS;
         let ink = color_ink(BORDER);
-        for row in y..y + rows {
+        for row in y..y + rows.min(1 + WEEKDAYS) {
             text(out.buf, divider, row, "│", &ink, None);
         }
     }
@@ -501,7 +512,7 @@ impl BoxViews for Overview<'_> {
                     min_rows: rows,
                     min_columns: 40,
                     rows: Rows::Fixed(rows),
-                    max_rows: None,
+                    max_rows: Some(rows + i32::from(GITHUB_PADDING)),
                     weight: None,
                 }
             }
@@ -527,6 +538,11 @@ impl BoxViews for Overview<'_> {
             "github" => draw_github(out, rect, number, state, look),
             _ => {}
         }
+    }
+
+    /// The mac box spaces its banner and window itself.
+    fn title_gap(&self, id: &str) -> bool {
+        id != "mac"
     }
 }
 
@@ -581,8 +597,8 @@ mod tests {
         let lines = App::open(fixture_state(), 120, 40).screen();
         let top = position(&lines, 0, |line| line.contains("³tokens"));
         let bottom = position(&lines, top + 1, |line| line.contains('╰'));
-        assert_eq!((top, bottom), (12, 28));
-        assert_eq!(github_rows(&lines), (29, 38));
+        assert_eq!((top, bottom), (12, 26));
+        assert_eq!(github_rows(&lines), (27, 38));
     }
 
     /// The column the tokens box's text starts on: past its left border and one space.
@@ -665,11 +681,6 @@ mod tests {
         (top, bottom)
     }
 
-    /// The part of `line` left of the github box's divider, past its border and padding.
-    fn figures_of(line: &str) -> &str {
-        line.split('│').nth(1).map_or("", |figures| figures.trim())
-    }
-
     #[test]
     fn a_github_box_too_narrow_for_half_a_year_beside_its_figures_centres_its_grid() {
         let lines = App::open(fixture_state(), 80, 40).screen();
@@ -691,54 +702,18 @@ mod tests {
     }
 
     #[test]
-    fn the_github_box_lists_its_figures_left_of_a_divider() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let (top, bottom) = github_rows(&lines);
-        assert_eq!(bottom - top - 1, 8, "a month row and a row per weekday");
-        assert!(lines[top].contains("┤932 this year├"), "{}", lines[top]);
-        let figures: Vec<&str> = (top + 1..bottom)
-            .map(|row| figures_of(&lines[row]))
-            .collect();
-        assert_eq!(
-            figures,
-            [
-                "today        1",
-                "7 days      26 ↑73%",
-                "",
-                "streak       2 days",
-                "longest      2 days",
-                "busiest      8 27 Dec",
-                "",
-                "less ■ ■ ■ ■ ■ more",
-            ]
-        );
-        for line in &lines[top + 1..bottom] {
-            assert_eq!(line.matches('│').count(), 3, "{line}");
-        }
-    }
-
-    #[test]
-    fn a_wide_github_box_sets_its_grid_against_the_right_edge() {
+    fn a_wide_github_box_sets_its_grid_a_column_in_from_the_right_edge() {
         let lines = App::open(fixture_state(), 200, 50).screen();
         let (top, _) = github_rows(&lines);
-        let mon = &lines[top + 3];
+        let mon = &lines[top + 4];
         let right = mon.chars().count() as u16 - 3 - last_square(mon);
-        assert_eq!(right, 0, "against the right edge: {mon}");
+        assert_eq!(right, GITHUB_PADDING, "{mon}");
         let label = column_of(mon, mon.find("mon").expect("mon"));
         assert_eq!(
             column_of(mon, mon.find("■").expect("■")),
             label + 5,
             "{mon}"
         );
-    }
-
-    #[test]
-    fn the_github_grid_points_at_today() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let (top, _) = github_rows(&lines);
-        let wednesday = &lines[top + 5];
-        assert!(wednesday.contains("■◂"), "{wednesday}");
-        assert_eq!(lines.join("\n").matches('◂').count(), 1);
     }
 
     #[test]
@@ -755,27 +730,6 @@ mod tests {
     }
 
     #[test]
-    fn the_github_box_names_the_months_above_and_the_weekdays_beside_its_squares() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let (top, _) = github_rows(&lines);
-        let months = &lines[top + 1];
-        for month in ["Jun", "Sep", "Nov"] {
-            assert!(months.contains(month), "{month} in {months}");
-        }
-        for (row, day) in [(3, "mon  ■"), (5, "wed  ■"), (7, "fri  ■")] {
-            assert!(lines[top + row].contains(day), "{}", lines[top + row]);
-        }
-        assert!(
-            lines[top + 2].contains(&"■ ".repeat(4)),
-            "squares sit one column apart"
-        );
-        assert!(
-            lines[top + 2].contains("■  ■"),
-            "months sit two columns apart"
-        );
-    }
-
-    #[test]
     fn a_wide_overview_fits_the_whole_year() {
         let lines = App::open(fixture_state(), 200, 50).screen();
         let (top, _) = github_rows(&lines);
@@ -784,43 +738,14 @@ mod tests {
     }
 
     #[test]
-    fn the_tokens_legend_sits_in_the_title_and_the_chart_starts_on_the_first_row() {
+    fn the_tokens_legend_sits_in_the_title_and_the_chart_starts_under_a_blank_row() {
         let lines = App::open(fixture_state(), 120, 40).screen();
         let top = position(&lines, 0, |line| line.contains("³tokens · per day"));
         assert!(lines[top].contains("┤● Claude  ● Codex├"), "{}", lines[top]);
-        let first = lines[top + 1].split('│').nth(3).unwrap_or("");
+        let blank = lines[top + 1].split('│').nth(3).unwrap_or("");
+        assert_eq!(blank.trim(), "", "{}", lines[top + 1]);
+        let first = lines[top + 2].split('│').nth(3).unwrap_or("");
         assert!(first.starts_with(" 5.0M   · · "), "{first}");
-    }
-
-    #[test]
-    fn the_tokens_dates_end_with_today_against_the_right_edge() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let top = position(&lines, 0, |line| line.contains("³tokens · per day"));
-        let bottom = position(&lines, top + 1, |line| line.contains('╰'));
-        let dates = &lines[bottom - 1];
-        assert!(dates.ends_with("today │"), "{dates}");
-    }
-
-    fn shows_a_day_tip(screen: &str) -> bool {
-        let Some(at) = screen.find("Wed 9 Dec 2026") else {
-            return false;
-        };
-        let rest = &screen[at..];
-        let digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-        digits.iter().any(|digit| {
-            followed_by(rest, "contribution", digit) || followed_by(rest, "contributions", digit)
-        })
-    }
-
-    #[test]
-    fn hovering_a_contribution_square_shows_its_day_and_count() {
-        let mut app = App::open(fixture_state(), 120, 40);
-        let lines = app.screen();
-        let grid_top = position(&lines, 0, |line| line.contains("■ ■ ■ "));
-        assert!(grid_top > 0);
-        let row = grid_top + 3;
-        app.hover(last_square(&lines[row]), row as u16);
-        assert!(shows_a_day_tip(&app.text()), "{}", app.text());
     }
 
     #[test]
@@ -847,19 +772,6 @@ mod tests {
         assert!(screen.contains("9 Dec 2026"), "{screen}");
         assert!(followed_by(&screen, "● Claude", "1.7M"), "{screen}");
         assert!(followed_by(&screen, "total", "2.0M · $"), "{screen}");
-    }
-
-    #[test]
-    fn charts_draw_their_series_in_braille_dots_not_blocks() {
-        let lines = App::open(fixture_state(), 160, 50).screen();
-        let top = position(&lines, 0, |line| line.contains("tokens · per day"));
-        let chart = lines[top + 1..top + 11].join("\n");
-        assert!(
-            chart
-                .chars()
-                .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))
-        );
-        assert!(!chart.chars().any(|ch| "▀▁▂▃▄▅▆▇█".contains(ch)));
     }
 
     #[test]

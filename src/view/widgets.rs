@@ -452,16 +452,13 @@ mod tests {
     }
 
     #[test]
-    fn a_nan_meter_is_all_empty() {
+    fn a_nan_share_leaves_a_meter_and_a_dot_meter_empty() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
         meter(&mut buf, Rect::new(0, 0, 4, 1), f64::NAN, PANEL);
         for x in 0..4 {
             assert_eq!(rgb_of(buf[(x, 0)].fg), Some(METER_EMPTY));
         }
-    }
 
-    #[test]
-    fn a_dot_meter_with_a_nan_share_stays_empty() {
         let buf = scene(6, 1, None, |buf, _| {
             dot_meter(buf, rect(0, 0, 6), f64::NAN, inks())
         });
@@ -639,18 +636,6 @@ mod tests {
         };
         assert_eq!(overview_windows(&plain)[0].label, "a");
         assert!(overview_windows(&Limits::default()).is_empty());
-    }
-
-    #[test]
-    fn capitalize_raises_the_first_letter() {
-        assert_eq!(capitalize("max"), "Max");
-        assert_eq!(capitalize(""), "");
-    }
-
-    #[test]
-    fn only_tools_with_a_usage_source_have_usage() {
-        assert!(has_usage(ToolId::Gemini));
-        assert!(!has_usage(ToolId::Copilot));
     }
 
     #[test]

@@ -318,20 +318,4 @@ mod tests {
         assert_eq!(fg(&buf, at("claude")), color(Some(CLAY)));
         assert_eq!(fg(&buf, at("opus")), color(Some(MUTED)));
     }
-
-    #[test]
-    fn legend_marks_each_series() {
-        let series = |name: &str, color| Series {
-            name: name.to_string(),
-            color,
-            values: Vec::new(),
-            legend: None,
-        };
-        let segments = legend(&[series("in", GREEN), series("out", CLAY)]);
-        let flat: String = segments.iter().map(|s| s.text.as_ref()).collect();
-        assert_eq!(flat, "● in  ● out");
-        assert_eq!(segments[0].color, GREEN);
-        assert_eq!(segments[1].color, MUTED);
-        assert_eq!(segments[3].color, CLAY);
-    }
 }

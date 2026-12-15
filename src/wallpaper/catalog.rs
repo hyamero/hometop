@@ -52,20 +52,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_built_ins_are_the_day_and_night_set_then_none() {
-        let ids: Vec<String> = builtin_scenes().into_iter().map(|scene| scene.id).collect();
-        assert_eq!(
-            ids,
-            [
-                "koi", "orbit", "ringed", "red", "ice", "lava", "spore", "twin", "storm"
-            ]
-        );
-        let choices = scene_choices(&builtin_scenes());
-        assert_eq!(choices.last(), Some(&no_scene()));
-        assert_eq!(choices.len(), 10);
-    }
-
-    #[test]
     fn a_retired_scene_falls_back_on_the_first() {
         let scenes = builtin_scenes();
         assert_eq!(

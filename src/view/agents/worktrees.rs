@@ -13,7 +13,7 @@ use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
-use crate::view::frame::{BoxTitle, Segment, draw_box_frame};
+use crate::view::frame::{BoxTitle, Segment};
 use crate::view::palette::{
     DIM, FAINT, Inks, MUTED, PANEL, RAISED, TEAL, TEXT, WHITE, ink, tool_color,
 };
@@ -234,7 +234,7 @@ pub(super) fn draw_worktrees(
         accent: Some(TEAL),
         ..BoxTitle::default()
     };
-    let inner = draw_box_frame(out.buf, rect, &title, look, out.clicks).rect;
+    let inner = out.frame(rect, &title, look).rect;
     if worktrees.is_empty() {
         let (x, y) = (i32::from(inner.x), i32::from(inner.y));
         text(out.buf, x, y, "no worktrees", &look.faint, Some(inner));
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn the_picked_sessions_worktree_is_raised_and_marked() {
+    fn the_picked_sessions_and_the_selected_worktree_are_raised_and_marked() {
         let mut state = four();
         state.agents.selected = Some(Selected::Session("claude:e5".to_string()));
         let buf = worktrees_box(&state, 38, 6);
@@ -384,10 +384,7 @@ mod tests {
         assert!(lines(&buf)[usize::from(y)].contains('▸'));
         assert_eq!(rgb_of(buf[(x, y)].bg), Some(RAISED));
         assert_eq!(rgb_of(buf[(x, y)].fg), Some(WHITE));
-    }
 
-    #[test]
-    fn the_selected_worktree_is_raised_and_marked() {
         let mut state = four();
         state.agents.selected = Some(Selected::Worktree {
             path: "/Users/octo/.worktrees/acme/chore-v5".into(),

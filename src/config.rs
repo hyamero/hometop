@@ -395,54 +395,55 @@ mod tests {
     }
 
     #[test]
-    fn a_0_1_scene_moves_to_the_koi_pond_and_rain_to_auto() {
-        for scene in ["nebula", "lily", "maple", "zen"] {
-            let text = format!(r#"{{"wallpaper":{{"scene":"{scene}","mood":"rain"}}}}"#);
-            assert_eq!(
-                parse_config(&text, defaults()).wallpaper,
-                wallpaper("koi", MoodSetting::Auto)
-            );
-        }
-    }
-
-    #[test]
-    fn a_scene_the_planet_set_replaced_moves_to_the_koi_pond_keeping_its_mood() {
-        for scene in [
-            "lighthouse",
-            "dunes",
-            "pines",
-            "viaduct",
-            "harbor",
-            "summit",
-            "garden",
-            "observatory",
+    fn replaced_wallpaper_scenes_move_to_the_koi_pond_and_known_or_unknown_names_are_kept() {
+        for (case, scenes, mood, moved_to, expected_mood) in [
+            (
+                "a 0.1 scene, with rain going to auto",
+                &["nebula", "lily", "maple", "zen"][..],
+                "rain",
+                Some("koi"),
+                MoodSetting::Auto,
+            ),
+            (
+                "a scene the planet set replaced, keeping its mood",
+                &[
+                    "lighthouse",
+                    "dunes",
+                    "pines",
+                    "viaduct",
+                    "harbor",
+                    "summit",
+                    "garden",
+                    "observatory",
+                ][..],
+                "night",
+                Some("koi"),
+                MoodSetting::Night,
+            ),
+            (
+                "a scene the planet set kept",
+                &["koi", "orbit"][..],
+                "day",
+                None,
+                MoodSetting::Day,
+            ),
+            (
+                "a name hometop does not know yet, for a script added later",
+                &["custom:lava"][..],
+                "night",
+                None,
+                MoodSetting::Night,
+            ),
         ] {
-            let text = format!(r#"{{"wallpaper":{{"scene":"{scene}","mood":"night"}}}}"#);
-            assert_eq!(
-                parse_config(&text, defaults()).wallpaper,
-                wallpaper("koi", MoodSetting::Night),
-                "{scene}"
-            );
+            for &scene in scenes {
+                let text = format!(r#"{{"wallpaper":{{"scene":"{scene}","mood":"{mood}"}}}}"#);
+                assert_eq!(
+                    parse_config(&text, defaults()).wallpaper,
+                    wallpaper(moved_to.unwrap_or(scene), expected_mood),
+                    "{case}: {scene}"
+                );
+            }
         }
-        for kept in ["koi", "orbit"] {
-            let text = format!(r#"{{"wallpaper":{{"scene":"{kept}","mood":"day"}}}}"#);
-            assert_eq!(
-                parse_config(&text, defaults()).wallpaper,
-                wallpaper(kept, MoodSetting::Day)
-            );
-        }
-    }
-
-    #[test]
-    fn a_wallpaper_name_hometop_does_not_know_yet_is_kept_for_a_script_added_later() {
-        assert_eq!(
-            parse_config(
-                r#"{"wallpaper":{"scene":"custom:lava","mood":"night"}}"#,
-                defaults()
-            )
-            .wallpaper,
-            wallpaper("custom:lava", MoodSetting::Night)
-        );
     }
 
     #[test]
@@ -471,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn old_ai_boxes_map_to_history() {
+    fn old_ai_boxes_map_to_history_and_the_overviews_ai_box_to_agents() {
         let config = parse_config(
             r#"{"hidden":{"ai":["chart","models","limits"]}}"#,
             defaults(),
@@ -480,10 +481,6 @@ mod tests {
         assert_eq!(migrate_ai_box("models"), "history");
         assert_eq!(migrate_ai_box("chart"), "history");
         assert_eq!(migrate_ai_box("limits"), "limits");
-    }
-
-    #[test]
-    fn the_overviews_old_ai_box_is_now_its_agents_box() {
         let config = parse_config(r#"{"hidden":{"overview":["ai","github"]}}"#, defaults());
         assert_eq!(config.hidden.overview, ["agents", "github"]);
     }

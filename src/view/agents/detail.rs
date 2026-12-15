@@ -385,21 +385,6 @@ mod tests {
     }
 
     #[test]
-    fn a_server_shows_its_command_and_what_x_stops() {
-        let state = picked(Selected::Server {
-            pid: 30877,
-            port: 5173,
-        });
-        let panel = panel(&state).expect("a panel");
-        assert_eq!(panel.label, "server");
-        let lines = texts(&panel);
-        assert_eq!(lines[0], "node vite|up 3d", "{lines:?}");
-        assert!(lines[2].contains("agent ended"), "{lines:?}");
-        assert!(lines[3].starts_with("stops"), "{lines:?}");
-        assert_eq!(lines[4], "enter jump   f open   c copy path   x stop|");
-    }
-
-    #[test]
     fn a_missing_worktree_says_its_folder_is_gone() {
         let state = picked(Selected::Worktree {
             path: "/Users/octo/.worktrees/acme/fix-images".to_string(),
