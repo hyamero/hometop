@@ -5,7 +5,7 @@ doing, what your coding agents are up to, how close you are to the plan limits
 of the AI coding tools you use, how many tokens you spent (with the
 API-equivalent cost), and your GitHub contribution grid.
 
-![hometop moving through its Overview, Agents and System tabs](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/demo.webp)
+![hometop moving through its Overview, Agents and System tabs](.github/assets/demo.webp)
 
 ```sh
 npx hometop
@@ -31,7 +31,7 @@ need you first, then each tool's limit meters), `³tokens` (tokens per day), and
 `⁴github` (the contribution grid, with today, the week, streaks and the busiest
 day beside it when there's room). `⁵` hides the wallpaper.
 
-![The Overview tab](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/overview.png)
+![The Overview tab](.github/assets/overview.png)
 
 ### Agents
 
@@ -43,14 +43,14 @@ or that were left orphaned), `⁴worktrees` (git worktrees by disk size, marked
 when they have uncommitted changes, are merged, locked, missing or in use), and
 `⁵history` (30 days of tokens and cost per model).
 
-![The Agents tab](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/agents.png)
+![The Agents tab](.github/assets/agents.png)
 
 ### System
 
 `¹cpu` (history and every core), `²gpu`, `³mem`, `⁴disks` (space and io for each
 volume, with the SSD and battery readings), `⁵proc` (the process list) and `⁶net`.
 
-![The System tab](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/system.png)
+![The System tab](.github/assets/system.png)
 
 ### AI tools
 

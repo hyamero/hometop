@@ -36,7 +36,10 @@ done
 cp -R "$root/npm/hometop" "$out/hometop"
 
 for dir in "$out"/*; do
-  for file in README.md LICENSE NOTICE THIRD_PARTY_NOTICES; do
+  for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do
     cp "$root/$file" "$dir/$file"
   done
+  # npmjs.com can't resolve repo-relative images, so point them at main.
+  sed 's#](\.github/assets/#](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/#g' \
+    "$root/README.md" >"$dir/README.md"
 done
