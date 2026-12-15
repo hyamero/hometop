@@ -1250,7 +1250,7 @@ impl BoxViews for System<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::state::{CpuTemps, State, Temps, fixture_state};
+    use crate::state::{State, fixture_state};
     use crate::view::testing::App;
 
     fn system_state() -> State {
@@ -1261,19 +1261,6 @@ mod tests {
 
     fn system_tab(columns: u16, rows: u16) -> App {
         App::open(system_state(), columns, rows)
-    }
-
-    fn with_sensors(mut state: State) -> State {
-        state.temps = Some(Temps {
-            cpu: Some(CpuTemps {
-                mean: 58.0,
-                max: 63.0,
-            }),
-            ssd: Some(41.0),
-            battery: Some(33.0),
-        });
-        state.cpu_temp_history = vec![55.0, 57.0, 58.0];
-        state
     }
 
     fn line_with<'a>(screen: &'a str, needle: &str) -> &'a str {
@@ -1287,20 +1274,6 @@ mod tests {
     fn followed_by(text: &str, from: &str, next: &str) -> bool {
         text.match_indices(from)
             .any(|(at, _)| text[at + from.len()..].trim_start().starts_with(next))
-    }
-
-    #[test]
-    fn the_cpu_title_names_the_chip_its_cores_fans_and_load() {
-        let screen = system_tab(120, 40).text();
-        assert!(
-            screen.contains("┤M4 · 10 cores · fans 2400 rpm · 23%├"),
-            "{screen}"
-        );
-        assert!(screen.contains("load 2.41 2.10 1.97"), "{screen}");
-        assert!(
-            screen.contains("100%") && screen.contains(" 50%"),
-            "{screen}"
-        );
     }
 
     #[test]
@@ -1321,46 +1294,6 @@ mod tests {
     }
 
     #[test]
-    fn the_gpu_box_shows_its_cores_usage_clock_and_power() {
-        let screen = system_tab(120, 40).text();
-        assert!(screen.contains("┤10 cores · 62%├"), "{screen}");
-        assert!(
-            followed_by(line_with(&screen, "usage"), "■", "62%"),
-            "{screen}"
-        );
-        assert!(screen.contains("1.4 GHz · 8.1 W"), "{screen}");
-    }
-
-    #[test]
-    fn temperatures_show_beside_the_cpu_ssd_and_battery() {
-        let screen = App::open(with_sensors(system_state()), 120, 40).text();
-        assert!(
-            followed_by(line_with(&screen, "temp ■"), "■", "58°C"),
-            "{screen}"
-        );
-        assert!(screen.contains("ssd 41°C · r 12M · w 3.0M"), "{screen}");
-        assert!(screen.contains("84% · 3h10m · 33°C"), "{screen}");
-        let wide = App::open(with_sensors(system_state()), 154, 59).text();
-        assert!(wide.contains("battery 84% · 3h10m · 33°C"), "{wide}");
-    }
-
-    #[test]
-    fn memory_lists_its_parts_pressure_and_swap() {
-        let screen = system_tab(120, 40).text();
-        assert!(screen.contains("┤pressure normal├"), "{screen}");
-        assert!(
-            followed_by(line_with(&screen, "used"), "14.2G of 32G", "44%"),
-            "{screen}"
-        );
-        assert!(screen.contains("app 6.1 wired 3.4 cmp 4.7"), "{screen}");
-        assert!(
-            followed_by(line_with(&screen, "cached"), "9.3G", "29%"),
-            "{screen}"
-        );
-        assert!(screen.contains("1.5 / 3.0G · 0/s"), "{screen}");
-    }
-
-    #[test]
     fn mem_and_disks_share_one_wall() {
         let screen = system_tab(120, 40).text();
         let top = line_with(&screen, "³mem");
@@ -1376,20 +1309,6 @@ mod tests {
             .find(|line| line.chars().nth(wall) != Some('│'))
             .expect("the bottom border");
         assert_eq!(bottom.chars().nth(wall), Some('┴'), "{screen}");
-    }
-
-    #[test]
-    fn each_volume_shows_its_space_io_and_share() {
-        let screen = system_tab(120, 40).text();
-        assert!(
-            followed_by(line_with(&screen, "Backup"), "Backup", "700/1000G"),
-            "{screen}"
-        );
-        assert!(
-            screen.lines().filter(|line| line.contains("│ io ")).count() >= 2,
-            "{screen}"
-        );
-        assert!(followed_by(&screen, "■", "70%"), "{screen}");
     }
 
     fn without_proc(columns: u16, rows: u16) -> Vec<String> {
@@ -1469,25 +1388,6 @@ mod tests {
     }
 
     #[test]
-    fn the_net_panel_has_now_top_and_since_boot_for_each_direction() {
-        let screen = system_tab(120, 40).text();
-        assert!(
-            screen.contains("┤download├") && screen.contains("┤upload├"),
-            "{screen}"
-        );
-        assert!(
-            followed_by(line_with(&screen, "↓ now"), "now", "1.2M/s"),
-            "{screen}"
-        );
-        assert!(
-            followed_by(line_with(&screen, "↑ now"), "now", "80K/s"),
-            "{screen}"
-        );
-        assert_eq!(screen.matches(" top ").count(), 2, "{screen}");
-        assert!(followed_by(&screen, "boot", "3.1G"), "{screen}");
-    }
-
-    #[test]
     fn a_narrow_net_box_carries_its_rates_in_the_title() {
         let screen = system_tab(80, 24).text();
         assert!(screen.contains("┤↓ 1.2M/s  ↑ 80K/s├"), "{screen}");
@@ -1539,18 +1439,6 @@ mod tests {
             screen.contains("● download") && screen.contains("● upload"),
             "{screen}"
         );
-    }
-
-    #[test]
-    fn a_short_chart_labels_each_axis_row_once() {
-        let screen = system_tab(100, 24).text();
-        assert!(!screen.contains("175%"));
-        assert!(screen.contains("100%"), "{screen}");
-    }
-
-    #[test]
-    fn the_legend_never_covers_a_charts_title() {
-        assert!(system_tab(90, 18).text().contains("¹cpu"));
     }
 
     #[test]

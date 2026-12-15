@@ -228,13 +228,10 @@ mod tests {
     }
 
     #[test]
-    fn none_shows_nothing() {
+    fn an_unknown_id_falls_back_on_the_first_builtin_and_none_shows_nothing() {
         let mut scenes = Scenes::with_builtins(vec![flat("dunes", "Dunes")]);
         assert!(scenes.find("none").is_none());
-    }
 
-    #[test]
-    fn an_unknown_id_falls_back_on_the_first_builtin() {
         let mut scenes = Scenes::with_builtins(vec![flat("dunes", "Dunes"), flat("koi", "Koi")]);
         scenes.set_custom(vec![flat("custom:lava", "Lava")]);
         assert_eq!(scenes.find("koi").map(|scene| scene.id()), Some("koi"));
@@ -246,10 +243,7 @@ mod tests {
             scenes.find("custom:gone").map(|scene| scene.id()),
             Some("dunes")
         );
-    }
 
-    #[test]
-    fn with_no_builtins_an_unknown_id_finds_nothing() {
         let mut scenes = Scenes::with_builtins(Vec::new());
         scenes.set_custom(vec![flat("custom:lava", "Lava")]);
         assert!(scenes.find("custom:gone").is_none());

@@ -274,8 +274,18 @@ mod tests {
         }
     }
 
+    fn split(chunks: &[&str]) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut splitter = LineSplitter::default();
+        for chunk in chunks {
+            splitter.push(chunk.as_bytes(), |line| lines.push(line));
+        }
+        splitter.finish(|line| lines.push(line));
+        lines
+    }
+
     #[test]
-    fn lone_cr_splits_lines() {
+    fn lone_cr_and_line_and_paragraph_separators_split_lines() {
         let mut lines = Vec::new();
         let mut splitter = LineSplitter::default();
         for chunk in [&b"a\rb\r"[..], b"\nc\n\nd\r\ne", b"\xffz"] {
@@ -288,20 +298,7 @@ mod tests {
         splitter.push(b"x\n", |line| tail.push(line));
         splitter.finish(|line| tail.push(line));
         assert_eq!(tail, ["x"]);
-    }
 
-    fn split(chunks: &[&str]) -> Vec<String> {
-        let mut lines = Vec::new();
-        let mut splitter = LineSplitter::default();
-        for chunk in chunks {
-            splitter.push(chunk.as_bytes(), |line| lines.push(line));
-        }
-        splitter.finish(|line| lines.push(line));
-        lines
-    }
-
-    #[test]
-    fn line_and_paragraph_separators_split_lines() {
         assert_eq!(
             split(&["a\u{2028}b\u{2029}c\rd\u{85}e\n"]),
             ["a", "b", "c", "d\u{85}e"]

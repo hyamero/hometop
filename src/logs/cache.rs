@@ -390,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn load_cache_returns_an_empty_cache_for_missing_old_or_corrupt_files() {
+    fn load_cache_returns_an_empty_cache_for_unusable_files_and_keeps_seen_keys_without_files() {
         assert_eq!(
             load_cache(&temp_dir().join("missing")),
             IndexCache::default()
@@ -402,11 +402,18 @@ mod tests {
             "null",
             "2",
             "[]",
+            r#"{"version":2,"seen":{},"entries":"x","files":[],"sqlite":null}"#,
+            r#"{"version":2,"files":null,"seen":["k"]}"#,
         ] {
             let dir = temp_dir();
             write(&dir, FILE_NAME, text);
             assert_eq!(load_cache(&dir), IndexCache::default(), "{text}");
         }
+        let dir = temp_dir();
+        write(&dir, FILE_NAME, r#"{"version":2.0,"seen":["k"]}"#);
+        let cache = load_cache(&dir);
+        assert_eq!(cache.rollup.seen().collect::<Vec<_>>(), ["k"]);
+        assert!(cache.files.is_empty());
     }
 
     #[test]
@@ -432,32 +439,6 @@ mod tests {
             .map(|entry| entry.expect("entry").file_name())
             .collect();
         assert_eq!(names, [FILE_NAME]);
-    }
-
-    #[test]
-    fn load_cache_discards_a_file_with_the_wrong_shape() {
-        let dir = temp_dir();
-        write(
-            &dir,
-            FILE_NAME,
-            r#"{"version":2,"seen":{},"entries":"x","files":[],"sqlite":null}"#,
-        );
-        assert_eq!(load_cache(&dir), IndexCache::default());
-    }
-
-    #[test]
-    fn null_files_drops_cache() {
-        let dir = temp_dir();
-        write(
-            &dir,
-            FILE_NAME,
-            r#"{"version":2,"files":null,"seen":["k"]}"#,
-        );
-        assert_eq!(load_cache(&dir), IndexCache::default());
-        write(&dir, FILE_NAME, r#"{"version":2.0,"seen":["k"]}"#);
-        let cache = load_cache(&dir);
-        assert_eq!(cache.rollup.seen().collect::<Vec<_>>(), ["k"]);
-        assert!(cache.files.is_empty());
     }
 
     #[test]

@@ -427,23 +427,36 @@ mod tests {
 
     // Expected sequences from tui's renderer under Node.
     #[test]
-    fn no_color_keeps_attributes() {
-        assert_eq!(sgr(&everything(), ColorDepth::None), "\x1b[0;1;2;3;4;7;9m");
-    }
-
-    #[test]
-    fn sgr_matches_tui_at_each_depth() {
-        let ink = everything();
-        assert_eq!(
-            sgr(&ink, ColorDepth::True),
-            "\x1b[0;1;2;3;4;7;9;38;2;255;0;0;48;2;0;255;0m"
-        );
-        assert_eq!(
-            sgr(&ink, ColorDepth::Ansi256),
-            "\x1b[0;1;2;3;4;7;9;38;5;196;48;5;46m"
-        );
-        assert_eq!(sgr(&ink, ColorDepth::Ansi16), "\x1b[0;1;2;3;4;7;9;91;102m");
-        assert_eq!(sgr(&Ink::default(), ColorDepth::True), "\x1b[0m");
+    fn sgr_matches_tui_at_each_depth_and_no_color_keeps_attributes() {
+        for (case, ink, depth, expected) in [
+            (
+                "no colour",
+                everything(),
+                ColorDepth::None,
+                "\x1b[0;1;2;3;4;7;9m",
+            ),
+            (
+                "true colour",
+                everything(),
+                ColorDepth::True,
+                "\x1b[0;1;2;3;4;7;9;38;2;255;0;0;48;2;0;255;0m",
+            ),
+            (
+                "256 colours",
+                everything(),
+                ColorDepth::Ansi256,
+                "\x1b[0;1;2;3;4;7;9;38;5;196;48;5;46m",
+            ),
+            (
+                "16 colours",
+                everything(),
+                ColorDepth::Ansi16,
+                "\x1b[0;1;2;3;4;7;9;91;102m",
+            ),
+            ("a plain ink", Ink::default(), ColorDepth::True, "\x1b[0m"),
+        ] {
+            assert_eq!(sgr(&ink, depth), expected, "{case}");
+        }
     }
 
     use crate::ui::color::packed;

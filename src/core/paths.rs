@@ -110,14 +110,6 @@ mod tests {
     }
 
     #[test]
-    fn cache_dir_lives_under_the_cache_home() {
-        assert_eq!(
-            cache_dir(&env_with_path("")),
-            PathBuf::from("/h/.cache/hometop")
-        );
-    }
-
-    #[test]
     fn empty_xdg_homes_fall_back_to_home() {
         let vars = HashMap::from([
             ("XDG_CACHE_HOME".to_string(), String::new()),

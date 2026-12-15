@@ -120,18 +120,16 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_gives_full_light_at_noon_and_none_at_2am() {
+    fn the_clock_gives_full_light_at_noon_and_none_at_2am_and_dawn_and_dusk_are_warm_halfway() {
         assert_eq!(clock_light(13.0).daylight, 1.0);
         assert_eq!(clock_light(2.0).daylight, 0.0);
         assert_eq!(clock_light(13.0).warmth, 0.0);
-    }
-
-    #[test]
-    fn dawn_and_dusk_sit_between_warmest_halfway() {
         let dawn = clock_light(6.5);
         assert!(dawn.daylight > 0.0 && dawn.daylight < 1.0);
         assert!(dawn.warmth > 0.5);
         assert!(clock_light(19.5).warmth > 0.5);
+        assert!(clock_light(f64::NAN).daylight.is_nan());
+        assert!(target_mood(MoodSetting::Auto, f64::NAN).daylight.is_nan());
     }
 
     #[test]
@@ -142,23 +140,13 @@ mod tests {
     }
 
     #[test]
-    fn a_mood_change_has_mostly_faded_in_after_two_seconds() {
+    fn a_mood_change_fades_in_over_two_seconds_and_never_runs_backwards() {
         let from = mood(0.0, 0.0);
         let to = mood(1.0, 1.0);
         let half = ease_mood(from, to, 500.0);
         assert!(half.daylight > 0.2 && half.daylight < 0.9);
         assert!(ease_mood(from, to, 2000.0).warmth >= 0.95);
-    }
-
-    #[test]
-    fn negative_delta_does_not_move_the_mood() {
         let from = mood(0.25, 0.1);
         assert_eq!(ease_mood(from, mood(1.0, 1.0), -50.0), from);
-    }
-
-    #[test]
-    fn nan_hour_stays_nan() {
-        assert!(clock_light(f64::NAN).daylight.is_nan());
-        assert!(target_mood(MoodSetting::Auto, f64::NAN).daylight.is_nan());
     }
 }

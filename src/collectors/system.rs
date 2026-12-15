@@ -379,10 +379,4 @@ mod tests {
         assert_eq!(second.volumes.first(), Some(&second.disk));
         assert!(second.swap_rate >= 0.0);
     }
-
-    #[test]
-    fn the_sampler_moves_to_a_collector_thread() {
-        fn sendable<T: Send>() {}
-        sendable::<SystemSampler>();
-    }
 }

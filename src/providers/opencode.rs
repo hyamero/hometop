@@ -676,31 +676,25 @@ mod tests {
     }
 
     #[test]
-    fn open_read_only_takes_paths_with_uri_characters() {
+    fn open_read_only_takes_paths_with_uri_characters_or_two_leading_slashes() {
         let dir = crate::core::test_dir("oc-uri").join("a?b#c%41 d");
         std::fs::create_dir_all(&dir).expect("mkdir");
-        let source = make_db("oc-uri-source");
-        std::fs::copy(&source, dir.join("opencode.db")).expect("copy");
-        assert_eq!(
-            read_opencode(
-                &open_read_only(&dir.join("opencode.db")).expect("open"),
-                0.0
-            )
-            .records
-            .len(),
-            1
-        );
-    }
-
-    #[test]
-    fn open_read_only_takes_a_path_starting_with_two_slashes() {
-        let path = make_db("oc-slashes");
-        let doubled = PathBuf::from(format!("/{}", path.display()));
-        assert_eq!(
-            read_opencode(&open_read_only(&doubled).expect("open"), 0.0)
-                .records
-                .len(),
-            1
-        );
+        std::fs::copy(make_db("oc-uri-source"), dir.join("opencode.db")).expect("copy");
+        let slashes = make_db("oc-slashes");
+        for (case, path) in [
+            ("uri characters", dir.join("opencode.db")),
+            (
+                "two leading slashes",
+                PathBuf::from(format!("/{}", slashes.display())),
+            ),
+        ] {
+            assert_eq!(
+                read_opencode(&open_read_only(&path).expect("open"), 0.0)
+                    .records
+                    .len(),
+                1,
+                "{case}"
+            );
+        }
     }
 }

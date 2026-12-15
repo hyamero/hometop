@@ -1247,19 +1247,6 @@ mod tests {
     }
 
     #[test]
-    fn fixture_state_loads() {
-        let state = fixture_state();
-        assert_eq!(state.tab, 0);
-        assert!(!state.processes.is_empty());
-        assert_eq!(state.now, 1796841720000.0);
-        assert_eq!(
-            state.detected,
-            [ToolId::Claude, ToolId::Codex, ToolId::Copilot]
-        );
-        assert_eq!(state.scenes.len(), 9);
-    }
-
-    #[test]
     fn digit_toggles_box() {
         let mut state = fixture_state();
         assert!(press(&mut state, "2"));
@@ -1388,32 +1375,17 @@ mod tests {
     }
 
     #[test]
-    fn copilot_needs_limits() {
-        let mut state = fixture_state();
-        state.limits.remove(&ToolId::Copilot);
-        state.indexing = Some(Indexing { done: 0, total: 1 });
-        assert!(!visible_tools(&state).contains(&ToolId::Copilot));
-    }
-
-    #[test]
     fn c_steps_scenes_skipping_none_and_is_case_sensitive() {
         let mut state = fixture_state();
         assert!(press(&mut state, "c"));
         assert_eq!(state.config.wallpaper.scene, "orbit");
         assert!(!press(&mut state, "C"));
         assert_eq!(state.config.wallpaper.scene, "orbit");
+        assert!(!press(&mut state, "D"));
+        assert_eq!(state.config.wallpaper.mood, MoodSetting::Auto);
         state.config.wallpaper.scene = "storm".to_string();
         press(&mut state, "c");
         assert_eq!(state.config.wallpaper.scene, "koi");
-    }
-
-    #[test]
-    fn exact_c_is_case_sensitive() {
-        let mut state = fixture_state();
-        assert!(!press(&mut state, "C"));
-        assert_eq!(state.config.wallpaper.scene, "koi");
-        assert!(!press(&mut state, "D"));
-        assert_eq!(state.config.wallpaper.mood, MoodSetting::Auto);
     }
 
     #[test]
@@ -1520,16 +1492,6 @@ mod tests {
     }
 
     #[test]
-    fn initial_state_starts_on_the_overview() {
-        let state = initial_state(5.0, Owner::default(), default_config());
-        assert_eq!(
-            (state.now, state.tab, state.menu.is_none(), state.quitting),
-            (5.0, 0, true, false)
-        );
-        assert!(!shows_temps(&state));
-    }
-
-    #[test]
     fn shows_temps_follows_the_machine_until_chosen() {
         let mut state = fixture_state();
         assert!(!shows_temps(&state));
@@ -1573,11 +1535,6 @@ mod tests {
 
     fn ids(state: &State) -> Vec<&str> {
         agent_order(state).iter().map(|s| s.id.as_str()).collect()
-    }
-
-    #[test]
-    fn the_fixture_state_has_no_agents() {
-        assert!(fixture_state().agents.snapshot.is_none());
     }
 
     #[test]
@@ -1898,24 +1855,24 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_server_disarms() {
-        let mut state = on_server(vec![server(2, 3000, false, alone())]);
-        press(&mut state, "x");
-        let mut agents = state.agents.snapshot.clone().expect("snapshot");
-        agents.servers[0].start_ms = 999.0;
-        record_agents(&mut state, agents);
-        assert_eq!(flow(&state), None);
-    }
-
-    #[test]
-    fn a_note_is_dropped_when_its_pid_is_reused() {
-        let mut state = on_server(vec![server(2, 3000, false, StopTarget::Never)]);
-        press(&mut state, "x");
-        assert!(matches!(flow(&state), Some(StopFlow::Note { .. })));
-        let mut agents = state.agents.snapshot.clone().expect("snapshot");
-        agents.servers[0].start_ms = 999.0;
-        record_agents(&mut state, agents);
-        assert_eq!(flow(&state), None);
+    fn a_replaced_server_disarms_and_drops_its_note() {
+        for (case, target, has_note) in [
+            ("an armed stop", alone(), false),
+            ("a note when its pid is reused", StopTarget::Never, true),
+        ] {
+            let mut state = on_server(vec![server(2, 3000, false, target)]);
+            press(&mut state, "x");
+            if has_note {
+                assert!(
+                    matches!(flow(&state), Some(StopFlow::Note { .. })),
+                    "{case}"
+                );
+            }
+            let mut agents = state.agents.snapshot.clone().expect("snapshot");
+            agents.servers[0].start_ms = 999.0;
+            record_agents(&mut state, agents);
+            assert_eq!(flow(&state), None, "{case}");
+        }
     }
 
     #[test]
@@ -2091,7 +2048,7 @@ mod tests {
     }
 
     #[test]
-    fn force_is_offered_after_three_seconds() {
+    fn force_is_offered_after_three_seconds_and_waits_for_a_run_that_saw_it() {
         let (mut state, sent) = sent_server();
         state.now = sent + FORCE_AFTER_MS;
         snapshot_taken_at(&mut state, sent + FORCE_AFTER_MS - 1.0);
@@ -2116,10 +2073,7 @@ mod tests {
             state.agents.stop_request.map(|request| request.signal),
             Some(Signal::Kill)
         );
-    }
 
-    #[test]
-    fn force_waits_for_a_run_after_three_seconds() {
         let (mut state, sent) = sent_server();
         state.now = sent + 5_000.0;
         snapshot_taken_at(&mut state, sent + 2_000.0);

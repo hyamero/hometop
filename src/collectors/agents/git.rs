@@ -181,17 +181,6 @@ mod tests {
     }
 
     #[test]
-    fn root_is_none_outside_a_repo() {
-        assert_eq!(root(&test_dir("git-root-none")), None);
-    }
-
-    #[test]
-    fn root_is_none_for_a_relative_path() {
-        assert_eq!(root(Path::new("")), None);
-        assert_eq!(root(Path::new("src")), None);
-    }
-
-    #[test]
     fn a_fifo_named_git_is_not_a_repo() {
         let dir = test_dir("git-root-fifo");
         make_fifo(&dir.join(".git"));

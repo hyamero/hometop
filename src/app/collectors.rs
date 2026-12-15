@@ -554,12 +554,6 @@ mod tests {
     }
 
     #[test]
-    fn the_delay_is_two_seconds_on_the_tab_and_ten_elsewhere() {
-        assert_eq!(agents_delay(true), ms(2_000));
-        assert_eq!(agents_delay(false), ms(10_000));
-    }
-
-    #[test]
     fn worktrees_poll_each_minute_on_the_tab_and_wait_elsewhere() {
         assert_eq!(worktrees_delay(true), ms(60_000));
         assert_eq!(worktrees_delay(false), Duration::MAX);

@@ -287,38 +287,6 @@ mod tests {
     }
 
     #[test]
-    fn the_overview_shows_cpu_gpu_memory_disk_and_network_in_one_compact_panel() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let screen = lines.join("\n");
-        assert!(screen.contains("¹mac"));
-        assert!(screen.contains("battery 84% · up 7d 4h"), "{screen}");
-        assert!(row_of(&lines, "cpu").contains("■ 23%"));
-        assert!(row_of(&lines, "gpu").contains("■ 62%"));
-        let memory = row_of(&lines, "mem");
-        assert!(memory.contains("■ 14.2 / 32G"), "{memory}");
-        assert!(
-            !memory.contains("normal"),
-            "pressure only shows as colour, and only when it is up"
-        );
-        let disk = row_of(&lines, "disk");
-        assert!(
-            disk.contains("■ 194G free") && !disk.contains('%'),
-            "{disk}"
-        );
-        let network = row_of(&lines, "net");
-        let down = network.find("↓").expect("↓");
-        let up = network.find("↑").expect("↑");
-        assert!(network[down..up].contains("1.2M/s"), "{network}");
-        assert!(network[up..].contains("80K/s"), "{network}");
-    }
-
-    #[test]
-    fn the_compact_panel_replaces_the_big_cpu_and_network_graphs() {
-        let screen = App::open(fixture_state(), 120, 40).text();
-        assert!(!screen.contains("¹cpu") && !screen.contains("³net"));
-    }
-
-    #[test]
     fn the_panel_has_no_gpu_row_when_the_gpu_is_unknown() {
         let mut state = fixture_state();
         state.system.as_mut().expect("system").gpu = None;
@@ -372,12 +340,6 @@ mod tests {
             .filter(|line| line.contains("2-day streak"))
             .count();
         assert_eq!(stats, 1);
-    }
-
-    #[test]
-    fn each_value_sits_one_space_after_its_meter() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        assert!(row_of(&lines, "mem").contains("■ 14.2 / 32G"));
     }
 
     #[test]

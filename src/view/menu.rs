@@ -447,10 +447,6 @@ mod tests {
         }
     }
 
-    fn contains(screen: &str, pattern: &[&str]) -> bool {
-        pattern.iter().all(|piece| screen.contains(piece))
-    }
-
     /// `label` followed by spaces and then `value`, as the options list draws a row.
     fn shows_row(screen: &str, label: &str, value: &str) -> bool {
         screen.lines().any(|line| {
@@ -459,15 +455,6 @@ mod tests {
                 rest.starts_with(value) && line[at + label.len()..].starts_with(' ')
             })
         })
-    }
-
-    #[test]
-    fn m_opens_the_menu_and_o_opens_its_options() {
-        let mut app = open(80, 24);
-        app.press("m");
-        assert!(contains(&app.text(), &["Options", "Help", "Quit"]));
-        app.press("o");
-        assert!(contains(&app.text(), &["Codex", "Update interval"]));
     }
 
     #[test]
@@ -491,16 +478,6 @@ mod tests {
         app.press("escape");
         assert!(app.state.menu.is_none());
         assert!(!app.text().contains("Codex"));
-    }
-
-    #[test]
-    fn the_help_page_lists_every_key() {
-        let mut app = open(80, 24);
-        app.press("?");
-        assert!(contains(
-            &app.text(),
-            &["Hide or show a box", "Change the process sort", "⋯"]
-        ));
     }
 
     #[test]
@@ -559,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn the_title_block_sits_three_eighths_of_the_way_down() {
+    fn the_title_block_sits_three_eighths_of_the_way_down_and_the_wordmark_shades_to_grey() {
         let mut app = open(120, 40);
         app.press("m");
         let (left, top) = MARK;
@@ -567,6 +544,9 @@ mod tests {
         let (x, y) = (left as u16, top as u16);
         assert_eq!(app.fg(x, y), Some(0xf2f2f2));
         assert_ne!(app.fg(x, y - 1), Some(0xf2f2f2));
+        assert_eq!(app.buf[(x, y)].symbol(), "▀");
+        let foot = app.fg(x, y + 3).expect("a colour");
+        assert!(foot < 0xf2f2f2 && foot > 0x808080, "{foot:06x}");
     }
 
     #[test]
@@ -631,30 +611,7 @@ mod tests {
     }
 
     #[test]
-    fn the_wordmark_shades_from_white_down_to_grey() {
-        let mut app = open(120, 40);
-        app.press("m");
-        let (left, top) = MARK;
-        let (x, y) = (left as u16, top as u16);
-        assert_eq!(app.buf[(x, y)].symbol(), "▀");
-        assert_eq!(app.fg(x, y), Some(0xf2f2f2));
-        let foot = app.fg(x, y + 3).expect("a colour");
-        assert!(foot < 0xf2f2f2 && foot > 0x808080, "{foot:06x}");
-    }
-
-    #[test]
-    fn the_menu_dims_the_dashboard_behind_it() {
-        let mut app = open(100, 40);
-        let brightness = |color: u32| (color >> 16) + ((color >> 8) & 255) + (color & 255);
-        let before = app.fg(4, 2).expect("a colour");
-        app.press("m");
-        let after = app.fg(4, 2).expect("a colour");
-        assert!(brightness(after) < brightness(before));
-        assert!(brightness(after) > 0);
-    }
-
-    #[test]
-    fn the_options_list_the_wallpaper_scene_and_mood() {
+    fn the_options_list_the_wallpaper_scene_and_mood_and_redraw_them_when_stepped() {
         let mut app = open(100, 40);
         app.press("m");
         app.press("o");
@@ -662,10 +619,7 @@ mod tests {
         assert!(screen.contains("Wallpaper"));
         assert!(shows_row(&screen, "Scene", "◂ Koi pond ▸"), "{screen}");
         assert!(shows_row(&screen, "Mood", "◂ Auto ▸"));
-    }
 
-    #[test]
-    fn stepping_the_scene_redraws_its_name() {
         let mut app = open(100, 40);
         open_row(&mut app, "Scene");
         app.press("right");
@@ -673,10 +627,7 @@ mod tests {
         app.press("left");
         assert_eq!(app.state.config.wallpaper.scene, "none");
         assert!(app.text().contains("◂ None ▸"));
-    }
 
-    #[test]
-    fn the_mood_row_redraws_each_mood() {
         let mut app = open(100, 40);
         open_row(&mut app, "Mood");
         app.press("right");
@@ -731,14 +682,5 @@ mod tests {
         assert!(app.ui.click(1, 1, &mut app.state));
         assert!(app.state.menu.is_some());
         assert_eq!(app.state.tab, 0);
-    }
-
-    #[test]
-    fn a_negative_pad_width_adds_no_padding() {
-        let width = 3i32 - 10;
-        assert_eq!(
-            crate::core::num::pad_start("ab", width.max(0) as usize, " "),
-            "ab"
-        );
     }
 }

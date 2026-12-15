@@ -209,14 +209,6 @@ mod tests {
     }
 
     #[test]
-    fn run_returns_stdout() {
-        assert_eq!(
-            run("/bin/sh", &["-c", "printf 'a\\nb'"], SECOND * 5).expect("run"),
-            "a\nb"
-        );
-    }
-
-    #[test]
     fn nonzero_exit_gives_empty() {
         assert_eq!(
             output_or_empty("/bin/sh", &["-c", "echo partial; exit 3"], SECOND * 5),

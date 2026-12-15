@@ -130,15 +130,12 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_walk_gives_none() {
+    fn a_cancelled_walk_an_exhausted_budget_or_a_missing_folder_gives_none() {
         let root = test_dir("measure-cancel");
         fs::write(root.join("file"), b"x").unwrap();
         let cancel = AtomicBool::new(true);
         assert_eq!(disk_usage(&root, &budget(&cancel)), None);
-    }
 
-    #[test]
-    fn an_exhausted_budget_gives_none() {
         let root = test_dir("measure-budget");
         for name in ["a", "b", "c"] {
             fs::write(root.join(name), b"x").unwrap();
@@ -149,10 +146,7 @@ mod tests {
             ..budget(&cancel)
         };
         assert_eq!(disk_usage(&root, &tight), None);
-    }
 
-    #[test]
-    fn a_missing_folder_gives_none() {
         let cancel = AtomicBool::new(false);
         let gone = test_dir("measure-gone").join("nope");
         assert_eq!(disk_usage(&gone, &budget(&cancel)), None);

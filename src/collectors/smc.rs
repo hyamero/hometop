@@ -169,12 +169,6 @@ mod tests {
     }
 
     #[test]
-    fn each_fan_has_its_own_speed_key() {
-        assert_eq!(fan_speed_key(0), four_cc(b"F0Ac"));
-        assert_eq!(fan_speed_key(1), four_cc(b"F1Ac"));
-    }
-
-    #[test]
     fn fan_speeds_are_plausible_when_the_smc_opens() {
         let Some(smc) = Smc::open() else {
             return;

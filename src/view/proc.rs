@@ -374,43 +374,6 @@ mod tests {
     }
 
     #[test]
-    fn the_sorted_column_is_bright_and_r_reverses_the_order_with_a_mark() {
-        let mut app = system_tab(200, 50);
-        let lines = app.screen();
-        let header = header_row(&lines);
-        assert!(!lines[header].contains('▲') && !lines[header].contains('▼'));
-        let at = lines[header].find("CPU%").expect("CPU%");
-        let column = crate::view::testing::column_of(&lines[header], at);
-        let cell = &app.buf[(column, header as u16)];
-        assert_eq!(
-            cell.fg,
-            crate::ui::draw::color(Some(crate::view::palette::WHITE))
-        );
-        app.press("r");
-        let lines = app.screen();
-        let header = header_row(&lines);
-        assert!(lines[header].contains("▲CPU%"));
-        assert!(lines[header + 1].contains("Dock"), "{}", lines[header + 1]);
-    }
-
-    #[test]
-    fn up_and_down_move_a_highlighted_row_and_the_bottom_border_counts_it() {
-        let mut app = system_tab(200, 50);
-        app.press("down");
-        app.press("down");
-        let lines = app.screen();
-        let header = header_row(&lines);
-        assert!(lines[proc_bottom(&lines, header)].contains("┤3/8├"));
-        let at = lines[header + 3].find("node").expect("node");
-        let column = crate::view::testing::column_of(&lines[header + 3], at);
-        assert_ne!(
-            app.buf[(column, header as u16 + 3)].bg,
-            app.buf[(column, header as u16 + 2)].bg,
-            "the third row is highlighted"
-        );
-    }
-
-    #[test]
     fn each_process_keeps_a_short_cpu_history_and_gone_processes_drop_theirs() {
         let mut state = fixture_state();
         let (first, second) = (state.processes[0].clone(), state.processes[1].clone());

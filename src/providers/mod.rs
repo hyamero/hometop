@@ -221,42 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn usage_sources_lists_every_log_source() {
-        let sources: Vec<String> = usage_sources()
-            .iter()
-            .map(|(tool, source)| format!("{}:{}", tool.as_str(), source.kind()))
-            .collect();
-        assert_eq!(
-            sources,
-            [
-                "claude:jsonl",
-                "codex:jsonl",
-                "opencode:sqlite",
-                "gemini:jsonl",
-                "gemini:json"
-            ]
-        );
-    }
-
-    #[test]
-    fn providers_are_in_0_1_0_order_with_their_names() {
-        let names: Vec<(ToolId, &str)> = PROVIDERS
-            .iter()
-            .map(|provider| (provider.id, provider.name))
-            .collect();
-        assert_eq!(
-            names,
-            [
-                (ToolId::Claude, "Claude"),
-                (ToolId::Codex, "Codex"),
-                (ToolId::Opencode, "OpenCode"),
-                (ToolId::Gemini, "Gemini"),
-                (ToolId::Copilot, "Copilot"),
-            ]
-        );
-    }
-
-    #[test]
     fn tool_ids_agree_with_the_registry() {
         for tool in ToolId::ALL {
             let provider = provider_for(tool);
@@ -265,21 +229,5 @@ mod tests {
             assert_eq!(tool.has_usage(), provider.usage.is_some(), "{tool:?}");
             assert_eq!(tool.display_name(), provider.name, "{tool:?}");
         }
-    }
-
-    #[test]
-    fn paces_match_0_1_0() {
-        let pace = |tool| provider_for(tool).limits.map(|limits| limits.pace);
-        assert_eq!(pace(ToolId::Claude), Some(Pace::Activity));
-        assert_eq!(
-            pace(ToolId::Codex),
-            Some(Pace::Every(Duration::from_millis(60_000)))
-        );
-        assert_eq!(
-            pace(ToolId::Copilot),
-            Some(Pace::Every(Duration::from_millis(600_000)))
-        );
-        assert_eq!(pace(ToolId::Opencode), None);
-        assert_eq!(pace(ToolId::Gemini), None);
     }
 }

@@ -162,33 +162,53 @@ mod tests {
     }
 
     #[test]
-    fn a_full_pair_of_values_fills_every_dot() {
-        assert_eq!(columns(&[4.0, 4.0], 4.0, 1), ["⣿"]);
-    }
-
-    #[test]
-    fn zero_values_leave_the_cell_blank() {
-        assert_eq!(columns(&[0.0, 0.0], 4.0, 1), [" "]);
-    }
-
-    #[test]
-    fn a_half_value_fills_the_bottom_two_dots_of_its_own_column() {
-        assert_eq!(columns(&[2.0, 0.0], 4.0, 1), ["⡄"]);
-    }
-
-    #[test]
-    fn values_taller_than_one_row_spill_into_the_rows_above() {
-        assert_eq!(columns(&[8.0, 4.0], 8.0, 2), ["⡇", "⣿"]);
-    }
-
-    #[test]
-    fn an_odd_value_leaves_the_right_column_empty() {
-        assert_eq!(columns(&[4.0], 4.0, 1), ["⡇"]);
-    }
-
-    #[test]
-    fn a_nan_value_draws_no_dots() {
-        assert_eq!(columns(&[f64::NAN, 4.0], 4.0, 1), ["⢸"]);
+    fn braille_columns_fill_dots_by_value_and_leave_empty_ones_blank() {
+        for (case, values, ceiling, rows, expected) in [
+            (
+                "a full pair of values fills every dot",
+                &[4.0, 4.0][..],
+                4.0,
+                1,
+                &["⣿"][..],
+            ),
+            (
+                "zero values leave the cell blank",
+                &[0.0, 0.0][..],
+                4.0,
+                1,
+                &[" "][..],
+            ),
+            (
+                "a half value fills the bottom two dots of its own column",
+                &[2.0, 0.0][..],
+                4.0,
+                1,
+                &["⡄"][..],
+            ),
+            (
+                "values taller than one row spill into the rows above",
+                &[8.0, 4.0][..],
+                8.0,
+                2,
+                &["⡇", "⣿"][..],
+            ),
+            (
+                "an odd value leaves the right column empty",
+                &[4.0][..],
+                4.0,
+                1,
+                &["⡇"][..],
+            ),
+            (
+                "a nan value draws no dots",
+                &[f64::NAN, 4.0][..],
+                4.0,
+                1,
+                &["⢸"][..],
+            ),
+        ] {
+            assert_eq!(columns(values, ceiling, rows), expected, "{case}");
+        }
     }
 
     #[test]

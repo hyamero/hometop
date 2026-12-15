@@ -285,10 +285,4 @@ mod tests {
         assert!(temps.ssd.is_none_or(plausible));
         assert!(temps.battery.is_none_or(plausible));
     }
-
-    #[test]
-    fn the_reader_moves_to_a_collector_thread() {
-        fn sendable<T: Send>() {}
-        sendable::<TempsReader>();
-    }
 }

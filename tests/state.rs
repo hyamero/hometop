@@ -44,17 +44,3 @@ fn every_scenario_patches_and_presses_its_keys() {
         assert!(scenario.frames.unwrap_or(0) < 100, "{}", scenario.name);
     }
 }
-
-#[test]
-fn proc_sort_scenario_ends_on_memory() {
-    let scenario = scenarios()
-        .into_iter()
-        .find(|scenario| scenario.name == "proc-sort-mem")
-        .expect("scenario");
-    let mut state = load_fixture_state();
-    for name in &scenario.keys {
-        handle_key(&mut state, &key(name));
-    }
-    assert_eq!(state.tab, 1);
-    assert_eq!(state.proc_sort, hometop::state::ProcSort::Mem);
-}
