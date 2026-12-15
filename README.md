@@ -5,9 +5,15 @@ doing, what your coding agents are up to, how close you are to the plan limits
 of the AI coding tools you use, how many tokens you spent (with the
 API-equivalent cost), and your GitHub contribution grid.
 
+![hometop moving through its Overview, Agents and System tabs](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/demo.webp)
+
 ```sh
 npx hometop
 ```
+
+To look around first, `npx hometop --demo` runs every tab on made-up data. It
+reads nothing from your machine but `HOMETOP_NAME`, saves nothing, and its
+actions do nothing.
 
 ## What it shows
 
@@ -17,21 +23,38 @@ bottom lists every box on the tab, so you can see what you hid (struck through)
 and which key brings it back. A box marked `⋯` has no room at this terminal
 size.
 
-- **Overview**: `¹mac` (CPU, GPU, memory, network and disk, with temperatures),
-  `²ai` (each tool's limit meters and resets), `³tokens` (tokens per day), and
-  `⁴github` (the contribution grid, with today, the week, streaks and the busiest
-  day beside it when there's room).
-- **System**: `¹cpu` (history and every core), `²mem`, `³net`, `⁴disks`, and
-  `⁵proc` (the process list).
-- **Agents**: `¹agents` (every running session, grouped by whether it needs
-  you, looks stuck or is working, with how full its context is), `²session`
-  (the selected row in detail), `³servers` (local dev servers, with the stale
-  ones whose agent ended or that were left orphaned), `⁴worktrees` (git
-  worktrees by disk size, marked when they have uncommitted changes, are merged,
-  locked, missing or in use), `⁵limits` (every window each tool reports), and
-  `⁶history` (30 days of tokens and cost per model).
+### Overview
 
-AI tools appear when hometop finds them:
+`¹mac` (CPU, GPU, memory and disk meters, the network, today's streak and
+tokens, and temperatures, beside the wallpaper), `²agents` (the sessions that
+need you first, then each tool's limit meters), `³tokens` (tokens per day), and
+`⁴github` (the contribution grid, with today, the week, streaks and the busiest
+day beside it when there's room). `⁵` hides the wallpaper.
+
+![The Overview tab](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/overview.png)
+
+### Agents
+
+`¹agents` (every running session, grouped by whether it needs you, looks stuck
+or is working, with how full its context is, and the picked row's folder,
+branch and actions under the table), `²limits` (every window each tool
+reports), `³servers` (local dev servers, with the stale ones whose agent ended
+or that were left orphaned), `⁴worktrees` (git worktrees by disk size, marked
+when they have uncommitted changes, are merged, locked, missing or in use), and
+`⁵history` (30 days of tokens and cost per model).
+
+![The Agents tab](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/agents.png)
+
+### System
+
+`¹cpu` (history and every core), `²gpu`, `³mem`, `⁴disks` (space and io for each
+volume, with the SSD and battery readings), `⁵proc` (the process list) and `⁶net`.
+
+![The System tab](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/system.png)
+
+### AI tools
+
+Each tool appears when hometop finds it:
 
 | Tool | Plan limits | Token usage |
 | --- | --- | --- |
@@ -57,10 +80,9 @@ is what the tokens would cost on the API, not what your subscription costs.
 
 ## Make it yours
 
-hometop greets you in the header and, when the terminal is wide enough, writes
-your name in big pixel letters in the Overview's `mac` box. The name is your
-GitHub login (from `gh`), or your macOS username when `gh` isn't signed in. To
-use another name:
+hometop greets you by name, over the wallpaper in the Overview's `mac` box and
+in the header on the other tabs. The name is your GitHub login (from `gh`), or
+your username when `gh` isn't signed in. To use another name:
 
 ```sh
 HOMETOP_NAME=dale npx hometop
@@ -81,7 +103,9 @@ HOMETOP_NAME=dale npx hometop
 | `↑` / `↓` | Select a process (System tab) |
 | `r` | Reverse the process order (System tab) |
 | `↑` / `↓`, `j` / `k`, `Home` / `End` | Select an agent, server or worktree (Agents tab) |
-| `x` | Stop the selected dev server; press `x` again to confirm, `Esc` to cancel (Agents tab) |
+| `Enter` | Jump to the picked agent's terminal: its tmux or Rex pane, or its Terminal or iTerm2 tab (Agents tab) |
+| `f` / `c` | Open or copy the picked row's folder (Agents tab) |
+| `x` | Stop the picked dev server or remove the picked worktree; press `x` again to confirm, `Esc` to cancel (Agents tab) |
 | `q`, `Ctrl-C` | Quit |
 
 Charts and contribution days show details when you hover them.
@@ -196,8 +220,10 @@ machine. It never reads credentials or tokens, and it makes no model requests.
 On the Agents tab it lists your own processes' listening ports without any
 helper program, and asks `git` about worktrees read-only, with optional locks
 off and the repo's own hooks, fsmonitor and fetches disabled. It stops a dev
-server only when you press `x` twice, and never removes a worktree: the
-detail view shows the `git worktree remove` command for you to run.
+server or removes a worktree only when you press `x` twice. A worktree is
+removed with plain `git worktree remove`, never `--force`, and hometop refuses
+when it is locked, detached, in use by an agent or server, or has uncommitted
+changes.
 Its own cache lives in `~/.cache/hometop`.
 
 ## Development
@@ -207,6 +233,7 @@ cargo build && target/debug/hometop   # run from source
 cargo test                   # tests, including the 0.1.0 golden fixtures
 cargo clippy --all-targets -- -D warnings
 python3 -I scripts/bench.py out.json -- target/release/hometop   # CPU, memory and startup
+scripts/record-demo.sh       # re-record the README's demo and screenshots from --demo
 ```
 
 `.cargo/config.toml` sets `TZ=UTC` for every cargo command, overriding your
