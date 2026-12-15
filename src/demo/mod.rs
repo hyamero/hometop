@@ -27,6 +27,7 @@ use crate::state::{
     Github, HISTORY_LENGTH, LimitsState, State, initial_state, record_agents, record_processes,
     record_system, record_temps, record_worktrees,
 };
+use crate::wallpaper::mood::MoodSetting;
 
 /// The made-up account the dashboard greets.
 pub const ACCOUNT: &str = "octo";
@@ -37,14 +38,16 @@ const AGENTS_EVERY: i64 = 2;
 const LIMITS_EVERY: i64 = 10;
 const WORKTREES_EVERY: i64 = 60;
 
-/// The dashboard as it opens in the demo: default settings, every tool found, and two minutes of
-/// history already drawn. `name` is `HOMETOP_NAME`, which still names the owner.
+/// The dashboard as it opens in the demo: default settings with a night wallpaper, every tool
+/// found, and two minutes of history already drawn. `name` is `HOMETOP_NAME`, which still names the owner.
 pub fn state(origin: f64, name: Option<String>) -> State {
     let owner = Owner {
         override_name: name,
         account: ACCOUNT.to_string(),
     };
-    let mut state = initial_state(origin, owner, default_config());
+    let mut config = default_config();
+    config.wallpaper.mood = MoodSetting::Night;
+    let mut state = initial_state(origin, owner, config);
     state.detected = ToolId::ALL.to_vec();
     state.temps_readable = true;
     state.os_name = "mac";
@@ -205,6 +208,14 @@ mod tests {
         let snapshot = state.agents.snapshot.as_ref().expect("agents");
         assert!(snapshot.sessions.len() >= 6 && !snapshot.finished_today.is_empty());
         assert!(!snapshot.servers.is_empty() && !state.worktrees.is_empty());
+    }
+
+    #[test]
+    fn the_wallpaper_is_night() {
+        assert_eq!(
+            state(ORIGIN, None).config.wallpaper.mood,
+            MoodSetting::Night
+        );
     }
 
     #[test]
