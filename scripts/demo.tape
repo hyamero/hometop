@@ -1,5 +1,5 @@
 # The README's demo and screenshots, drawn by `hometop --demo` so no real data shows.
-# Re-record from the repo root (needs vhs, gif2webp and the JetBrains Mono font):
+# Re-record from the repo root (needs vhs, ffmpeg, gif2webp and the JetBrains Mono font):
 #   scripts/record-demo.sh
 
 Output .github/assets/demo.gif
@@ -22,7 +22,7 @@ Set CursorBlink false
 Set Theme { "name": "hometop", "background": "#000000", "foreground": "#d4d4d4", "cursor": "#000000", "selection": "#333333", "black": "#000000", "red": "#e06c75", "green": "#6cbf84", "yellow": "#e5c07b", "blue": "#7aa2f7", "magenta": "#c678dd", "cyan": "#56b6c2", "white": "#d4d4d4", "brightBlack": "#5c5c5c", "brightRed": "#e06c75", "brightGreen": "#6cbf84", "brightYellow": "#e5c07b", "brightBlue": "#7aa2f7", "brightMagenta": "#c678dd", "brightCyan": "#56b6c2", "brightWhite": "#f2f2f2" }
 
 Hide
-Type "clear && COLORTERM=truecolor exec target/release/hometop --demo"
+Type "clear && COLORTERM=truecolor HOMETOP_NAME=hyamero exec target/release/hometop --demo"
 Enter
 Sleep 2s
 Show
