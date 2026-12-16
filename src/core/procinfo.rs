@@ -205,6 +205,28 @@ mod tests {
         assert!(found, "child {} not listed under {}", child.id(), own_pid());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_whose_name_is_not_utf8_is_listed() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::process::CommandExt;
+        let sleep = crate::core::paths::which_on(&std::env::var("PATH").unwrap(), "sleep")
+            .expect("sleep on PATH");
+        let link = crate::core::test_dir("procinfo-name")
+            .join(std::ffi::OsStr::from_bytes(b"sleepy-\xe6\x97\xa5\xe6\x97"));
+        std::os::unix::fs::symlink(sleep, &link).expect("link sleep");
+        let mut child = Command::new(&link)
+            .arg0("sleep")
+            .arg("5")
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("spawn sleep");
+        let found = live().list().into_iter().any(|proc| proc.pid == child.id());
+        child.kill().expect("kill sleep");
+        child.wait().expect("reap sleep");
+        assert!(found, "child {} not listed", child.id());
+    }
+
     #[test]
     fn open_files_include_a_file_this_process_holds() {
         let path = crate::core::test_dir("procinfo-open").join("held.txt");

@@ -2,11 +2,10 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::time::Instant;
 
 use super::linux_parse::{cpu_percent, user_names};
-use crate::core::procinfo::linux::{clock_ticks, pids};
+use crate::core::procinfo::linux::{clock_ticks, owner, pids, read_text};
 use crate::core::procinfo::linux_parse::{cmdline, stat};
 use crate::state::Proc;
 
@@ -55,8 +54,8 @@ impl ProcessLister {
             .into_iter()
             .filter_map(|pid| {
                 let dir = format!("/proc/{pid}");
-                let stat = stat(&std::fs::read_to_string(format!("{dir}/stat")).ok()?)?;
-                let uid = std::fs::metadata(&dir).ok()?.uid();
+                let stat = stat(&read_text(format!("{dir}/stat"))?)?;
+                let uid = owner(dir.as_ref())?;
                 let ticks = stat.utime + stat.stime;
                 times.insert(pid, ticks);
                 let cpu = self.previous.get(&pid).map_or(0.0, |&before| {
