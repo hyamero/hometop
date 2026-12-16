@@ -624,7 +624,7 @@ mod tests {
         assert_eq!(top("┤¹mac├"), 2);
         assert_eq!(top("┤²agents├"), top("┤³tokens"));
         assert_eq!(top("┤⁶proc├"), top("┤⁷servers · worktrees├"));
-        assert_eq!((top("┤²agents├"), top("┤⁶proc├")), (23, 31));
+        assert_eq!((top("┤²agents├"), top("┤⁶proc├")), (20, 28));
         assert_eq!(github_rows(&lines), (49, 60));
     }
 
@@ -639,21 +639,21 @@ mod tests {
     }
 
     #[test]
-    fn the_window_spans_the_mac_box_at_twice_the_scenes_size_over_the_meters_side_by_side() {
+    fn the_window_spans_the_mac_box_in_the_fine_canvas_shape_over_the_meters_side_by_side() {
         let lines = App::open(fixture_state(), 120, 62).screen();
-        assert_eq!(window_size(&lines), (116, 16));
+        assert_eq!(window_size(&lines), (116, 13));
         let cpu = position(&lines, 0, |line| line.contains(" cpu "));
-        assert_eq!(cpu, 3 + 16, "right under the window");
+        assert_eq!(cpu, 3 + 13, "right under the window");
         for (meter, next) in [("23%", "gpu"), ("62%", "mem"), ("14.2/32G", "disk")] {
             assert!(followed_by(&lines[cpu], meter, next), "{}", lines[cpu]);
         }
     }
 
     #[test]
-    fn a_shorter_screen_crops_the_window_and_keeps_the_boxes_under_it() {
+    fn at_120x40_the_whole_window_fits_with_every_box_but_proc_and_servers_under_it() {
         let lines = App::open(fixture_state(), 120, 40).screen();
-        assert_eq!(window_size(&lines), (116, 15));
-        assert_eq!(github_rows(&lines), (29, 38));
+        assert_eq!(window_size(&lines), (116, 13));
+        assert_eq!(github_rows(&lines), (28, 38));
     }
 
     #[test]

@@ -18,10 +18,11 @@ use crate::wallpaper::scenes::{Scene, Scenes};
 use crate::wallpaper::set;
 use crate::wallpaper::steady::Steady;
 
-pub const WINDOW_COLUMNS: i32 = set::WIDTH as i32;
-pub const WINDOW_ROWS: i32 = set::HEIGHT as i32 / 2;
+/// The window's shape: the fine canvas, two pixels to a row.
+pub const WINDOW_COLUMNS: i32 = set::FINE_WIDTH as i32;
+pub const WINDOW_ROWS: i32 = set::FINE_HEIGHT as i32 / 2;
 
-/// The rows a window `columns` wide takes to keep the scenes' shape.
+/// The rows a window `columns` wide takes to keep the fine canvas's shape.
 pub fn window_rows(columns: i32) -> i32 {
     WINDOW_ROWS * columns / WINDOW_COLUMNS
 }
@@ -109,9 +110,9 @@ impl Default for WallpaperView {
     }
 }
 
-/// How a window shows a scene: painted at the scenes' own width, or finer when the window is that
-/// many times wider and the scene can, each pixel widened to fill the window, the picture kept
-/// against the window's bottom edge so a short window keeps the ground.
+/// How a window shows a scene: painted at the scenes' own width, or on the fine canvas when the
+/// window is that wide and the scene paints it, each pixel widened to fill the window, the picture
+/// kept against the window's bottom edge so a short window keeps the ground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fit {
     /// The canvas the scene paints, in pixels.
@@ -123,11 +124,15 @@ struct Fit {
 }
 
 impl Fit {
-    fn new(rect: Rect, finest: f64) -> Fit {
+    fn new(rect: Rect, fine: bool) -> Fit {
         let columns = usize::from(rect.width).max(1);
         let rows = usize::from(rect.height) * 2;
-        let fine = set::scaled(set::WIDTH, finest);
-        let width = columns.min(if columns >= fine { fine } else { set::WIDTH });
+        let widest = if fine && columns >= set::FINE_WIDTH {
+            set::FINE_WIDTH
+        } else {
+            set::WIDTH
+        };
+        let width = columns.min(widest);
         Fit {
             width,
             height: (rows * width).div_ceil(columns),
@@ -239,7 +244,7 @@ impl WallpaperView {
         };
         self.mood = Some(mood);
         self.mood_at = state.now;
-        let fit = Fit::new(rect, scene.finest());
+        let fit = Fit::new(rect, scene.paints_fine());
         let (width, height) = (fit.width, fit.height);
         let fits = self
             .canvas
@@ -335,8 +340,8 @@ mod tests {
 
     /// The window's cells as (upper, lower) colours.
     fn window_colors(app: &App) -> Vec<(Option<u32>, Option<u32>)> {
-        let rows = TOP..TOP + WINDOW_ROWS as u16;
-        rows.flat_map(|y| (LEFT..LEFT + WINDOW_COLUMNS as u16).map(move |x| (x, y)))
+        let rows = TOP..TOP + ROWS_AT_120;
+        rows.flat_map(|y| (LEFT..LEFT + COLUMNS_AT_120).map(move |x| (x, y)))
             .map(|(x, y)| (app.fg(x, y), app.bg(x, y)))
             .collect()
     }
@@ -442,7 +447,7 @@ mod tests {
 
     #[test]
     fn a_window_twice_the_scenes_size_paints_it_at_its_own_size_and_doubles_each_pixel() {
-        let (buf, size) = draw_places(2 * WINDOW_COLUMNS as u16, 2 * WINDOW_ROWS as u16);
+        let (buf, size) = draw_places(2 * set::WIDTH as u16, set::HEIGHT as u16);
         assert_eq!(size, (set::WIDTH, set::HEIGHT));
         let place = |column: u32, row: u32| Some(column << 8 | row);
         for (x, y) in [(0, 0), (1, 0), (2, 1), (51, 5), (90, 7)] {
@@ -463,30 +468,30 @@ mod tests {
 
     #[test]
     fn a_wider_window_cut_short_paints_a_canvas_as_short_at_the_same_scale() {
-        let (buf, size) = draw_places(2 * WINDOW_COLUMNS as u16, 4);
+        let (buf, size) = draw_places(2 * set::WIDTH as u16, 4);
         assert_eq!(size, (set::WIDTH, 4));
         let rows: Vec<_> = (0..2).map(|y| rgb_of(buf[(0, y)].fg)).collect();
         assert_eq!(rows, [Some(0), Some(1)]);
     }
 
-    /// At 120 columns the window spans the mac box, twice the scenes' width and height.
-    const DOUBLED_ROWS: u16 = 2 * WINDOW_ROWS as u16;
+    /// At 120 columns the window spans the mac box: twice the scenes' width, and as many rows as
+    /// keep the fine canvas's shape.
+    const COLUMNS_AT_120: u16 = 116;
+    const ROWS_AT_120: u16 = 13;
+    /// The scenes' top rows a window that short leaves out, keeping their bottom.
+    const CROPPED: usize = set::HEIGHT - ROWS_AT_120 as usize;
 
     #[test]
-    fn the_scene_fills_the_mac_window_at_twice_its_size() {
+    fn the_scene_fills_the_mac_window_at_twice_its_size_keeping_its_bottom() {
         let app = open_scene("ice", MoodSetting::Day);
         let frame = set::paint(4, false, 0.0);
-        let bottom = TOP + DOUBLED_ROWS - 1;
-        let fourth_row = frame[3 * set::WIDTH];
+        let bottom = TOP + ROWS_AT_120 - 1;
         let shown = TOP + 3;
+        let row = frame[(3 + CROPPED) * set::WIDTH];
         assert_eq!(symbol(&app, LEFT, shown), "▀");
-        assert_eq!(app.fg(LEFT, shown), Some(fourth_row));
-        assert_eq!(app.bg(LEFT, shown), Some(fourth_row));
-        assert_eq!(
-            app.fg(LEFT + 1, shown),
-            Some(fourth_row),
-            "a pixel two cells wide"
-        );
+        assert_eq!(app.fg(LEFT, shown), Some(row));
+        assert_eq!(app.bg(LEFT, shown), Some(row));
+        assert_eq!(app.fg(LEFT + 1, shown), Some(row), "a pixel two cells wide");
         assert_eq!(
             app.bg(LEFT, bottom),
             Some(PANEL),
@@ -500,12 +505,15 @@ mod tests {
 
     #[test]
     fn a_scene_that_paints_finer_gets_the_finer_canvas_only_once_the_window_is_that_much_wider() {
-        let window = |columns: u16| Rect::new(0, 0, columns, WINDOW_ROWS as u16 * 2);
-        let wide = Fit::new(window(2 * WINDOW_COLUMNS as u16), 1.5);
-        assert_eq!((wide.width, wide.height), (87, 24));
-        assert_eq!(Fit::new(window(87), 1.5).width, 87);
-        assert_eq!(Fit::new(window(86), 1.5).width, set::WIDTH);
-        let plain = Fit::new(window(2 * WINDOW_COLUMNS as u16), 1.0);
+        let window = |columns: u16| Rect::new(0, 0, columns, window_rows(columns.into()) as u16);
+        let wide = Fit::new(window(COLUMNS_AT_120), true);
+        assert_eq!(
+            (wide.width, wide.height),
+            (set::FINE_WIDTH, set::FINE_HEIGHT)
+        );
+        assert_eq!(Fit::new(window(87), true).width, 87);
+        assert_eq!(Fit::new(window(86), true).width, set::WIDTH);
+        let plain = Fit::new(window(COLUMNS_AT_120), false);
         assert_eq!(plain.width, set::WIDTH);
     }
 
@@ -523,8 +531,8 @@ mod tests {
         );
         let pixels = vec![0xffffff; set::WIDTH * set::HEIGHT];
         let fit = Fit::new(
-            Rect::new(0, 0, WINDOW_COLUMNS as u16, WINDOW_ROWS as u16),
-            1.0,
+            Rect::new(0, 0, set::WIDTH as u16, set::HEIGHT as u16 / 2),
+            false,
         );
         let picture = Picture {
             pixels: &pixels,
@@ -550,7 +558,7 @@ mod tests {
         assert_eq!(app.fg(LEFT + 2, TOP + 1), Some(WHITE));
         assert_eq!(app.fg(LEFT + 2, TOP + 2), Some(DATE));
         let frame = set::paint(4, true, 0.0);
-        let behind = frame[set::WIDTH + 1];
+        let behind = frame[(1 + CROPPED) * set::WIDTH + 1];
         assert_eq!(app.bg(LEFT + 2, TOP + 1), Some(mix(behind, behind, 0.5)));
     }
 
@@ -559,7 +567,10 @@ mod tests {
         let day = open_scene("ringed", MoodSetting::Day);
         let night = open_scene("ringed", MoodSetting::Night);
         let frame = set::paint(2, true, 0.0);
-        assert_eq!(night.fg(LEFT, TOP + 7), Some(frame[7 * set::WIDTH]));
+        assert_eq!(
+            night.fg(LEFT, TOP + 5),
+            Some(frame[(5 + CROPPED) * set::WIDTH])
+        );
         assert_ne!(window_colors(&day), window_colors(&night));
     }
 
@@ -672,8 +683,8 @@ mod tests {
         canvas.fill(0x336699);
         grade(&mut canvas, mood);
         assert_eq!(app.fg(LEFT + 114, TOP), Some(canvas.pixels[0]));
-        let rows = 2 * DOUBLED_ROWS as usize;
-        let last = DOUBLED_ROWS - 1;
+        let rows = 2 * ROWS_AT_120 as usize;
+        let last = ROWS_AT_120 - 1;
         assert_eq!(
             app.fg(LEFT, TOP + last),
             Some(mix(canvas.pixels[0], PANEL, sink(rows - 2, rows)))

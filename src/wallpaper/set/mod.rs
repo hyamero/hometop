@@ -104,28 +104,20 @@ pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
 
 pub use koi::Pond;
 
-/// How many times finer than `WIDTH` × `HEIGHT` scene `scene` can paint.
-pub fn finest(scene: usize) -> f64 {
-    if scene.is_multiple_of(SCENES.len()) {
-        koi::FINEST
-    } else {
-        1.0
-    }
-}
+/// The finer canvas a scene paints once the window is at least as wide: half again the scenes'
+/// width, and a little shorter than half again their height.
+pub const FINE_WIDTH: usize = 87;
+pub const FINE_HEIGHT: usize = 20;
 
-/// `length` pixels painted `scale` times finer.
-pub fn scaled(length: usize, scale: f64) -> usize {
-    (length as f64 * scale).round() as usize
+/// Whether scene `scene` paints the fine canvas.
+pub fn paints_fine(scene: usize) -> bool {
+    scene.is_multiple_of(SCENES.len())
 }
 
 impl Pond {
-    /// Row-major colours as `0xRRGGBB`, `width()` pixels to a row.
+    /// Row-major `FINE_WIDTH` × `FINE_HEIGHT` colours as `0xRRGGBB`.
     pub fn paint(&mut self, night: bool, seconds: f64) -> Vec<u32> {
         packed(&self.frame(night, seconds))
-    }
-
-    pub fn width(&self) -> usize {
-        self.size().0
     }
 }
 

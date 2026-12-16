@@ -130,10 +130,10 @@ Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 
 On the Overview, an animated pixel scene fills a window across the mac box,
 above the meters, with your greeting and the date over it. Its bottom sinks
-into the box, so the meters sit on it with no edge. The window spans the box,
-scaling the scene up and growing taller to keep its shape: twice the scene's
-size at 120 columns. From 87 columns the koi pond paints half again the detail
-instead of only widening its pixels. On a
+into the box, so the meters sit on it with no edge. The window spans the box
+and grows taller with it, 116 by 13 at 120 columns. From 87 columns the koi
+pond paints half again the detail instead of only widening its pixels; the
+other scenes widen theirs and keep their bottom. On a
 shorter terminal it is cropped, and when even a few rows won't fit it steps
 aside. On a terminal too narrow for the meters side by side, they stack under
 the window. Box 5 hides it. Pick it under

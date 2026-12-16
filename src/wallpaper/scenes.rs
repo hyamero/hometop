@@ -15,10 +15,10 @@ pub trait Scene {
     fn graded(&self) -> bool {
         true
     }
-    /// How many times finer than the built-in scenes' size it can paint, given a canvas that
-    /// many times wider.
-    fn finest(&self) -> f64 {
-        1.0
+    /// Whether it paints `set::FINE_WIDTH` × `set::FINE_HEIGHT` on a window at least that wide,
+    /// rather than the built-in scenes' own size.
+    fn paints_fine(&self) -> bool {
+        false
     }
     /// Lanterns and other lights, drawn after grading so night does not dim them.
     fn lights(&mut self, _canvas: &mut Canvas, _seconds: f64, _mood: Mood) {}
@@ -46,15 +46,11 @@ struct Painting {
 impl Painting {
     /// The frame for a canvas `width` pixels wide, finer when it is wide enough, and its width.
     fn frame(&mut self, width: usize, night: bool, seconds: f64) -> (Vec<u32>, usize) {
-        let scale = set::finest(self.index);
-        if scale == 1.0 || width < set::scaled(set::WIDTH, scale) {
+        if !set::paints_fine(self.index) || width < set::FINE_WIDTH {
             return (set::paint(self.index, night, seconds), set::WIDTH);
         }
-        let pond = match &mut self.pond {
-            Some(pond) if pond.scale() == scale => pond,
-            slot => slot.insert(set::Pond::new(scale)),
-        };
-        (pond.paint(night, seconds), pond.width())
+        let pond = self.pond.get_or_insert_with(set::Pond::new);
+        (pond.paint(night, seconds), set::FINE_WIDTH)
     }
 }
 
@@ -67,8 +63,8 @@ impl Scene for Painting {
         set::SCENES[self.index].name
     }
 
-    fn finest(&self) -> f64 {
-        set::finest(self.index)
+    fn paints_fine(&self) -> bool {
+        set::paints_fine(self.index)
     }
 
     fn draw(&mut self, canvas: &mut Canvas, seconds: f64, mood: Mood) {
@@ -242,19 +238,18 @@ mod tests {
     }
 
     #[test]
-    fn the_koi_pond_paints_finer_only_on_a_canvas_half_again_the_scenes_width() {
+    fn the_koi_pond_paints_the_fine_canvas_only_once_it_is_that_wide() {
         let mut scenes = Scenes::new();
         let koi = scenes.find("koi").expect("koi");
-        assert_eq!(koi.finest(), 1.5);
-        let mut narrow = Canvas::new(86, set::HEIGHT);
+        assert!(koi.paints_fine());
+        let mut narrow = Canvas::new(set::FINE_WIDTH - 1, set::HEIGHT);
         koi.draw(&mut narrow, 3.0, light(1.0));
         let frame = set::paint(0, false, 3.0);
         assert_eq!(narrow.pixels[..set::WIDTH], frame[..set::WIDTH]);
-        let mut wide = Canvas::new(87, 24);
+        let mut wide = Canvas::new(set::FINE_WIDTH, set::FINE_HEIGHT);
         koi.draw(&mut wide, 3.0, light(1.0));
-        assert_eq!(wide.pixels, set::Pond::new(1.5).paint(false, 3.0));
-        let ice = scenes.find("ice").expect("ice");
-        assert_eq!(ice.finest(), 1.0);
+        assert_eq!(wide.pixels, set::Pond::new().paint(false, 3.0));
+        assert!(!scenes.find("ice").expect("ice").paints_fine());
     }
 
     #[test]

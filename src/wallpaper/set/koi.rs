@@ -336,44 +336,46 @@ pub(super) fn frame(night: bool, t: f64) -> Vec<Rgb> {
     px
 }
 
-/// How many times finer than the frame the pond paints when the window has room.
-pub(super) const FINEST: f64 = 1.5;
+/// The fine canvas holds the frame half again as wide and as tall; the rows that do not fit are
+/// cut evenly from its top and bottom, so the pond keeps its proportions.
+const FINE_SCALE: f64 = FINE_WIDTH as f64 / WIDTH as f64;
 
-/// The pixels of a fine pond `scale` times the frame's size, as the frame's coordinates of
-/// their centres.
+/// The fine canvas's pixels, as the frame's coordinates of their centres.
 struct Grid {
-    scale: f64,
     width: usize,
     height: usize,
+    /// How far down the frame the canvas's top edge sits.
+    top: f64,
 }
 
 impl Grid {
-    fn new(scale: f64) -> Grid {
+    fn new() -> Grid {
+        let cut = HEIGHT as f64 * FINE_SCALE - FINE_HEIGHT as f64;
         Grid {
-            scale,
-            width: scaled(WIDTH, scale),
-            height: scaled(HEIGHT, scale),
+            width: FINE_WIDTH,
+            height: FINE_HEIGHT,
+            top: cut / 2.0 / FINE_SCALE,
         }
     }
 
     fn centre(&self, i: usize, j: usize) -> (f64, f64) {
-        let s = self.scale;
-        ((i as f64 + 0.5) / s, (j as f64 + 0.5) / s)
+        let s = FINE_SCALE;
+        ((i as f64 + 0.5) / s, (j as f64 + 0.5) / s + self.top)
     }
 
-    /// The fine pixels whose centres may fall between `lo` and `hi` along an axis `count` long.
-    fn span(&self, lo: f64, hi: f64, count: usize) -> std::ops::Range<usize> {
-        let s = self.scale;
-        let from = (lo * s).floor().max(0.0) as usize;
-        let to = ((hi * s).ceil().max(0.0) as usize).min(count);
+    /// The fine pixels whose centres may fall between frame coordinates `lo` and `hi`, on an
+    /// axis `count` long whose first pixel starts at frame coordinate `start`.
+    fn span(lo: f64, hi: f64, start: f64, count: usize) -> std::ops::Range<usize> {
+        let from = ((lo - start) * FINE_SCALE).floor().max(0.0) as usize;
+        let to = (((hi - start) * FINE_SCALE).ceil().max(0.0) as usize).min(count);
         from..to.max(from)
     }
 
     /// Calls `each` with the index and centre of every fine pixel in the box around `x0..x1`,
     /// `y0..y1`.
     fn each_in(&self, x: (f64, f64), y: (f64, f64), mut each: impl FnMut(usize, f64, f64)) {
-        for j in self.span(y.0, y.1, self.height) {
-            for i in self.span(x.0, x.1, self.width) {
+        for j in Grid::span(y.0, y.1, self.top, self.height) {
+            for i in Grid::span(x.0, x.1, 0.0, self.width) {
                 let (cx, cy) = self.centre(i, j);
                 each(j * self.width + i, cx, cy);
             }
@@ -382,7 +384,7 @@ impl Grid {
 }
 
 /// The koi pond painted finer than the frame: the same shapes sampled at more points, with
-/// petals as ellipses, fins as thin fans, eyes, and veined, notched pads. The bed and the pads
+/// petals as ellipses, fins as thin fans, and veined, notched pads. The bed and the pads
 /// never move, so they are painted once for each size and light.
 pub struct Pond {
     grid: Grid,
@@ -393,14 +395,20 @@ pub struct Pond {
     water_at: Option<f64>,
 }
 
+impl Default for Pond {
+    fn default() -> Pond {
+        Pond::new()
+    }
+}
+
 /// The light on the water drifts so slowly that it steps only this many times a second, while the
 /// koi swims at the wallpaper's full rate.
 const SURFACE_STEPS: f64 = 4.0;
 
 impl Pond {
-    pub fn new(scale: f64) -> Pond {
+    pub fn new() -> Pond {
         Pond {
-            grid: Grid::new(scale),
+            grid: Grid::new(),
             night: None,
             bed: Vec::new(),
             pads: Vec::new(),
@@ -409,21 +417,13 @@ impl Pond {
         }
     }
 
-    pub(super) fn size(&self) -> (usize, usize) {
-        (self.grid.width, self.grid.height)
-    }
-
-    pub fn scale(&self) -> f64 {
-        self.grid.scale
-    }
-
     fn keep_still(&mut self, night: bool) {
         if self.night == Some(night) {
             return;
         }
         self.night = Some(night);
         let grid = &self.grid;
-        let s = grid.scale;
+        let s = FINE_SCALE;
         let mut bed = Vec::with_capacity(grid.width * grid.height);
         let mut pads = Vec::with_capacity(grid.width * grid.height);
         for j in 0..grid.height {
@@ -445,7 +445,7 @@ impl Pond {
         }
         self.water_at = Some(at);
         let grid = &self.grid;
-        let s = grid.scale;
+        let s = FINE_SCALE;
         self.water = self
             .bed
             .iter()
@@ -568,17 +568,6 @@ fn fine_koi(grid: &Grid, px: &mut [Rgb], parts: &[Part], pattern: &Pattern, t: f
             });
         });
     }
-    let head = &parts[0];
-    let s = grid.scale;
-    for side in [-1.0, 1.0] {
-        let ex = head.x + head.ax * 1.1 - head.ay * 0.9 * side;
-        let ey = head.y + head.ay * 1.1 + head.ax * 0.9 * side;
-        let (i, j) = ((ex * s).floor(), (ey * s).floor());
-        if i >= 0.0 && j >= 0.0 && (i as usize) < grid.width && (j as usize) < grid.height {
-            px[j as usize * grid.width + i as usize] =
-                hex(if night { "#05080a" } else { "#1a1a1a" });
-        }
-    }
 }
 
 /// The lily pad, or the flower on the big one, over the pond at (`x`, `y`): each pad notched,
@@ -649,19 +638,21 @@ fn lantern(grid: &Grid, px: &mut [Rgb], t: f64) {
 mod tests {
     use super::*;
 
+    /// The fine pixel at frame point (`x`, `y`).
     fn at(pond: &Pond, x: f64, y: f64) -> usize {
-        let s = pond.scale();
-        (y * s) as usize * pond.size().0 + (x * s) as usize
+        let i = (x * FINE_SCALE) as usize;
+        let j = ((y - pond.grid.top) * FINE_SCALE) as usize;
+        j * pond.grid.width + i
     }
 
     #[test]
-    fn the_fine_pond_is_half_again_the_frame_each_way_and_shows_the_flowers_heart() {
-        let mut pond = Pond::new(FINEST);
-        assert_eq!(pond.size(), (87, 24));
+    fn the_fine_pond_is_87_by_20_and_shows_the_flowers_heart() {
+        let mut pond = Pond::new();
+        assert_eq!((pond.grid.width, pond.grid.height), (87, 20));
         let heart = at(&pond, 50.7, 4.1);
-        let petal = at(&pond, 50.8, 2.9);
+        let petal = at(&pond, 50.8, 3.0);
         let day = pond.frame(false, 0.0);
-        assert_eq!(day.len(), 87 * 24);
+        assert_eq!(day.len(), 87 * 20);
         assert_eq!((day[heart], day[petal]), (hex("#f6d870"), hex("#eeb0c0")));
         let night = pond.frame(true, 0.0);
         assert_eq!(
@@ -669,6 +660,15 @@ mod tests {
             hex("#e0c080"),
             "the still layers follow the light"
         );
+    }
+
+    #[test]
+    fn the_rows_that_do_not_fit_are_cut_evenly_from_the_top_and_bottom() {
+        let pond = Pond::new();
+        let top = pond.grid.centre(0, 0).1 - 0.5 / FINE_SCALE;
+        let bottom = pond.grid.centre(0, FINE_HEIGHT - 1).1 + 0.5 / FINE_SCALE;
+        assert!((top - (HEIGHT as f64 - bottom)).abs() < 1e-9);
+        assert!((bottom - top - FINE_HEIGHT as f64 / FINE_SCALE).abs() < 1e-9);
     }
 
     #[test]
@@ -680,7 +680,7 @@ mod tests {
 
     #[test]
     fn the_lantern_glows_only_at_night() {
-        let mut pond = Pond::new(FINEST);
+        let mut pond = Pond::new();
         let lamp = at(&pond, 30.5, 13.0);
         let day = pond.frame(false, 0.0)[lamp];
         let night = pond.frame(true, 0.0)[lamp];
