@@ -25,6 +25,8 @@ const WEEK: usize = 1;
 const MONTH: usize = 2;
 /// A space, the rule between the table and the chart, and a space.
 const SPLIT_COLUMNS: i32 = 3;
+const BORDER_ROWS: i32 = 2;
+const HEAD_ROWS: i32 = 1;
 
 fn tokens_of(row: &ModelRow, period: usize) -> String {
     row.cells
@@ -92,6 +94,11 @@ fn fit(models: &[ModelRow], budget: i32) -> Layout {
     let rest = without.width() - without.model;
     without.model = (budget - rest).clamp(MIN_MODEL_WIDTH.min(longest), longest);
     without
+}
+
+/// The box's height for `models` rows under the column heads; the chart beside them needs no more.
+pub(super) fn history_rows(models: usize) -> i32 {
+    BORDER_ROWS + HEAD_ROWS + models.max(1) as i32
 }
 
 fn right_aligned(out: &mut Surface, end: i32, y: i32, value: &str, ink: &Ink, clip: Rect) {
