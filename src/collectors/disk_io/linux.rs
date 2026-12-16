@@ -1,7 +1,7 @@
 //! Disk counters from `/sys/block`, found through each mount's device number.
 
 use std::collections::HashMap;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::PathBuf;
 
 use super::{Counters, DiskRates, rates};
@@ -21,8 +21,8 @@ fn disk_of(mount: &str, source: Option<&str>) -> Option<(u64, PathBuf)> {
     let device = source
         .filter(|source| source.starts_with("/dev/"))
         .and_then(|source| std::fs::metadata(source).ok())
+        .filter(|node| node.file_type().is_block_device())
         .map(|node| node.rdev())
-        .filter(|&rdev| rdev != 0)
         .or_else(|| std::fs::metadata(mount).ok().map(|mounted| mounted.dev()))?;
     let node = std::fs::canonicalize(format!(
         "/sys/dev/block/{}:{}",

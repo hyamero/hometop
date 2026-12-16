@@ -151,14 +151,17 @@ fn unescape_mount_field(field: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `/proc/mounts` as (source, mount point) pairs.
+/// `/proc/mounts` as (source, mount point) pairs, leaving out squashfs images (snaps, live
+/// media), which are read-only and always full.
 pub fn mounts(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|line| {
             let mut fields = line.split_whitespace();
             let source = fields.next()?;
             let mount = fields.next()?;
-            Some((unescape_mount_field(source), unescape_mount_field(mount)))
+            let kind = fields.next()?;
+            (kind != "squashfs")
+                .then(|| (unescape_mount_field(source), unescape_mount_field(mount)))
         })
         .collect()
 }
@@ -173,16 +176,19 @@ pub fn source_of<'a>(mounts: &'a [(String, String)], mount: &str) -> Option<&'a 
 }
 
 fn is_system_mount(mount: &str) -> bool {
-    mount == "/boot" || mount.starts_with("/boot/") || mount.starts_with("/snap/")
+    mount == "/boot" || mount.starts_with("/boot/") || mount == "/efi"
 }
 
 /// The mount points worth a row: one per block device, `/` first whatever it is mounted from
-/// (a ZFS pool, a container's overlay), leaving out boot partitions and snap images.
+/// (a ZFS pool, a container's overlay), leaving out boot partitions. Only the last line at `/`
+/// is the root; older kernels list the boot `rootfs` before it.
 pub fn pick_mounts(mounts: &[(String, String)]) -> Vec<String> {
+    let root = source_of(mounts, "/");
     let real: Vec<&(String, String)> = mounts
         .iter()
         .filter(|(source, mount)| {
-            (source.starts_with("/dev/") || mount == "/") && !is_system_mount(mount)
+            let is_root = mount == "/" && root == Some(source.as_str());
+            (is_root || (source.starts_with("/dev/") && mount != "/")) && !is_system_mount(mount)
         })
         .collect();
     let mut seen = HashSet::new();
@@ -276,6 +282,7 @@ pub fn battery_from_supplies(supplies: &[PowerSupply]) -> Option<Battery> {
             .zip(supply.power_now)
             .or(supply.charge_now.zip(supply.current_now));
         let minutes_left = left
+            .map(|(stored, rate)| (stored, rate.abs()))
             .filter(|&(_, rate)| rate > 0.0 && status == Some("Discharging"))
             .map(|(stored, rate)| (stored / rate * 60.0).floor());
         Some(Battery {
@@ -405,6 +412,18 @@ mod tests {
     }
 
     #[test]
+    fn a_root_listed_under_rootfs_first_is_picked_once() {
+        let text = "rootfs / rootfs rw 0 0\n/dev/sda1 / ext4 rw 0 0\n/dev/sdb1 /data xfs rw 0 0\n";
+        assert_eq!(pick_mounts(&mounts(text)), ["/", "/data"]);
+    }
+
+    #[test]
+    fn snap_images_and_efi_partitions_are_not_volumes() {
+        let text = "/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/nvme0n1p1 /efi vfat rw 0 0\n/dev/loop4 /var/lib/snapd/snap/core22/1380 squashfs ro 0 0\n/dev/sdb1 /data xfs rw 0 0\n";
+        assert_eq!(pick_mounts(&mounts(text)), ["/", "/data"]);
+    }
+
+    #[test]
     fn mount_escapes_decode_tabs_newlines_and_backslashes() {
         let text = "/dev/sdb1 /mnt/a\\011b\\012c\\134d ext4 rw 0 0\n";
         assert_eq!(
@@ -447,6 +466,16 @@ mod tests {
                 minutes_left: Some(180.0)
             })
         );
+    }
+
+    #[test]
+    fn a_battery_that_reports_its_draw_as_negative_still_has_minutes_left() {
+        let supply = PowerSupply {
+            power_now: Some(-10_000_000.0),
+            ..battery("Discharging")
+        };
+        let minutes = battery_from_supplies(&[supply]).and_then(|battery| battery.minutes_left);
+        assert_eq!(minutes, Some(180.0));
     }
 
     #[test]
