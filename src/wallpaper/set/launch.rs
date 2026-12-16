@@ -1,5 +1,6 @@
-//! Launch pad: a slim two-booster rocket beside a lattice tower. At ignition steam boils out of the
-//! flame trench and the engines light, and later in the cycle it climbs away.
+//! Launch pad: a slim two-booster rocket beside a lattice tower. Each cycle a rocket rises into
+//! place out of a silo under the pad; at ignition steam boils out of the flame trench and the
+//! engines light, it climbs away, and the smoke clears before the next one rises.
 
 use super::*;
 use crate::core::jsmath::hypot;
@@ -12,6 +13,11 @@ const BOOSTER: f64 = 10.0;
 /// Seconds in a launch cycle, and when in it the engines light.
 const CYCLE: f64 = 40.0;
 const IGNITE: f64 = 18.0;
+/// Seconds the next rocket takes to rise into place out of the silo under the pad.
+const RISE: f64 = 5.0;
+/// Seconds after ignition when the smoke starts to clear, and how long it takes.
+const CLEARING: f64 = 12.0;
+const CLEARED_IN: f64 = 8.0;
 const TOWER: f64 = X + 6.0;
 
 /// The part of the rocket standing on row `base` that covers the cell, if any.
@@ -82,16 +88,23 @@ fn rocket_ink(part: &str, night: bool) -> &'static str {
 pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
     let [fx, fy] = at.cell;
     let [sx, sy] = at.snap;
-    let since = t % CYCLE - IGNITE;
+    let phase = t % CYCLE;
+    let since = phase - IGNITE;
     let lift = if since > 1.5 {
         (40.0f64).min((since - 1.5).powi(2) * 0.25)
     } else {
         0.0
     };
-    let base = PAD - 1.0 - js_round(lift);
+    let sunk = js_round((1.0 - clamp(phase / RISE)).powi(3) * (CORE + 1.0));
+    let base = PAD - 1.0 - js_round(lift) + sunk;
     let burn = since > -2.5;
+    let engines = if since > 0.0 {
+        clamp(1.0 - lift / 24.0)
+    } else {
+        0.0
+    };
 
-    if let Some(part) = rocket(sx, sy, base) {
+    if let Some(part) = rocket(sx, sy, base).filter(|_| sy < PAD) {
         let mut c = hex(rocket_ink(part, night));
         if night {
             c = mix(c, "#ffffff", 0.1 * clamp(1.0 - (fx - 52.0).abs() / 14.0));
@@ -126,6 +139,7 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         let dy = (fy - (PAD - 0.5)) / (2.0f64).max(reach * 0.3);
         let lump = noise(fx * 0.3 + t * 0.5, fy * 0.45 - t * 0.2, 31.0);
         cloud = clamp((1.05 - hypot(dx, dy) + (lump - 0.5) * 0.7) * 2.4);
+        cloud *= clamp(1.0 - (since - CLEARING) / CLEARED_IN);
         if fy > PAD + 1.0 {
             cloud = 0.0;
         }
@@ -152,7 +166,7 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         });
     }
     for arm in [5.0, 11.0] {
-        if sy == arm && sx > X + 2.0 && sx < TOWER && lift < 1.0 {
+        if sy == arm && sx > X + 2.0 && sx < TOWER && lift < 1.0 && sunk == 0.0 {
             return hex(if night { "#22242a" } else { "#6a6e76" });
         }
     }
@@ -173,7 +187,7 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
             hex(band(&grass, noise(fx * 0.3, fy * 0.6, 9.0), at, 0.8))
         };
         if night && burn {
-            let lit = if since > 0.0 { 1.0 } else { 0.2 };
+            let lit = if since > 0.0 { engines } else { 0.2 };
             c = mix(c, "#ff9a40", 0.5 * clamp(1.0 - (fx - X).abs() / 20.0) * lit);
         }
         if cloud > 0.2 {
@@ -186,7 +200,7 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         return c;
     }
     if cloud > 0.15 {
-        let lit = clamp(1.0 - (PAD - fy) / 7.0) * if since > 0.0 { 1.0 } else { 0.15 };
+        let lit = clamp(1.0 - (PAD - fy) / 7.0) * if since > 0.0 { engines } else { 0.15 };
         let shade = if noise(fx * 0.5, fy * 0.7 - t * 0.4, 33.0) > 0.55 {
             0.18
         } else {
@@ -205,8 +219,12 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         } else {
             mix("#7a8aa4", "#9aa4b4", (fy - hill) / 3.0)
         };
-        if night && since > 0.0 {
-            c = mix(c, "#ff9a40", 0.18 * clamp(1.0 - (fx - X).abs() / 30.0));
+        if night {
+            c = mix(
+                c,
+                "#ff9a40",
+                0.18 * clamp(1.0 - (fx - X).abs() / 30.0) * engines,
+            );
         }
         return c;
     }
@@ -226,9 +244,7 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
             c = mix(c, "#c8d4ff", 0.12 * (1.0 - along / 1.2));
         }
     }
-    if since > 0.0 {
-        let d = hypot(fx - X, (fy - PAD) * 1.5);
-        c = mix(c, "#ff8a30", 0.2 * clamp(1.0 - d / 22.0));
-    }
+    let d = hypot(fx - X, (fy - PAD) * 1.5);
+    c = mix(c, "#ff8a30", 0.2 * clamp(1.0 - d / 22.0) * engines);
     at.stars(c, 41.0, 0.04, t)
 }

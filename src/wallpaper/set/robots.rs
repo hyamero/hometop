@@ -71,6 +71,10 @@ const WELDER: [&str; 10] = [
 const DIGGER: [&str; 6] = ["..hhh.", "..heh.", ".bbbbB", "abbcbB", "a.ttt.", "tttttt"];
 
 const DRONE: [&str; 4] = ["aa.aa", ".hhh.", "..g..", "ggggg"];
+/// The drone flies in from past the right edge to the site and back out again, so it never
+/// jumps: the column it turns at, and how far it flies each way.
+const DRONE_SITE: f64 = 46.0;
+const DRONE_REACH: f64 = 46.0;
 
 /// The far base's domes: centre and radius.
 const DOMES: [[f64; 2]; 3] = [[8.0, 2.2], [13.0, 1.6], [16.5, 1.2]];
@@ -153,13 +157,15 @@ fn site(at: Sample, night: bool, t: f64) -> Option<Site> {
     None
 }
 
-/// The morning's set dressing: a drone ferrying a girder, a domed base on the far ridge and a row
+/// The morning's set dressing: a drone bringing a girder in and flying back out empty, a domed base on the far ridge and a row
 /// of solar panels catching the low sun.
 fn morning(at: Sample, ground: Rgb, t: f64) -> Option<Rgb> {
     let [fx, fy] = at.snap;
-    let dx = 52.0 + (t * 1.6) % 44.0 - 6.0;
+    let trip = (t * 1.6 / (2.0 * DRONE_REACH)) % 1.0;
+    let dx = DRONE_SITE + DRONE_REACH * (2.0 * trip - 1.0).abs();
     let (i, j) = (js_round(fx - dx), js_round(fy));
-    if (0.0..4.0).contains(&j) && (0.0..5.0).contains(&i) {
+    let rows = if trip < 0.5 { 4.0 } else { 3.0 };
+    if (0.0..rows).contains(&j) && (0.0..5.0).contains(&i) {
         let ch = DRONE[j as usize].as_bytes()[i as usize];
         let col = match ch {
             b'a' if (t * 12.0).floor() % 2.0 != 0.0 => Some("#e8e4dc"),

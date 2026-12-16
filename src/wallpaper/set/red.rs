@@ -84,7 +84,9 @@ fn night_land(at: Sample, land: &Land, t: f64) -> Rgb {
     let moon_x = 30.0 + (t * 0.9) % 40.0;
     let moon_y = 5.2 - (moon_x - 30.0) * 0.1;
     if hypot((x + 0.5 - moon_x) / 1.5, y + 0.5 - moon_y) < 1.0 {
-        return mix("#3a3230", "#cbbfb0", clamp((moon_x - x - 0.2) * 0.9 + 0.5));
+        let moon = mix("#3a3230", "#cbbfb0", clamp((moon_x - x - 0.2) * 0.9 + 0.5));
+        let emerging = clamp((moon_x - 30.0) / 5.0);
+        return mix(col, moon, emerging);
     }
     if px == 52.0 && py == 1.0 {
         return hex("#d8d0c4");

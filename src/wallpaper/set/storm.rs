@@ -56,17 +56,41 @@ fn giant(at: Sample, nx: f64, ny: f64, nz: f64, night: bool, t: f64) -> Rgb {
     };
     c = mix(c, "#9ef0ff", rim * rim_light * 0.8);
     if night {
-        let slot = (t / 1.1).floor();
-        let age = t - slot * 1.1;
-        let bx = 46.0 + hsh(slot, 1.0, 86.0) * 34.0;
-        let by = 12.0 + hsh(slot, 2.0, 86.0) * 10.0;
-        let d = hypot(px - bx, py - by);
-        let flash = exp(-age * 6.0);
-        if d < 4.0 {
-            c = mix(c, "#d8e8ff", clamp(flash * (1.0 - d / 4.0) * 1.5));
-        }
+        c = lightning(c, px, py, t);
     }
     c
+}
+
+/// Seconds between chances of lightning, and the share of chances that flash.
+const LIGHTNING_EVERY: f64 = 2.3;
+const LIGHTNING_ODDS: f64 = 0.45;
+
+/// Sheet lightning on the night side: now and then a patch of cloud flickers twice, faint and
+/// blue, its shape broken up by the clouds.
+fn lightning(col: Rgb, px: f64, py: f64, t: f64) -> Rgb {
+    let slot = (t / LIGHTNING_EVERY).floor();
+    if hsh(slot, 3.0, 86.0) >= LIGHTNING_ODDS {
+        return col;
+    }
+    let age = t - slot * LIGHTNING_EVERY;
+    let bx = 46.0 + hsh(slot, 1.0, 86.0) * 34.0;
+    let by = 12.0 + hsh(slot, 2.0, 86.0) * 10.0;
+    let d = hypot((px - bx) / 1.4, py - by);
+    if d >= 3.0 {
+        return col;
+    }
+    let second = if age > 0.18 {
+        0.6 * exp(-(age - 0.18) * 12.0)
+    } else {
+        0.0
+    };
+    let flash = exp(-age * 9.0) + second;
+    let shape = noise(px * 0.5, py * 0.8, 87.0 + slot);
+    mix(
+        col,
+        "#a8c4ff",
+        clamp(flash * (1.0 - d / 3.0) * (0.3 + 0.7 * shape) * 0.55),
+    )
 }
 
 /// A tilted spiral galaxy centred on (`gx0`, `gy0`): its core, two dust-lane arms and blue star

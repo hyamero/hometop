@@ -119,24 +119,20 @@ fn night(at: Sample, t: f64) -> Rgb {
     let edge = hypot(px - cx, py - cy) - radius;
     if edge > 0.0 {
         let mut c = at.gradient("#05060c", "#0a0c18", 1.0);
-        if edge < 0.45 {
-            c = mix(c, "#9cc8ff", 0.95 - edge);
-        } else if edge < 1.6 {
-            c = mix(c, "#2a58b8", 0.7 * (1.0 - (edge - 0.45) / 1.15));
-        }
-        if edge > 1.1 && edge < 1.8 {
-            c = mix(c, "#3a8a5a", 0.35 * (1.0 - (edge - 1.45).abs() / 0.35));
-        }
-        if edge > 1.6 && edge < 6.5 && px > 28.0 && px < 54.0 {
-            let ray = pow(noise(fx * 0.3 + t * 0.12, 0.0, 7.0), 2.0)
-                * (0.7 + 0.3 * sin(t * 0.4 + fx * 0.15));
-            let k = (edge - 1.6) / 4.9;
-            let side = clamp(1.0 - (px - 41.0).abs() / 13.0);
+        c = mix(c, "#2a58b8", 0.6 * exp(-edge / 1.0));
+        c = mix(c, "#3a9a64", 0.32 * exp(-((edge - 1.45) / 0.32).powi(2)));
+        c = mix(c, "#b8dcff", limb(edge));
+        if edge > 1.5 && edge < 6.5 && px > 26.0 && px < 56.0 {
+            let ray = pow(noise(px * 0.7 + t * 0.12, t * 0.03, 7.0), 2.0)
+                * (0.7 + 0.3 * sin(t * 0.4 + px * 0.25));
+            let k = (edge - 1.5) / 5.0;
+            let side = clamp(1.0 - (px - 41.0).abs() / 15.0);
+            let hem = 0.6 + 0.8 * exp(-((edge - 1.9) / 0.4).powi(2));
             let curtain = mix("#4af0a0", "#b060e0", k);
             c = mix(
                 c,
                 curtain,
-                clamp(ray * pow(1.0 - k, 1.6) * side * 1.4) * 0.6,
+                clamp(ray * pow(1.0 - k, 1.6) * side * hem) * 0.75,
             );
         }
         let sx = (t * 3.6) % 140.0 - 20.0;
@@ -165,24 +161,30 @@ fn night(at: Sample, t: f64) -> Rgb {
         let coast = clamp(1.0 - (land_noise - 0.48) / 0.09);
         let cluster = noise(px * 1.1, py * 1.6, 9.0);
         let odds = 0.02 + coast * 0.16 + (cluster - 0.5).max(0.0) * 0.4;
-        if at.speck(31.0) < odds * (1.0 - depth * 0.7) && cloud < 0.7 {
-            let twinkle = 0.7 + 0.3 * sin(t * (1.5 + at.speck(32.0) * 2.0) + at.speck(33.0) * 9.0);
+        let haze = clamp((cluster - 0.45) * 2.0) * (0.4 + 0.6 * coast) * (1.0 - depth * 0.6);
+        c = mix(c, "#4a3216", 0.45 * haze);
+        if at.speck(31.0) < odds * 0.75 * (1.0 - depth * 0.7) && cloud < 0.7 {
+            let twinkle =
+                0.75 + 0.25 * sin(t * (1.5 + at.speck(32.0) * 2.0) + at.speck(33.0) * 9.0);
             let light = if at.speck(34.0) < 0.7 {
-                "#f0b860"
+                "#ffc870"
             } else {
-                "#fff0c8"
+                "#fff2d0"
             };
-            let share = (0.3 + 0.35 * at.speck(35.0)) * twinkle * (1.0 - depth * 0.5);
+            let share = (0.55 + 0.4 * at.speck(35.0)) * twinkle * (1.0 - depth * 0.45);
             return mix(c, light, share);
-        }
-        if cluster > 0.6 {
-            c = mix(c, "#5a3a18", (cluster - 0.6) * 0.8 * coast);
         }
     }
     if edge > -1.2 {
         c = mix(c, "#3a5aa0", 0.35 * (1.0 + edge / 1.2));
     }
-    c
+    mix(c, "#b8dcff", limb(edge))
+}
+
+/// The thin bright line of air along the limb, wide enough that every pixel along it catches
+/// some of it on either side of the edge.
+fn limb(edge: f64) -> f64 {
+    0.92 * exp(-(edge / 0.45).powi(2))
 }
 
 pub(super) fn pixel(at: Sample, is_night: bool, t: f64) -> Rgb {

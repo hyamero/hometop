@@ -85,9 +85,10 @@ pub const SCENES: [Scene; 9] = [
 
 /// Row-major `WIDTH` × `HEIGHT` colours as `0xRRGGBB`.
 pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
-    let Some(pixel) = painter(scene, night, seconds) else {
+    if scene.is_multiple_of(SCENES.len()) {
         return packed(&koi::frame(night, seconds));
-    };
+    }
+    let pixel = painter(scene, night, seconds);
     let mut frame = Vec::with_capacity(WIDTH * HEIGHT);
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
@@ -99,11 +100,14 @@ pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
 
 type Painter = Box<dyn Fn(Sample) -> Rgb>;
 
-/// What paints one frame of scene `scene` a point at a time, or `None` for the koi pond, which
-/// paints whole frames.
-fn painter(scene: usize, night: bool, t: f64) -> Option<Painter> {
+/// What paints one frame of scene `scene` a point at a time. The koi pond's 58 × 16 frame is
+/// painted whole instead, by `koi::frame`.
+fn painter(scene: usize, night: bool, t: f64) -> Painter {
     let pixel: fn(Sample, bool, f64) -> Rgb = match scene % SCENES.len() {
-        0 => return None,
+        0 => {
+            let frame = koi::Frame::new(night, t);
+            return Box::new(move |at| frame.pixel(at));
+        }
         1 => orbit::pixel,
         2 => ringed::pixel,
         3 => robots::pixel,
@@ -111,12 +115,12 @@ fn painter(scene: usize, night: bool, t: f64) -> Option<Painter> {
         5 => lava::pixel,
         6 => {
             let frame = spore::Frame::new(night, t);
-            return Some(Box::new(move |at| frame.pixel(at)));
+            return Box::new(move |at| frame.pixel(at));
         }
         7 => storm::pixel,
         _ => hole::pixel,
     };
-    Some(Box::new(move |at| pixel(at, night, t)))
+    Box::new(move |at| pixel(at, night, t))
 }
 
 /// A canvas finer than the scenes' 58 × 16 that they paint once the window is at least as wide:
@@ -161,25 +165,14 @@ const FINE_ROWS: usize = HEIGHT * 3 / 2;
 
 /// How many of the fine canvas's rows each scene drops from its top to fit, keeping its subject
 /// in the frame; the rest come off the bottom.
-const FINE_CROP: [usize; 9] = [2, 4, 2, 2, 2, 2, 0, 2, 2];
+const FINE_CROP: [usize; 9] = [3, 4, 2, 2, 2, 2, 0, 2, 2];
 
 /// Row-major `detail.width` × `detail.height` colours as `0xRRGGBB`.
 pub fn paint_fine(scene: usize, night: bool, seconds: f64, detail: Detail) -> Vec<u32> {
     let finer = detail.scale / FINE_SCALE;
     let top = js_round(FINE_CROP[scene % SCENES.len()] as f64 * finer) as usize;
     let mut frame = Vec::with_capacity(detail.width * detail.height);
-    let Some(pixel) = painter(scene, night, seconds) else {
-        let pond = koi::frame(night, seconds);
-        let nearest = |v: usize, count: usize| {
-            js_round((v as f64 + 0.5) / detail.scale - 0.5).clamp(0.0, (count - 1) as f64) as usize
-        };
-        for j in top..top + detail.height {
-            for i in 0..detail.width {
-                frame.push(pond[nearest(j, HEIGHT) * WIDTH + nearest(i, WIDTH)]);
-            }
-        }
-        return packed(&frame);
-    };
+    let pixel = painter(scene, night, seconds);
     for j in top..top + detail.height {
         for i in 0..detail.width {
             frame.push(pixel(Sample::fine(i, j, detail)));

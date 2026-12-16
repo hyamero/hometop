@@ -1,5 +1,8 @@
+mod fine;
+
 use super::*;
 use crate::core::jsmath::{cos, hypot};
+pub(super) use fine::Frame;
 
 struct Pattern {
     base: &'static str,
@@ -28,6 +31,7 @@ const OGON: Pattern = Pattern {
 
 const RADII: [f64; 10] = [1.9, 2.4, 2.6, 2.5, 2.2, 1.8, 1.4, 1.0, 0.7, 0.5];
 
+#[derive(Clone, Copy)]
 struct Loop {
     centre: [f64; 2],
     radii: [f64; 2],
