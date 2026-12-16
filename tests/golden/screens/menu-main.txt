@@ -10,7 +10,7 @@
                                                          ▀
 
                                  evening, octo
-                              v0.9.0  ·  up 7d 4h
+                              v0.9.1  ·  up 7d 4h
                                 ────────────────
 
                        › Options   ·   Help   ·   Quit
