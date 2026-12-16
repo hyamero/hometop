@@ -48,7 +48,8 @@ fn rock(x: f64, y: f64, c: f64, plain: f64, night: bool, t: f64) -> Rgb {
     col
 }
 
-pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let c = cone(x);
     let plain = 11.5 + 0.4 * sin(x * 0.4);
     if y >= c.min(plain) {
@@ -78,11 +79,11 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
             let spread = hsh(i, (t * 0.5 + i * 0.37).floor(), 36.0) - 0.5;
             let ex = CRATER_X + spread * 10.0 * life;
             let ey = 4.0 - 9.0 * life + 12.0 * life * life;
-            if ex.floor() == x && ey.floor() == y {
+            if [ex.floor(), ey.floor()] == at.pixel {
                 return mix("#ffd080", "#ff5020", life);
             }
         }
-        return stars(x, y, col, 6.0, 37.0, 0.03, t);
+        return stars(at, col, 6.0, 37.0, 0.03, t);
     }
     if y > 5.0 && hsh((x - t * 1.5).floor(), (y + t * 0.8).floor(), 38.0) < 0.012 {
         col = mix(col, "#b0a8a4", 0.45);

@@ -30,7 +30,8 @@ fn lightning(x: f64, y: f64, col: Rgb, t: f64) -> Rgb {
     col
 }
 
-pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let Some(n) = sphere(x, y, CX, CY, R) else {
         let edge = hypot(x + 0.5 - CX, y + 0.5 - CY) - R;
         let mut col = if night {
@@ -46,7 +47,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
             };
             col = mix(col, ink, (1.0 - edge / 1.6) * share);
         }
-        return stars(x, y, col, 99.0, 73.0, 0.05, t);
+        return stars(at, col, 99.0, 73.0, 0.05, t);
     };
     let (lat, lon) = (n[1], longitude(n));
     let direction = if (lat * 7.0).floor() % 2.0 != 0.0 {
@@ -67,7 +68,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
     }
     let streak = noise(lon * 5.0 + t * 0.03, lat * 24.0, 75.0);
     let tones = ["#0e2050", "#183a7a", "#2a5aa4", "#4682c4", "#7ab0dc"];
-    let mut tex = hex(band(&tones, v, x, y, 0.45));
+    let mut tex = hex(band(&tones, v, at, 0.45));
     if sd < 1.0 {
         tex = mix(tex, "#06102a", 0.75 * smooth(1.0 - sd));
     }

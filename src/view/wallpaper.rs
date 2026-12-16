@@ -478,20 +478,25 @@ mod tests {
     /// keep the fine canvas's shape.
     const COLUMNS_AT_120: u16 = 116;
     const ROWS_AT_120: u16 = 13;
-    /// The scenes' top rows a window that short leaves out, keeping their bottom.
-    const CROPPED: usize = set::HEIGHT - ROWS_AT_120 as usize;
+    /// The colour built-in `scene` paints at pixel (`x`, `y`) of the window at 120 columns.
+    fn shown_at_120(scene: usize, night: bool, x: usize, y: usize) -> u32 {
+        let fit = Fit::new(Rect::new(0, 0, COLUMNS_AT_120, ROWS_AT_120), true);
+        set::Fine::default().paint(scene, night, 0.0)[fit.source(x, y)]
+    }
 
     #[test]
-    fn the_scene_fills_the_mac_window_at_twice_its_size_keeping_its_bottom() {
+    fn the_scene_fills_the_mac_window_with_its_fine_canvas_keeping_its_bottom() {
         let app = open_scene("ice", MoodSetting::Day);
-        let frame = set::paint(4, false, 0.0);
         let bottom = TOP + ROWS_AT_120 - 1;
         let shown = TOP + 3;
-        let row = frame[(3 + CROPPED) * set::WIDTH];
         assert_eq!(symbol(&app, LEFT, shown), "▀");
-        assert_eq!(app.fg(LEFT, shown), Some(row));
-        assert_eq!(app.bg(LEFT, shown), Some(row));
-        assert_eq!(app.fg(LEFT + 1, shown), Some(row), "a pixel two cells wide");
+        assert_eq!(app.fg(LEFT, shown), Some(shown_at_120(4, false, 0, 6)));
+        assert_eq!(app.bg(LEFT, shown), Some(shown_at_120(4, false, 0, 7)));
+        assert_eq!(
+            app.fg(LEFT + 1, shown),
+            app.fg(LEFT, shown),
+            "a pixel a cell and a third wide"
+        );
         assert_eq!(
             app.bg(LEFT, bottom),
             Some(PANEL),
@@ -557,20 +562,19 @@ mod tests {
         assert!(!screen[0].contains(&date), "the header leaves the date out");
         assert_eq!(app.fg(LEFT + 2, TOP + 1), Some(WHITE));
         assert_eq!(app.fg(LEFT + 2, TOP + 2), Some(DATE));
-        let frame = set::paint(4, true, 0.0);
-        let behind = frame[(1 + CROPPED) * set::WIDTH + 1];
-        assert_eq!(app.bg(LEFT + 2, TOP + 1), Some(mix(behind, behind, 0.5)));
+        let behind = mix(
+            shown_at_120(4, true, 2, 2),
+            shown_at_120(4, true, 2, 3),
+            0.5,
+        );
+        assert_eq!(app.bg(LEFT + 2, TOP + 1), Some(behind));
     }
 
     #[test]
     fn night_follows_the_mood_setting() {
         let day = open_scene("ringed", MoodSetting::Day);
         let night = open_scene("ringed", MoodSetting::Night);
-        let frame = set::paint(2, true, 0.0);
-        assert_eq!(
-            night.fg(LEFT, TOP + 5),
-            Some(frame[(5 + CROPPED) * set::WIDTH])
-        );
+        assert_eq!(night.fg(LEFT, TOP + 5), Some(shown_at_120(2, true, 0, 10)));
         assert_ne!(window_colors(&day), window_colors(&night));
     }
 

@@ -48,7 +48,13 @@ struct Rover {
     y: f64,
 }
 
-fn night_pixel(x: f64, y: f64, land: &Land, rover: &Rover, habitat: bool, t: f64) -> Rgb {
+fn night_pixel(at: Sample, land: &Land, rover: &Rover, habitat: bool, t: f64) -> Rgb {
+    let Sample {
+        x,
+        y,
+        pixel: [px, py],
+        ..
+    } = at;
     let Land {
         top,
         ridge,
@@ -56,22 +62,22 @@ fn night_pixel(x: f64, y: f64, land: &Land, rover: &Rover, habitat: bool, t: f64
         dune,
     } = *land;
     let Rover { x: rx, y: ry } = *rover;
-    if y == ry - 1.0 && x >= rx - 1.0 && x <= rx + 1.0 {
+    if py == ry - 1.0 && x >= rx - 1.0 && x <= rx + 1.0 {
         return hex("#2e2a2a");
     }
-    if y == ry - 2.0 && x == rx {
+    if py == ry - 2.0 && px == rx {
         return hex("#3a3434");
     }
-    if y == ry - 1.0 && x == rx + 2.0 {
+    if py == ry - 1.0 && px == rx + 2.0 {
         return hex("#fff0c8");
     }
     if habitat {
-        if y == 10.0 && (x == 21.0 || x == 23.0) {
+        if py == 10.0 && (px == 21.0 || px == 23.0) {
             return mix("#c08a40", "#ffd890", 0.7 + 0.3 * sin(t * 1.3 + x));
         }
         return hex(if x < 22.0 { "#2a2628" } else { "#221e20" });
     }
-    if x == 22.0 && y == 8.0 {
+    if px == 22.0 && py == 8.0 {
         return hex(if t % 3.0 < 0.35 { "#ff6a4a" } else { "#3a2222" });
     }
     if y >= dune {
@@ -106,16 +112,22 @@ fn night_pixel(x: f64, y: f64, land: &Land, rover: &Rover, habitat: bool, t: f64
     if hypot((x + 0.5 - moon_x) / 1.5, y + 0.5 - moon_y) < 1.0 {
         return mix("#3a3230", "#cbbfb0", clamp((moon_x - x - 0.2) * 0.9 + 0.5));
     }
-    if x == 52.0 && y == 1.0 {
+    if px == 52.0 && py == 1.0 {
         return hex("#d8d0c4");
     }
-    if x == 45.0 && y == 2.0 {
+    if px == 45.0 && py == 2.0 {
         return mix("#4a78c0", "#9cc4f0", 0.5 + 0.5 * sin(t * 1.7));
     }
-    stars(x, y, col, ridge, 17.0, 0.06, t)
+    stars(at, col, ridge, 17.0, 0.06, t)
 }
 
-pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
+    let Sample {
+        x,
+        y,
+        pixel: [px, py],
+        ..
+    } = at;
     let land = Land {
         top: mesa_top(x),
         ridge: ridge_y(x),
@@ -129,7 +141,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
     };
     let habitat = hypot(x + 0.5 - 22.0, (y + 0.5 - 11.0) * 1.5) < 2.3 && y <= 10.0;
     if night {
-        return night_pixel(x, y, &land, &rover, habitat, t);
+        return night_pixel(at, &land, &rover, habitat, t);
     }
     let Land {
         top,
@@ -138,25 +150,25 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
         dune,
     } = land;
     let Rover { x: rx, y: ry } = rover;
-    if y == ry - 1.0 && x >= rx - 1.0 && x <= rx + 1.0 {
-        return hex(if x == rx + 1.0 { "#d8d4cc" } else { "#ecead6" });
+    if py == ry - 1.0 && x >= rx - 1.0 && x <= rx + 1.0 {
+        return hex(if px == rx + 1.0 { "#d8d4cc" } else { "#ecead6" });
     }
-    if y == ry - 2.0 && x == rx {
+    if py == ry - 2.0 && px == rx {
         return hex("#6a6460");
     }
-    if y == ry && (x == rx - 1.0 || x == rx + 1.0) {
+    if py == ry && (px == rx - 1.0 || px == rx + 1.0) {
         return hex("#2a2422");
     }
     if habitat {
         return hex(if x >= 22.0 {
             "#b8b0a6"
-        } else if y == 9.0 {
+        } else if py == 9.0 {
             "#f4f2ec"
         } else {
             "#e2ded4"
         });
     }
-    if x == 22.0 && y == 8.0 {
+    if px == 22.0 && py == 8.0 {
         return hex("#d8d4cc");
     }
     let devil_x = 12.0 + 6.0 * sin(t * 0.09) + 2.0 * sin(t * 0.37);
@@ -165,7 +177,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
         if ((x * 0.5 + y * 1.3).floor() % 3.0 + 3.0) % 3.0 == 0.0 {
             c = mix(c, "#d08458", 0.3);
         }
-        if hsh(x, y, 61.0) < 0.07 {
+        if at.speck(61.0) < 0.07 {
             c = mix(c, "#4a2414", 0.55);
         }
         return c;
@@ -194,10 +206,10 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
         } else {
             c = mix("#c47a4c", "#a8603a", clamp((y - plain) / 2.5));
         }
-        if y == ry && x < rx - 1.0 && x > rx - 12.0 && (x - rx) % 2.0 == 0.0 {
+        if py == ry && x < rx - 1.0 && x > rx - 12.0 && (px - rx) % 2.0 == 0.0 {
             c = mix(c, "#6a3220", 0.4 * (1.0 - (rx - x) / 12.0));
         }
-        if y == plain.floor() + 1.0 && (x + 1.5 - devil_x).abs() < 2.2 {
+        if py == plain.floor() + 1.0 && (x + 1.5 - devil_x).abs() < 2.2 {
             c = mix(c, "#7a3e26", 0.35);
         }
         return c;

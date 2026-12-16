@@ -19,19 +19,56 @@ const KOHAKU: Pattern = Pattern {
     fin: "#dcd6cc",
 };
 
+/// A showa: black with red and white patches.
+const SHOWA: Pattern = Pattern {
+    base: "#2a2a30",
+    spots: &[
+        (1, "#f2efe8"),
+        (3, "#d9442e"),
+        (4, "#d9442e"),
+        (7, "#f2efe8"),
+    ],
+    fin: "#55555e",
+};
+
 const RADII: [f64; 10] = [1.9, 2.4, 2.6, 2.5, 2.2, 1.8, 1.4, 1.0, 0.7, 0.5];
 
 struct Loop {
     centre: [f64; 2],
     radii: [f64; 2],
     speed: f64,
+    start: f64,
 }
 
 const SWIM: Loop = Loop {
     centre: [35.0, 9.6],
     radii: [13.0, 5.2],
     speed: 0.1,
+    start: 0.0,
 };
+
+/// The fine pond's koi, each on its loop and painted in order: a showa circling the other way in
+/// the right half, clear of the greeting, under a kohaku on a wide loop through the middle.
+const SCHOOL: [(Loop, &Pattern); 2] = [
+    (
+        Loop {
+            centre: [47.0, 9.0],
+            radii: [7.0, 2.2],
+            speed: -0.14,
+            start: 0.35,
+        },
+        &SHOWA,
+    ),
+    (
+        Loop {
+            centre: [33.0, 8.0],
+            radii: [15.0, 3.4],
+            speed: 0.1,
+            start: 0.0,
+        },
+        &KOHAKU,
+    ),
+];
 
 const PADS: [[f64; 3]; 4] = [
     [5.0, 9.0, 1.8],
@@ -48,14 +85,15 @@ struct Part {
     ay: f64,
 }
 
-fn spine(swim: &Loop, t: f64) -> Vec<Part> {
+/// The koi's body discs from head to tail; `nth` sets its sway apart from the other koi's.
+fn spine(swim: &Loop, nth: usize, t: f64) -> Vec<Part> {
     let at = |u: f64| {
         [
             swim.centre[0] + swim.radii[0] * cos(u),
             swim.centre[1] + swim.radii[1] * sin(u),
         ]
     };
-    let mut u = swim.speed * t;
+    let mut u = swim.start + swim.speed * t;
     let [mut px, mut py] = at(u);
     let mut parts = Vec::with_capacity(RADII.len());
     let step = 0.01 * swim.speed.signum();
@@ -65,7 +103,8 @@ fn spine(swim: &Loop, t: f64) -> Vec<Part> {
         let len = if dist == 0.0 { 1.0 } else { dist };
         let ax = (px - nx) / len;
         let ay = (py - ny) / len;
-        let sway = sin(t * 6.0 - i as f64 * 0.8) * (i as f64 / RADII.len() as f64) * 0.8;
+        let sway =
+            sin(t * 6.0 - i as f64 * 0.8 + nth as f64) * (i as f64 / RADII.len() as f64) * 0.8;
         parts.push(Part {
             x: px - ay * sway,
             y: py + ax * sway,
@@ -269,7 +308,7 @@ pub(super) fn frame(night: bool, t: f64) -> Vec<Rgb> {
             px.push(water(x as f64, y as f64, night, t));
         }
     }
-    let body = spine(&SWIM, t);
+    let body = spine(&SWIM, 0, t);
     let shade = if night { "#030809" } else { "#152c2e" };
     let mut shadow = [false; WIDTH * HEIGHT];
     for part in &body {
@@ -336,10 +375,6 @@ pub(super) fn frame(night: bool, t: f64) -> Vec<Rgb> {
     px
 }
 
-/// The fine canvas holds the frame half again as wide and as tall; the rows that do not fit are
-/// cut evenly from its top and bottom, so the pond keeps its proportions.
-const FINE_SCALE: f64 = FINE_WIDTH as f64 / WIDTH as f64;
-
 /// The fine canvas's pixels, as the frame's coordinates of their centres.
 struct Grid {
     width: usize,
@@ -350,11 +385,10 @@ struct Grid {
 
 impl Grid {
     fn new() -> Grid {
-        let cut = HEIGHT as f64 * FINE_SCALE - FINE_HEIGHT as f64;
         Grid {
             width: FINE_WIDTH,
             height: FINE_HEIGHT,
-            top: cut / 2.0 / FINE_SCALE,
+            top: FINE_CROP[0] as f64 / FINE_SCALE,
         }
     }
 
@@ -384,9 +418,9 @@ impl Grid {
 }
 
 /// The koi pond painted finer than the frame: the same shapes sampled at more points, with
-/// petals as ellipses, fins as thin fans, and veined, notched pads. The bed and the pads
-/// never move, so they are painted once for each size and light.
-pub struct Pond {
+/// petals as ellipses, two koi without fins, and veined, notched pads. The bed and the pads
+/// never move, so they are painted once for each light.
+pub(super) struct Pond {
     grid: Grid,
     night: Option<bool>,
     bed: Vec<Bed>,
@@ -395,18 +429,12 @@ pub struct Pond {
     water_at: Option<f64>,
 }
 
-impl Default for Pond {
-    fn default() -> Pond {
-        Pond::new()
-    }
-}
-
 /// The light on the water drifts so slowly that it steps only this many times a second, while the
 /// koi swims at the wallpaper's full rate.
 const SURFACE_STEPS: f64 = 4.0;
 
 impl Pond {
-    pub fn new() -> Pond {
+    pub(super) fn new() -> Pond {
         Pond {
             grid: Grid::new(),
             night: None,
@@ -423,13 +451,12 @@ impl Pond {
         }
         self.night = Some(night);
         let grid = &self.grid;
-        let s = FINE_SCALE;
         let mut bed = Vec::with_capacity(grid.width * grid.height);
         let mut pads = Vec::with_capacity(grid.width * grid.height);
         for j in 0..grid.height {
             for i in 0..grid.width {
                 let (x, y) = grid.centre(i, j);
-                bed.push(self::bed(x - 0.5 / s, y - 0.5 / s, night));
+                bed.push(self::bed(x - 0.5, y - 0.5, night));
                 pads.push(pad(x, y, night));
             }
         }
@@ -445,7 +472,6 @@ impl Pond {
         }
         self.water_at = Some(at);
         let grid = &self.grid;
-        let s = FINE_SCALE;
         self.water = self
             .bed
             .iter()
@@ -454,7 +480,7 @@ impl Pond {
                 Bed::Rock(rock) => rock,
                 Bed::Open { col, depth } => {
                     let (x, y) = grid.centre(i % grid.width, i / grid.width);
-                    surface(col, depth, x - 0.5 / s, y - 0.5 / s, night, at)
+                    surface(col, depth, x - 0.5, y - 0.5, night, at)
                 }
             })
             .collect();
@@ -466,9 +492,15 @@ impl Pond {
         let grid = &self.grid;
         let mut px = self.water.clone();
         fine_petals(grid, &mut px, night, t);
-        let body = spine(&SWIM, t);
-        fine_shadow(grid, &mut px, &body, night);
-        fine_koi(grid, &mut px, &body, &KOHAKU, t, night);
+        let bodies: Vec<_> = SCHOOL
+            .iter()
+            .enumerate()
+            .map(|(nth, (swim, _))| spine(swim, nth, t))
+            .collect();
+        fine_shadow(grid, &mut px, &bodies, night);
+        for (body, (_, pattern)) in bodies.iter().zip(SCHOOL) {
+            fine_koi(grid, &mut px, body, pattern, night);
+        }
         for (pixel, pad) in px.iter_mut().zip(&self.pads) {
             if let Some(pad) = pad {
                 *pixel = *pad;
@@ -499,51 +531,31 @@ fn fine_petals(grid: &Grid, px: &mut [Rgb], night: bool, t: f64) {
     }
 }
 
-fn fine_shadow(grid: &Grid, px: &mut [Rgb], body: &[Part], night: bool) {
+fn fine_shadow(grid: &Grid, px: &mut [Rgb], bodies: &[Vec<Part>], night: bool) {
     let shade = if night { "#030809" } else { "#152c2e" };
-    let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-    for part in body {
-        x0 = x0.min(part.x + 1.5 - part.r);
-        x1 = x1.max(part.x + 1.5 + part.r);
-        y0 = y0.min(part.y + 1.5 - part.r);
-        y1 = y1.max(part.y + 1.5 + part.r);
-    }
-    grid.each_in((x0, x1), (y0, y1), |at, x, y| {
-        let under = body
-            .iter()
-            .any(|p| (x - p.x - 1.5).powi(2) + (y - p.y - 1.5).powi(2) <= p.r * p.r);
-        if under {
-            px[at] = mix(px[at], shade, 0.35);
+    let mut shaded = vec![false; px.len()];
+    for body in bodies {
+        let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for part in body {
+            x0 = x0.min(part.x + 1.5 - part.r);
+            x1 = x1.max(part.x + 1.5 + part.r);
+            y0 = y0.min(part.y + 1.5 - part.r);
+            y1 = y1.max(part.y + 1.5 + part.r);
         }
-    });
+        grid.each_in((x0, x1), (y0, y1), |at, x, y| {
+            let under = body
+                .iter()
+                .any(|p| (x - p.x - 1.5).powi(2) + (y - p.y - 1.5).powi(2) <= p.r * p.r);
+            if under && !shaded[at] {
+                shaded[at] = true;
+                px[at] = mix(px[at], shade, 0.35);
+            }
+        });
+    }
 }
 
-fn fine_koi(grid: &Grid, px: &mut [Rgb], parts: &[Part], pattern: &Pattern, t: f64, night: bool) {
+fn fine_koi(grid: &Grid, px: &mut [Rgb], parts: &[Part], pattern: &Pattern, night: bool) {
     let tone = |c: Rgb| if night { mix(c, "#0a1a1e", 0.5) } else { c };
-    let flick = (t * 6.0).sin() * 0.7;
-    let fin = tone(hex(pattern.fin));
-    let last = parts.len() - 1;
-    for (at, reach, back, spread) in [(last, 2.5, 0.5, 2.2), (2, 2.0, 0.0, 3.4)] {
-        let part = &parts[at];
-        let (ax, ay) = (part.ax, part.ay);
-        for side in [-1.0, 1.0] {
-            let rx = part.x - ax * back;
-            let ry = part.y - ay * back;
-            let tipx = part.x - ax * (back + reach) + ay * (spread + flick) * side;
-            let tipy = part.y - ay * (back + reach) - ax * (spread + flick) * side;
-            let (vx, vy) = (tipx - rx, tipy - ry);
-            let len2 = vx * vx + vy * vy;
-            let xs = (rx.min(tipx) - 0.6, rx.max(tipx) + 0.6);
-            let ys = (ry.min(tipy) - 0.6, ry.max(tipy) + 0.6);
-            grid.each_in(xs, ys, |i, x, y| {
-                let u = clamp(((x - rx) * vx + (y - ry) * vy) / len2);
-                let d = (x - rx - vx * u).hypot(y - ry - vy * u);
-                if d < 0.35 + 0.25 * u {
-                    px[i] = mix(px[i], fin, 0.35 + 0.3 * (1.0 - u));
-                }
-            });
-        }
-    }
     for (i, part) in parts.iter().enumerate().rev() {
         let col = pattern
             .spots

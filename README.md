@@ -131,17 +131,17 @@ Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 On the Overview, an animated pixel scene fills a window across the mac box,
 above the meters, with your greeting and the date over it. Its bottom sinks
 into the box, so the meters sit on it with no edge. The window spans the box
-and grows taller with it, 116 by 13 at 120 columns. From 87 columns the koi
-pond paints half again the detail instead of only widening its pixels; the
-other scenes widen theirs and keep their bottom. On a
-shorter terminal it is cropped, and when even a few rows won't fit it steps
+and grows taller with it, 116 by 13 at 120 columns. From 87 columns every
+scene paints half again the detail instead of only widening its pixels;
+narrower, it widens them and keeps its bottom. On a shorter terminal it is
+cropped, and when even a few rows won't fit it steps
 aside. On a terminal too narrow for the meters side by side, they stack under
 the window. Box 5 hides it. Pick it under
 Options → Wallpaper:
 
 - **Scene:** Koi pond, Orbit, Ringed giant, Red planet, Ice moon, Lava world,
   Spore forest, Twin suns, Storm giant, None, or one of your own. Each has a
-  day and a night: a koi circling under the lily pads and a lantern drifting
+  day and a night: koi circling under the lily pads and a lantern drifting
   over it, city lights on a planet's night side, a rover crawling past a mesa,
   a geyser erupting on an ice moon, glowing mushrooms, a spiral galaxy rising
   over twin-sun spires, and so on. A scene from an earlier version that is no

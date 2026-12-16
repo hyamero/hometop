@@ -5,7 +5,8 @@ const GIANT: [f64; 3] = [47.0, 15.0, 9.5];
 const CYCLE: f64 = 16.0;
 const ERUPTING: f64 = 0.62;
 
-fn ice(x: f64, y: f64, ground: f64, night: bool, t: f64) -> Rgb {
+fn ice(at: Sample, ground: f64, night: bool, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let crack = (noise(x * 0.35, y * 0.9, 5.0) - 0.5).abs() < 0.045
         || (noise(x * 0.18 + 9.0, y * 1.4, 6.0) - 0.5).abs() < 0.03;
     if night {
@@ -13,7 +14,7 @@ fn ice(x: f64, y: f64, ground: f64, night: bool, t: f64) -> Rgb {
         if crack {
             c = mix(c, "#4ad0e0", 0.35 + 0.15 * sin(t * 0.8 + x * 0.3));
         }
-        if hsh(x, y, 71.0 + (t * 1.5).floor()) < 0.02 {
+        if at.speck(71.0 + (t * 1.5).floor()) < 0.02 {
             c = mix(c, "#cfe8f0", 0.5);
         }
         return c;
@@ -40,10 +41,11 @@ fn plume(x: f64, y: f64, t: f64) -> f64 {
     clamp((1.0 - dp / (half + 0.6)) * (0.4 + 0.8 * lift) * fade)
 }
 
-pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let ground = 11.0 + 0.4 * sin(x * 0.3) + 0.25 * sin(x * 0.9 + 1.0);
     if y >= ground {
-        return ice(x, y, ground, night, t);
+        return ice(at, ground, night, t);
     }
     let covered = plume(x, y, t);
     let [gx, gy, gr] = GIANT;
@@ -57,7 +59,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
             let lat = n[1] * 0.96 - n[0] * 0.28;
             let swirl = noise(longitude(n) * 2.0 + t * 0.04, lat * 4.0, 21.0);
             let tones = ["#7a3a1e", "#b0602e", "#d8955a", "#efc690", "#f6e2c0"];
-            let tex = band(&tones, 0.5 + 0.5 * sin(lat * 8.0 + swirl * 1.6), x, y, 0.9);
+            let tex = band(&tones, 0.5 + 0.5 * sin(lat * 8.0 + swirl * 1.6), at, 0.9);
             let lit = terminator(light_of(n, light), if night { 0.3 } else { 1.0 });
             let face = if night { 0.9 } else { 0.6 + 0.4 * n[2] };
             mix(if night { "#06080e" } else { "#141a2a" }, tex, lit * face)
@@ -68,7 +70,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
             } else {
                 vgrad(y, "#183048", "#3a6480", 1.2)
             };
-            stars(x, y, sky, 99.0, 53.0, if night { 0.06 } else { 0.02 }, t)
+            stars(at, sky, 99.0, 53.0, if night { 0.06 } else { 0.02 }, t)
         }
     };
     if covered > 0.0 {
@@ -79,7 +81,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
         };
         col = mix(col, ink, covered * share);
     }
-    if night && covered > 0.2 && hsh(x, y, 80.0 + (t * 4.0).floor()) < 0.15 {
+    if night && covered > 0.2 && at.speck(80.0 + (t * 4.0).floor()) < 0.15 {
         col = mix(col, "#ffffff", 0.6);
     }
     col

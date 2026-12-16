@@ -58,7 +58,8 @@ fn spire_at(x: f64, y: f64) -> Option<(f64, f64)> {
 }
 
 /// A spiral galaxy rising over the ridge.
-fn galaxy(x: f64, y: f64, col: Rgb, t: f64) -> Rgb {
+fn galaxy(at: Sample, col: Rgb, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let (gx, gy) = (x + 0.5 - 38.0, y + 0.5 - 4.0);
     let ux = gx * cos(0.3) + gy * sin(0.3);
     let uy = (-gx * sin(0.3) + gy * cos(0.3)) * 2.4;
@@ -83,13 +84,14 @@ fn galaxy(x: f64, y: f64, col: Rgb, t: f64) -> Rgb {
         light,
         clamp((arm * 0.7 * (1.0 - rr / 13.0) + core * 1.1) * (1.0 - dust)),
     );
-    if arm > 0.55 && hsh(x, y, 66.0) < 0.3 {
+    if arm > 0.55 && at.speck(66.0) < 0.3 {
         col = mix(col, "#b8c8ff", 0.3 * (0.6 + 0.4 * sin(t * 2.0 + x)));
     }
     col
 }
 
-fn night_pixel(x: f64, y: f64, ridge: f64, floor: f64, t: f64) -> Rgb {
+fn night_pixel(at: Sample, ridge: f64, floor: f64, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     if let Some((across, _)) = spire_at(x, y) {
         return hex(if across < -0.4 { "#1e1830" } else { "#0e0a16" });
     }
@@ -99,11 +101,11 @@ fn night_pixel(x: f64, y: f64, ridge: f64, floor: f64, t: f64) -> Rgb {
     if y >= ridge {
         return mix("#221a2e", "#18121e", clamp((y - ridge) / 3.0));
     }
-    let mut col = galaxy(x, y, vgrad(y, "#05040c", "#201428", 1.3), t);
+    let mut col = galaxy(at, vgrad(y, "#05040c", "#201428", 1.3), t);
     if y >= ridge - 2.0 {
         col = mix(col, "#5a2a3a", 0.3 * (1.0 - (ridge - y) / 2.0));
     }
-    stars(x, y, col, ridge, 67.0, 0.05, t)
+    stars(at, col, ridge, 67.0, 0.05, t)
 }
 
 fn sand(x: f64, y: f64, floor: f64, t: f64) -> Rgb {
@@ -131,7 +133,8 @@ fn sand(x: f64, y: f64, floor: f64, t: f64) -> Rgb {
     c
 }
 
-pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let heat = if !night && y > 8.0 && y < 11.0 {
         0.5
     } else {
@@ -145,7 +148,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
     let ridge = 10.0 + 0.5 * sin(sx * 0.25) + 0.3 * sin(sx * 0.7 + 1.0);
     let floor = 12.0 + 0.35 * sin(x * 0.18 + 2.0);
     if night {
-        return night_pixel(x, y, ridge, floor, t);
+        return night_pixel(at, ridge, floor, t);
     }
     if let Some((across, down)) = spire_at(x, y) {
         let strata = if (y + 0.5).floor() % 3.0 == 0.0 {

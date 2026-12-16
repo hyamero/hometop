@@ -144,7 +144,8 @@ fn cap(x: f64, y: f64, on: &OnCap, night: bool, t: f64) -> Rgb {
     col
 }
 
-pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let g = ground_at(x);
     let (glow_at, glow_col) = if night {
         glow(x, y, t)
@@ -168,7 +169,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
         } else {
             mix("#5a4a7a", "#3a3058", clamp((y - g) / 3.0))
         };
-        if hsh(x, y, 95.0) < 0.18 {
+        if at.speck(95.0) < 0.18 {
             col = mix(col, if night { "#2e2848" } else { "#7a6a9a" }, 0.5);
         }
         if night {
@@ -179,7 +180,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
     let mut col;
     if night {
         col = vgrad(y, "#05060e", "#1c1430", 1.2);
-        col = stars(x, y, col, g - 2.0, 81.0, 0.06, t);
+        col = stars(at, col, g - 2.0, 81.0, 0.06, t);
         col = mix(col, glow_col, glow_at);
     } else {
         col = vgrad(y, "#3e4c7c", "#b89ab8", 1.3);

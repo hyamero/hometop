@@ -1,4 +1,5 @@
-//! The day and night wallpaper scenes: nine 58 × 16 pixel paintings animated by time.
+//! The day and night wallpaper scenes: nine 58 × 16 pixel paintings animated by time, which also
+//! paint half again as fine.
 
 mod ice;
 mod koi;
@@ -82,8 +83,25 @@ pub const SCENES: [Scene; 9] = [
 
 /// Row-major `WIDTH` × `HEIGHT` colours as `0xRRGGBB`, rounded and clamped like the JavaScript bake.
 pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
-    let pixel: fn(f64, f64, bool, f64) -> Rgb = match scene % SCENES.len() {
-        0 => return packed(&koi::frame(night, seconds)),
+    let Some(pixel) = painter(scene) else {
+        return packed(&koi::frame(night, seconds));
+    };
+    let mut frame = Vec::with_capacity(WIDTH * HEIGHT);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            frame.push(pixel(Sample::pixel(x as f64, y as f64), night, seconds));
+        }
+    }
+    packed(&frame)
+}
+
+type Painter = fn(Sample, bool, f64) -> Rgb;
+
+/// The function that paints scene `scene` one point at a time, or `None` for the koi pond, which
+/// paints whole frames.
+fn painter(scene: usize) -> Option<Painter> {
+    let pixel: Painter = match scene % SCENES.len() {
+        0 => return None,
         1 => orbit::pixel,
         2 => ringed::pixel,
         3 => red::pixel,
@@ -93,31 +111,86 @@ pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
         7 => twin::pixel,
         _ => storm::pixel,
     };
-    let mut frame = Vec::with_capacity(WIDTH * HEIGHT);
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            frame.push(pixel(x as f64, y as f64, night, seconds));
-        }
-    }
-    packed(&frame)
+    Some(pixel)
 }
 
-pub use koi::Pond;
-
-/// The finer canvas a scene paints once the window is at least as wide: half again the scenes'
-/// width, and a little shorter than half again their height.
+/// The finer canvas the scenes paint once the window is at least as wide: half again their width,
+/// and a little shorter than half again their height.
 pub const FINE_WIDTH: usize = 87;
 pub const FINE_HEIGHT: usize = 20;
 
-/// Whether scene `scene` paints the fine canvas.
-pub fn paints_fine(scene: usize) -> bool {
-    scene.is_multiple_of(SCENES.len())
+const FINE_SCALE: f64 = FINE_WIDTH as f64 / WIDTH as f64;
+
+/// How many of the fine canvas's rows each scene drops from its top to fit, keeping its subject
+/// in the frame; the rest come off the bottom.
+const FINE_CROP: [usize; 9] = [2, 4, 2, 2, 4, 3, 0, 0, 4];
+
+/// A fine pixel holds less than a scene pixel of sky, so stars are scattered more thinly per pixel.
+const FINE_STARS: f64 = 1.0 / 1.8;
+
+/// Paints the scenes on the fine canvas, keeping the koi pond's still layers between frames.
+#[derive(Default)]
+pub struct Fine {
+    pond: Option<koi::Pond>,
 }
 
-impl Pond {
+impl Fine {
     /// Row-major `FINE_WIDTH` × `FINE_HEIGHT` colours as `0xRRGGBB`.
-    pub fn paint(&mut self, night: bool, seconds: f64) -> Vec<u32> {
-        packed(&self.frame(night, seconds))
+    pub fn paint(&mut self, scene: usize, night: bool, seconds: f64) -> Vec<u32> {
+        let Some(pixel) = painter(scene) else {
+            let pond = self.pond.get_or_insert_with(koi::Pond::new);
+            return packed(&pond.frame(night, seconds));
+        };
+        let top = FINE_CROP[scene % SCENES.len()];
+        let mut frame = Vec::with_capacity(FINE_WIDTH * FINE_HEIGHT);
+        for j in top..top + FINE_HEIGHT {
+            for i in 0..FINE_WIDTH {
+                frame.push(pixel(Sample::fine(i, j), night, seconds));
+            }
+        }
+        packed(&frame)
+    }
+}
+
+/// A point a scene is painted at: where it lies in the scene's coordinates, the scene pixel it
+/// rounds to, which sprites snap to, and the cell of the canvas being painted, which dither,
+/// specks and stars follow so a finer canvas gets finer grain rather than larger.
+#[derive(Clone, Copy)]
+struct Sample {
+    x: f64,
+    y: f64,
+    pixel: [f64; 2],
+    cell: [f64; 2],
+    stars: f64,
+}
+
+impl Sample {
+    fn pixel(x: f64, y: f64) -> Sample {
+        Sample {
+            x,
+            y,
+            pixel: [x, y],
+            cell: [x, y],
+            stars: 1.0,
+        }
+    }
+
+    /// The centre of fine pixel (`i`, `j`), counting rows from the uncropped canvas's top.
+    fn fine(i: usize, j: usize) -> Sample {
+        let x = (i as f64 + 0.5) / FINE_SCALE - 0.5;
+        let y = (j as f64 + 0.5) / FINE_SCALE - 0.5;
+        Sample {
+            x,
+            y,
+            pixel: [js_round(x), js_round(y)],
+            cell: [i as f64, j as f64],
+            stars: FINE_STARS,
+        }
+    }
+
+    /// A steady random value for this cell of the canvas.
+    fn speck(&self, seed: f64) -> f64 {
+        hsh(self.cell[0], self.cell[1], seed)
     }
 }
 
@@ -182,13 +255,14 @@ fn vgrad(y: f64, top: &str, bottom: &str, k: f64) -> Rgb {
     mix(top, bottom, pow(clamp(y / (HEIGHT - 1) as f64), k))
 }
 
-fn stars(x: f64, y: f64, col: Rgb, below: f64, seed: f64, rate: f64, t: f64) -> Rgb {
+fn stars(at: Sample, col: Rgb, below: f64, seed: f64, rate: f64, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     if y >= below || (x < 33.0 && (1.0..=6.0).contains(&y)) {
         return col;
     }
-    let r = hsh(x, y, seed);
-    let rate = rate * 0.45;
-    let twinkle = 0.7 + 0.3 * sin(t * 2.2 + hsh(x, y, seed + 90.0) * 20.0);
+    let r = at.speck(seed);
+    let rate = rate * 0.45 * at.stars;
+    let twinkle = 0.7 + 0.3 * sin(t * 2.2 + at.speck(seed + 90.0) * 20.0);
     if r < rate * 0.3 {
         return mix(col, "#cfd4e0", 0.7 * twinkle);
     }
@@ -226,7 +300,8 @@ const BAYER: [f64; 16] = [
 ];
 
 /// Picks a tone for `v` with ordered dithering, so neighbouring tones interleave.
-fn band(tones: &[&'static str], v: f64, x: f64, y: f64, spread: f64) -> &'static str {
+fn band(tones: &[&'static str], v: f64, at: Sample, spread: f64) -> &'static str {
+    let [x, y] = at.cell;
     let at = ((to_int32(y.floor()) & 3) * 4 + (to_int32(x.floor()) & 3)) as usize;
     let threshold = (BAYER[at] + 0.5) / 16.0 - 0.5;
     let last = (tones.len() - 1) as f64;
@@ -280,6 +355,52 @@ mod tests {
             .step_by(6)
             .map(|at| u32::from_str_radix(&frame[at..at + 6], 16).unwrap())
             .collect()
+    }
+
+    fn differences(id: &str, want: &[u32], got: &[u32], width: usize, label: &str) -> Vec<String> {
+        assert_eq!(got.len(), want.len());
+        got.iter()
+            .zip(want)
+            .enumerate()
+            .filter(|(_, (g, w))| g != w)
+            .map(|(i, (g, w))| {
+                format!(
+                    "{id} {label} x={} y={}: got {g:06x}, want {w:06x}",
+                    i % width,
+                    i / width
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_fine_canvas_matches_the_frames_baked_from_the_boards() {
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../../tests/golden/fine-scenes.json")).unwrap();
+        let mut differing = Vec::new();
+        let mut fine = Fine::default();
+        for baked in &fixture.scenes {
+            let index = SCENES.iter().position(|s| s.id == baked.id).unwrap();
+            for (night, frames) in [(false, &baked.day), (true, &baked.night)] {
+                for (&t, frame) in fixture.times.iter().zip(frames) {
+                    let got = fine.paint(index, night, t);
+                    let label = format!("night={night} t={t}");
+                    differing.extend(differences(
+                        &baked.id,
+                        &unpack(frame),
+                        &got,
+                        FINE_WIDTH,
+                        &label,
+                    ));
+                }
+            }
+        }
+        assert!(
+            differing.is_empty(),
+            "{} pixels differ:\n{}",
+            differing.len(),
+            differing.join("\n")
+        );
     }
 
     #[test]

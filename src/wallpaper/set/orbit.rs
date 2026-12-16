@@ -34,7 +34,8 @@ fn planet() -> Planet {
     }
 }
 
-fn night_pixel(x: f64, y: f64, edge: f64, t: f64) -> Rgb {
+fn night_pixel(at: Sample, edge: f64, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     if edge > 0.0 {
         let mut col = hex(SPACE);
         if edge < 1.1 {
@@ -52,23 +53,23 @@ fn night_pixel(x: f64, y: f64, edge: f64, t: f64) -> Rgb {
         }
         let sx = (t * 2.4) % 90.0 - 16.0;
         let sy = 1.5 + sx * 0.04;
-        if x == js_round(sx) && y == js_round(sy) {
+        if at.pixel == [js_round(sx), js_round(sy)] {
             return hex("#e8ecf4");
         }
-        return stars(x, y, col, 99.0, 29.0, 0.05, t);
+        return stars(at, col, 99.0, 29.0, 0.05, t);
     }
     let rim = if edge > -1.0 { "#1a2238" } else { "#131826" };
     let ground = mix(rim, "#0a0c14", clamp(-edge / 6.0));
     let land = noise(x * 0.22, y * 0.45, 3.0) > 0.48;
-    let city = land && hsh(x, y, 31.0) < 0.16 + 0.2 * noise(x * 0.5, y, 9.0);
+    let city = land && at.speck(31.0) < 0.16 + 0.2 * noise(x * 0.5, y, 9.0);
     if city {
-        let twinkle = 0.6 + 0.4 * sin(t * (1.5 + hsh(x, y, 32.0) * 2.0) + hsh(x, y, 33.0) * 9.0);
-        let light = if hsh(x, y, 34.0) < 0.75 {
+        let twinkle = 0.6 + 0.4 * sin(t * (1.5 + at.speck(32.0) * 2.0) + at.speck(33.0) * 9.0);
+        let light = if at.speck(34.0) < 0.75 {
             "#e9b86a"
         } else {
             "#f3e2b8"
         };
-        let share = (0.35 + 0.4 * hsh(x, y, 35.0)) * twinkle * clamp(1.0 + edge / 9.0);
+        let share = (0.35 + 0.4 * at.speck(35.0)) * twinkle * clamp(1.0 + edge / 9.0);
         return mix(ground, light, share);
     }
     if land {
@@ -78,7 +79,8 @@ fn night_pixel(x: f64, y: f64, edge: f64, t: f64) -> Rgb {
     }
 }
 
-pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let Planet {
         radius,
         cx,
@@ -89,20 +91,20 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
     } = planet();
     let edge = hypot(x + 0.5 - cx, y + 0.5 - cy) - radius;
     if night {
-        return night_pixel(x, y, edge, t);
+        return night_pixel(at, edge, t);
     }
     let near = exp(-(x - sun_x).abs() / (WIDTH as f64 * 0.55));
     let mut col;
     if edge > 0.0 {
         let glow = exp(-edge / thick) * (0.62 + 0.38 * near)
             + (noise(x * 0.3, y * 0.3, 90.0) - 0.5) * 0.06;
-        col = hex(band(&SKY, glow, x, y, 1.1));
+        col = hex(band(&SKY, glow, at, 1.1));
         if glow < 0.08 && hash1(x * 0.917 + y * 13.7) > 0.988 {
             col = mix(SPACE, "#c8c8e0", 0.3 + hash1(x + y * 2.3) * 0.5);
         }
     } else {
         let v = exp(edge / (thick * 0.22)) * (0.5 + 0.5 * near);
-        col = hex(band(&RIM, v, x, y, 1.0));
+        col = hex(band(&RIM, v, at, 1.0));
     }
     let core = exp(-hypot(x + 0.5 - sun_x, (y + 0.5 - sun_y) * 1.4) / (REACH * 0.16));
     if core > 0.04 {
@@ -122,7 +124,7 @@ pub(super) fn pixel(x: f64, y: f64, night: bool, t: f64) -> Rgb {
             pow(1.0 - dist, 2.2) * 0.55 + (spokes * 0.6 + fine * 0.25) * pow(1.0 - dist, 1.4);
         let strength = js_round(reach * 5.0) / 5.0;
         if strength >= 0.1 {
-            col = mix(col, band(&RAYS, strength, x, y, 0.8), strength.min(0.85));
+            col = mix(col, band(&RAYS, strength, at, 0.8), strength.min(0.85));
         }
     }
     col
