@@ -172,7 +172,9 @@ fn launch(vars: &HashMap<String, String>, command: &str, args: &[&str], wait: Du
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
             Ok(None) if std::time::Instant::now() >= until => {
-                std::thread::spawn(move || child.wait());
+                let _ = std::thread::Builder::new()
+                    .name("reaper".to_string())
+                    .spawn(move || child.wait());
                 return true;
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
