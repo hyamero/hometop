@@ -1094,6 +1094,12 @@ pub fn hidden_boxes(state: &State) -> HashSet<&str> {
         .collect()
 }
 
+/// Whether the tab on screen has the box `id` and the user hasn't hidden it.
+pub fn shows_box(state: &State, id: &str) -> bool {
+    let spec = tab_spec(state);
+    spec.rows.iter().any(|row| row.contains(&id)) && !hidden_boxes(state).contains(id)
+}
+
 pub fn toggle_box(state: &mut State, id: &str) {
     let hidden = state.config.hidden.get_mut(tab_spec(state).id);
     if hidden.iter().any(|entry| entry == id) {
@@ -1209,7 +1215,7 @@ fn plain_key(state: &mut State, key: &Key) -> bool {
     if tab_spec(state).id == TabId::Ai {
         return agent_step(key).is_some_and(|step| select_agent(state, step));
     }
-    if state.tab != 1 {
+    if !shows_box(state, "proc") {
         return false;
     }
     if matches_shortcut(key, "left") {
@@ -1283,8 +1289,9 @@ mod tests {
     }
 
     #[test]
-    fn proc_keys_only_on_system_tab() {
+    fn proc_keys_only_where_a_proc_box_shows() {
         let mut state = fixture_state();
+        press(&mut state, "6");
         assert!(!press(&mut state, "down"));
         assert!(!press(&mut state, "right"));
         assert!(!press(&mut state, "r"));
@@ -1292,6 +1299,10 @@ mod tests {
             (state.proc_selected, state.proc_sort, state.proc_reverse),
             (0, ProcSort::Cpu, false)
         );
+        press(&mut state, "6");
+        assert!(press(&mut state, "down"));
+        assert_eq!(state.proc_selected, 1);
+        press(&mut state, "up");
         press(&mut state, "s");
         assert!(press(&mut state, "down"));
         assert!(press(&mut state, "down"));

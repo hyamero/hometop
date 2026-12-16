@@ -24,8 +24,8 @@ use crate::event::Event;
 use crate::logs::worker::{self, UsageWorker};
 use crate::poller::{Poller, duration_ms};
 use crate::providers::{Pace, provider_for};
-use crate::state::{State, UsageSnapshot, hidden_boxes, shows_temps};
-use crate::tabs::{TABS, TabId};
+use crate::state::{State, UsageSnapshot, shows_box, shows_temps};
+use crate::tabs::{SERVERS_BOX, TABS, TabId};
 
 use super::now_ms;
 
@@ -85,13 +85,19 @@ pub fn clock_delay(now: f64) -> Duration {
     duration_ms(60_000.0 - now.rem_euclid(60_000.0) + 50.0)
 }
 
-/// Whether the system poller should list processes: the System tab with its proc box shown.
+/// Whether the system poller should list processes: a tab with its proc box shown.
 pub fn wants_processes(state: &State) -> bool {
-    state.tab == 1 && !hidden_boxes(state).contains("proc")
+    shows_box(state, "proc")
 }
 
 pub fn agents_visible(state: &State) -> bool {
     TABS.get(state.tab).is_some_and(|tab| tab.id == TabId::Ai)
+}
+
+/// Whether servers and worktrees are on screen, so agents and worktrees poll at the Agents tab's
+/// pace: that tab, or the Overview's servers box.
+pub fn servers_visible(state: &State) -> bool {
+    agents_visible(state) || shows_box(state, SERVERS_BOX)
 }
 
 /// An `f64` several threads read and one writes.
@@ -175,7 +181,7 @@ impl Collectors {
             }
         }
         let usage = worker::spawn(env.clone(), tx.clone());
-        let agents_visible = Arc::new(AtomicBool::new(agents_visible(state)));
+        let agents_visible = Arc::new(AtomicBool::new(servers_visible(state)));
         let agents = agents_poller(env, Arc::clone(&agents_visible), tx.clone())?;
         let worktrees_shared = Arc::new(WorktreesShared::default());
         let worktrees = worktrees_poller(
@@ -212,7 +218,7 @@ impl Collectors {
         self.wants_processes.store(wants, Ordering::Relaxed);
     }
 
-    /// Polls at once when the Agents tab comes on screen.
+    /// Polls at once when servers and worktrees come on screen.
     pub fn set_agents_visible(&self, visible: bool) {
         let was = self.agents_visible.swap(visible, Ordering::Relaxed);
         if !visible {
@@ -551,6 +557,19 @@ mod tests {
             probe_delay(copilot, 0.0, 0.0, Some(&late), now),
             ms(600_000)
         );
+    }
+
+    #[test]
+    fn processes_servers_and_worktrees_poll_while_a_box_shows_them() {
+        let mut state = crate::state::fixture_state();
+        assert!(wants_processes(&state) && servers_visible(&state));
+        crate::state::toggle_box(&mut state, "proc");
+        crate::state::toggle_box(&mut state, SERVERS_BOX);
+        assert!(!wants_processes(&state) && !servers_visible(&state));
+        state.tab = 1;
+        assert!(wants_processes(&state) && !servers_visible(&state));
+        state.tab = 2;
+        assert!(!wants_processes(&state) && servers_visible(&state));
     }
 
     #[test]

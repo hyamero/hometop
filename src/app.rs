@@ -42,7 +42,9 @@ use crate::view::wallpaper::{delay_ms, is_idle};
 use crate::view::{Drawn, Ui};
 use crate::wallpaper::custom::Library;
 
-use collectors::{Collectors, agents_visible, clock_delay, temps_wanted, wants_processes};
+use collectors::{
+    Collectors, agents_visible, clock_delay, servers_visible, temps_wanted, wants_processes,
+};
 use terminal::{SignalAction, Stop};
 
 /// `Date.now()`: whole epoch milliseconds, which scene time and the clock are measured in.
@@ -311,7 +313,9 @@ impl App {
             .write_all(self.renderer.render(&self.dashboard.buf))?;
         self.out.flush()?;
         if let Some(collectors) = &self.collectors {
-            collectors.set_wants_processes(wants_processes(&self.dashboard.state));
+            let state = &self.dashboard.state;
+            collectors.set_wants_processes(wants_processes(state));
+            collectors.set_agents_visible(servers_visible(state));
         }
         Ok(())
     }
@@ -424,7 +428,6 @@ impl App {
         if let Some(collectors) = &self.collectors {
             if reaction.tab_changed {
                 collectors.set_wants_processes(wants_processes(state));
-                collectors.set_agents_visible(agents_visible(state));
                 collectors.tab_changed();
             }
             if let Some(before) = &reaction.config_before {
@@ -1140,7 +1143,8 @@ mod tests {
             .expect("a wallpaper window on screen");
         let over = dashboard.input(&mouse(MouseEventKind::Moved, wx, wy), now);
         assert!(!over.redraw, "the wallpaper ignores the pointer");
-        let chart = dashboard.input(&mouse(MouseEventKind::Moved, 196, 20), now);
+        let (_, tokens) = find(&dashboard, "³tokens");
+        let chart = dashboard.input(&mouse(MouseEventKind::Moved, 196, tokens + 3), now);
         assert!(chart.redraw, "the token chart follows the pointer");
     }
 

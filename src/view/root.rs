@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn with_rows_to_spare_each_box_keeps_a_blank_row_under_its_title() {
-        let lines = open_tab(0, 120, 40).screen();
+        let lines = open_tab(0, 120, 62).screen();
         for title in ["┤²agents├", "┤⁴github├"] {
             assert_eq!(
                 row_under_title(&lines, title).trim(),

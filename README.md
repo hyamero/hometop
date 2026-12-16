@@ -25,11 +25,15 @@ size.
 
 ### Overview
 
-`¹mac` (CPU, GPU, memory and disk meters, the network, today's streak and
-tokens, and temperatures, beside the wallpaper), `²agents` (the sessions that
-need you first, then each tool's limit meters), `³tokens` (tokens per day), and
+`¹mac` (the wallpaper across the box, with CPU, GPU, memory and disk meters
+side by side under it, then the network, today's streak and tokens, and
+temperatures), `²agents` (the sessions that need you first, then each tool's
+limit meters), `³tokens` (tokens per day, as tall as the agents box),
 `⁴github` (the contribution grid, with today, the week, streaks and the busiest
-day beside it when there's room). `⁵` hides the wallpaper.
+day beside it when there's room), `⁶proc` (the process list) and `⁷servers`
+(the dev servers listening and the git worktrees, with which agent started or
+works in each). `⁵` hides the wallpaper. A short terminal gives up the process
+and servers row first, then crops the wallpaper.
 
 ![The Overview tab](.github/assets/overview.png)
 
@@ -101,9 +105,9 @@ HOMETOP_NAME=dale npx hometop
 | `?`, `h` | Help |
 | `c` / `d` | Next wallpaper scene / mood |
 | click the wallpaper | Next wallpaper scene |
-| `←` / `→` | Change the process sort (System tab) |
-| `↑` / `↓` | Select a process (System tab) |
-| `r` | Reverse the process order (System tab) |
+| `←` / `→` | Change the process sort (Overview and System tabs) |
+| `↑` / `↓` | Select a process (Overview and System tabs) |
+| `r` | Reverse the process order (Overview and System tabs) |
 | `↑` / `↓`, `j` / `k`, `Home` / `End` | Select an agent, server or worktree (Agents tab) |
 | `Enter` | Jump to the picked agent's terminal: its tmux or Rex pane, or its Terminal or iTerm2 tab (Agents tab) |
 | `f` / `c` | Open or copy the picked row's folder (Agents tab) |
@@ -124,13 +128,13 @@ Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 
 ## Wallpaper
 
-On the Overview, an animated pixel scene fills a window on the left of the mac
-box, beside the meters, with your greeting and the date over it. It fades into
-the box on its right edge. The meters start on the tokens box's column, and on
-a wider terminal the window widens to meet them, scaling the scene up and
-growing taller to keep its shape. On a terminal too narrow for both side by
-side, the window moves above the meters and spans the box, when the terminal is
-tall enough for it; otherwise it steps aside. Box 5 hides it. Pick it under
+On the Overview, an animated pixel scene fills a window across the mac box,
+above the meters, with your greeting and the date over it. It fades into the
+box on its right edge. The window spans the box, scaling the scene up and
+growing taller to keep its shape: twice the scene's size at 120 columns. On a
+shorter terminal it is cropped, and when even a few rows won't fit it steps
+aside. On a terminal too narrow for the meters side by side, they stack under
+the window. Box 5 hides it. Pick it under
 Options → Wallpaper:
 
 - **Scene:** Koi pond, Orbit, Ringed giant, Red planet, Ice moon, Lava world,

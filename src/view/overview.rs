@@ -11,29 +11,30 @@ use crate::core::greeting::display_name;
 use crate::core::num::{grouped, js_number_string};
 use crate::core::time::{day_offset, local_day, short_day};
 use crate::core::types::ToolId;
-use crate::state::{Calendar, State, hidden_boxes, visible_tools};
-use crate::tabs::WALLPAPER_BOX;
+use crate::state::{Calendar, State, hidden_boxes, shows_box, visible_tools};
+use crate::tabs::{SERVERS_BOX, WALLPAPER_BOX};
 use crate::ui::draw::Ink;
 use crate::ui::layout::{Dir, split};
 use crate::ui::text::{text, width_of};
 use crate::view::agents::glance::{draw_glance, glance_size};
+use crate::view::agents::workspace::{draw_workspace, workspace_size};
 use crate::view::ai::draw_token_chart;
 use crate::view::banner::{BANNER_ROWS, draw_banner};
-use crate::view::boxes::{BoxSize, BoxViews, GAP, Rows, Surface};
+use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
 use crate::view::chart::ChartStyle;
 use crate::view::frame::{BoxTitle, Segment};
 use crate::view::machine::{
-    MACHINE_ROWS_LEAST, draw_machine_rows, machine_row_count, machine_title,
+    MACHINE_ROWS_LEAST, STRIP_ROWS, draw_machine_rows, draw_machine_strip, machine_row_count,
+    machine_title, strip_fits,
 };
 use crate::view::palette::{BORDER, CONTRIBUTION_GREENS, GREEN, Inks, PANEL, WHITE, color_ink};
-use crate::view::wallpaper::{WINDOW_COLUMNS, wants_wallpaper, window_rows};
+use crate::view::proc::draw_processes;
+use crate::view::wallpaper::{wants_wallpaper, window_rows};
 use crate::view::widgets::{contribution_grid, grid_layout, month_marks};
 
 const BANNER_BESIDE_COLUMNS: i32 = 96;
 const FRAME_COLUMNS: i32 = 1;
 const TEXT_INDENT: i32 = 1;
-const WINDOW_GAP: i32 = 2;
-const METERS_BESIDE_WINDOW: i32 = 40;
 /// The blank row between a window above the meters and the meters.
 const WINDOW_GAP_ROWS: i32 = 1;
 /// The shortest window worth drawing above the meters; with fewer rows the meters keep the box.
@@ -66,60 +67,70 @@ fn banner_beside(state: &State, inner_columns: i32) -> bool {
     owner_name(state).is_some() && inner_columns >= BANNER_BESIDE_COLUMNS
 }
 
-/// Columns from a mac box's left edge to where the text starts in the second of two boxes sharing
-/// a row as wide, as the tokens box does beside the agents box.
-fn second_text_column(columns: i32) -> i32 {
-    let row = Rect::new(0, 0, columns.clamp(0, i32::from(u16::MAX)) as u16, 1);
-    let halves = split(row, Dir::Columns, &[-1, -1], GAP);
-    let second = halves.get(1).map_or(0, |half| i32::from(half.x));
-    second + FRAME_COLUMNS + TEXT_INDENT
+fn shows_wallpaper(state: &State) -> bool {
+    wants_wallpaper(state) && !hidden_boxes(state).contains(WALLPAPER_BOX)
 }
 
-/// The window's columns in a mac box `columns` wide: up to the meters, which start on the tokens
-/// box's text column, and never narrower than the scenes are painted.
-fn window_columns(columns: i32) -> i32 {
-    (second_text_column(columns) - WINDOW_GAP - FRAME_COLUMNS).max(WINDOW_COLUMNS)
+/// The columns inside a mac box `columns` wide that the window spans, border to border.
+fn window_width(columns: i32) -> i32 {
+    columns - 2 * FRAME_COLUMNS
 }
 
-/// Whether the wallpaper's window fits beside the meters in a mac box `columns` wide.
-fn window_beside(state: &State, columns: i32) -> bool {
-    let meters = columns - 2 * FRAME_COLUMNS - window_columns(columns) - WINDOW_GAP;
-    wants_wallpaper(state)
-        && !hidden_boxes(state).contains(WALLPAPER_BOX)
-        && meters >= METERS_BESIDE_WINDOW
+/// Whether the window spans the mac box above its meters side by side: wide enough for them.
+fn window_over_strip(state: &State, columns: i32) -> bool {
+    shows_wallpaper(state) && strip_fits(state, columns - 2 * (FRAME_COLUMNS + TEXT_INDENT))
 }
 
-/// Whether the wallpaper's window goes above the meters, across a mac box too narrow to hold it
-/// beside them.
+/// Whether the window goes above the meters stacked down the box, too narrow to set them side by
+/// side.
 fn window_above(state: &State, columns: i32) -> bool {
-    wants_wallpaper(state)
-        && !hidden_boxes(state).contains(WALLPAPER_BOX)
-        && !window_beside(state, columns)
+    shows_wallpaper(state) && !window_over_strip(state, columns)
 }
 
 fn mac_size(state: &State, columns: i32) -> BoxSize {
+    if window_over_strip(state, columns) {
+        let strip = FRAME_ROWS + STRIP_ROWS;
+        return BoxSize {
+            min_rows: strip + WINDOW_ROWS_LEAST,
+            min_columns: 40,
+            rows: Rows::Fixed(strip + window_rows(window_width(columns))),
+            max_rows: None,
+            weight: None,
+        };
+    }
     let rows = machine_row_count(state);
-    let beside = if window_beside(state, columns) {
-        window_rows(window_columns(columns))
-    } else if window_above(state, columns) {
-        window_rows(columns - 2 * FRAME_COLUMNS) + WINDOW_GAP_ROWS
-    } else if banner_beside(state, columns - 4) {
-        BANNER_ROWS
-    } else {
-        0
-    };
     let tallest = if window_above(state, columns) {
-        rows + beside
+        rows + window_rows(window_width(columns)) + WINDOW_GAP_ROWS
+    } else if banner_beside(state, columns - 4) {
+        rows.max(BANNER_ROWS)
     } else {
-        rows.max(beside)
+        rows
     };
     BoxSize {
         min_rows: FRAME_ROWS + rows.min(MACHINE_ROWS_LEAST),
         min_columns: 40,
-        rows: Rows::Grow,
-        max_rows: Some(FRAME_ROWS + tallest),
+        rows: Rows::Fixed(FRAME_ROWS + tallest),
+        max_rows: None,
         weight: None,
     }
+}
+
+/// The window across the box with the meters side by side under it; a box too short for a
+/// window worth drawing keeps only the meters.
+fn draw_window_over_strip(out: &mut Surface, rect: Rect, inner: Rect, state: &State, look: &Inks) {
+    let strip_y = inner
+        .bottom()
+        .saturating_sub(STRIP_ROWS as u16)
+        .max(inner.y);
+    let strip = Rect::new(inner.x, strip_y, inner.width, inner.bottom() - strip_y);
+    let room = i32::from(strip_y - inner.y);
+    if room >= WINDOW_ROWS_LEAST {
+        let width = window_width(i32::from(rect.width));
+        let rows = room.min(window_rows(width)) as u16;
+        let left = rect.x + FRAME_COLUMNS as u16;
+        out.window = Some(Rect::new(left, strip_y - rows, width as u16, rows));
+    }
+    draw_machine_strip(out.buf, strip, state, look);
 }
 
 fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &Inks) {
@@ -133,20 +144,8 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
     };
     let inner = out.frame(rect, &title, look).rect;
     let columns = i32::from(rect.width);
-    if window_beside(state, columns) {
-        let left = rect.x + FRAME_COLUMNS as u16;
-        let width = window_columns(columns) as u16;
-        let rows = inner.height.min(window_rows(i32::from(width)) as u16);
-        let window = Rect::new(left, inner.bottom() - rows, width, rows);
-        out.window = Some(window);
-        let meters_x = window.right() + WINDOW_GAP as u16;
-        let meters = Rect::new(
-            meters_x,
-            inner.y,
-            inner.right().saturating_sub(meters_x),
-            inner.height,
-        );
-        draw_machine_rows(out.buf, meters, state, look);
+    if window_over_strip(state, columns) {
+        draw_window_over_strip(out, rect, inner, state, look);
         return;
     }
     let room = i32::from(inner.height) - machine_row_count(state) - WINDOW_GAP_ROWS;
@@ -476,6 +475,28 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
     contribution_grid(out.buf, out.hover, grid, calendar, &layout, &marks, look);
 }
 
+/// The process list's least rows: its header and enough processes to be worth the row it shares
+/// with the servers, so a short screen gives up that row before squeezing the others.
+const PROC_ROWS_LEAST: i32 = FRAME_ROWS + 1 + 10;
+const TOKENS_ROWS_LEAST: i32 = 6;
+
+/// As tall as the agents box beside it, or every row the tab has spare when the row below it is
+/// hidden.
+fn tokens_size(state: &State) -> BoxSize {
+    let below = shows_box(state, "proc") || shows_box(state, SERVERS_BOX);
+    BoxSize {
+        min_rows: TOKENS_ROWS_LEAST,
+        min_columns: 30,
+        rows: if below {
+            Rows::Fixed(TOKENS_ROWS_LEAST)
+        } else {
+            Rows::Grow
+        },
+        max_rows: None,
+        weight: None,
+    }
+}
+
 /// The Overview's boxes for one frame of `state`.
 pub struct Overview<'a> {
     state: &'a State,
@@ -499,13 +520,15 @@ impl BoxViews for Overview<'_> {
         let size = match id {
             "mac" => mac_size(state, columns),
             "agents" => glance_size(state, &self.tools),
-            "tokens" => BoxSize {
-                min_rows: 6,
-                min_columns: 30,
+            "tokens" => tokens_size(state),
+            "proc" => BoxSize {
+                min_rows: PROC_ROWS_LEAST,
+                min_columns: 34,
                 rows: Rows::Grow,
                 max_rows: None,
                 weight: None,
             },
+            SERVERS_BOX => workspace_size(),
             "github" => {
                 let rows = github_rows(state);
                 BoxSize {
@@ -536,6 +559,8 @@ impl BoxViews for Overview<'_> {
                 ChartStyle::RESTYLED,
             ),
             "github" => draw_github(out, rect, number, state, look),
+            "proc" => draw_processes(out, rect, number, state, look),
+            SERVERS_BOX => draw_workspace(out, rect, number, state, look),
             _ => {}
         }
     }
@@ -593,22 +618,14 @@ mod tests {
     }
 
     #[test]
-    fn the_agents_and_tokens_row_takes_every_row_the_mac_and_github_leave() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
-        let top = position(&lines, 0, |line| line.contains("³tokens"));
-        let bottom = position(&lines, top + 1, |line| line.contains('╰'));
-        assert_eq!((top, bottom), (12, 26));
-        assert_eq!(github_rows(&lines), (27, 38));
-    }
-
-    /// The column the tokens box's text starts on: past its left border and one space.
-    fn tokens_text_column(lines: &[String]) -> u16 {
-        let title = &lines[position(lines, 0, |line| line.contains("³tokens"))];
-        let border = title
-            .find("╮ ╭")
-            .expect("the tokens box beside the agents box")
-            + "╮ ".len();
-        column_of(title, border) + 2
+    fn at_120x62_the_overview_stacks_the_mac_agents_and_tokens_proc_and_servers_then_github() {
+        let lines = App::open(fixture_state(), 120, 62).screen();
+        let top = |title: &str| position(&lines, 0, |line| line.contains(title));
+        assert_eq!(top("┤¹mac├"), 2);
+        assert_eq!(top("┤²agents├"), top("┤³tokens"));
+        assert_eq!(top("┤⁶proc├"), top("┤⁷servers · worktrees├"));
+        assert_eq!((top("┤²agents├"), top("┤⁶proc├")), (23, 31));
+        assert_eq!(github_rows(&lines), (49, 60));
     }
 
     /// The window's columns and rows: the cells drawn in upper half blocks from its left edge.
@@ -622,35 +639,28 @@ mod tests {
     }
 
     #[test]
-    fn the_mac_meters_start_on_the_tokens_text_column_however_wide() {
-        for (columns, rows) in [(120, 40), (154, 59), (200, 50)] {
-            let lines = App::open(fixture_state(), columns, rows).screen();
-            let cpu = lines
-                .iter()
-                .find(|line| line.contains(" cpu "))
-                .expect("cpu");
-            let label = column_of(cpu, cpu.find("cpu").expect("cpu"));
-            assert_eq!(
-                label,
-                tokens_text_column(&lines),
-                "at {columns} columns: {cpu}"
-            );
+    fn the_window_spans_the_mac_box_at_twice_the_scenes_size_over_the_meters_side_by_side() {
+        let lines = App::open(fixture_state(), 120, 62).screen();
+        assert_eq!(window_size(&lines), (116, 16));
+        let cpu = position(&lines, 0, |line| line.contains(" cpu "));
+        assert_eq!(cpu, 3 + 16, "right under the window");
+        for (meter, next) in [("23%", "gpu"), ("62%", "mem"), ("14.2/32G", "disk")] {
+            assert!(followed_by(&lines[cpu], meter, next), "{}", lines[cpu]);
         }
     }
 
     #[test]
-    fn the_window_widens_to_the_meters_and_grows_taller_to_keep_its_shape() {
-        let size = |columns, rows| window_size(&App::open(fixture_state(), columns, rows).screen());
-        assert_eq!(size(120, 40), (58, 8));
-        assert_eq!(size(154, 59), (75, 10));
-        assert_eq!(size(200, 50), (98, 13));
+    fn a_shorter_screen_crops_the_window_and_keeps_the_boxes_under_it() {
+        let lines = App::open(fixture_state(), 120, 40).screen();
+        assert_eq!(window_size(&lines), (116, 15));
+        assert_eq!(github_rows(&lines), (29, 38));
     }
 
     #[test]
-    fn a_mac_box_too_narrow_for_the_window_beside_its_meters_stacks_the_window_above_them() {
-        let lines = App::open(fixture_state(), 100, 50).screen();
+    fn a_mac_box_too_narrow_for_the_meters_side_by_side_stacks_them_under_the_window() {
+        let lines = App::open(fixture_state(), 80, 50).screen();
         let (columns, rows) = window_size(&lines);
-        assert_eq!(columns, 96, "border to border");
+        assert_eq!(columns, 76, "border to border");
         assert!(rows >= 4, "{rows} rows of window");
         let top = position(&lines, 0, |line| line.contains("┤¹mac├"));
         let window_row = |line: &String| line.chars().nth(2) == Some('▀');
@@ -660,11 +670,13 @@ mod tests {
         let cpu = position(&lines, top, |line| line.contains(" cpu "));
         assert_eq!(cpu, last + 2, "one blank row under the window");
         assert!(lines[cpu].starts_with(" │ cpu"), "{}", lines[cpu]);
+        let gpu = position(&lines, top, |line| line.contains(" gpu "));
+        assert_eq!(gpu, cpu + 1, "one meter a row");
     }
 
     #[test]
     fn a_short_narrow_mac_box_leaves_the_window_out_for_its_meters() {
-        let lines = App::open(fixture_state(), 100, 40).screen();
+        let lines = App::open(fixture_state(), 80, 30).screen();
         assert_eq!(window_size(&lines), (0, 0));
         assert!(lines.iter().any(|line| line.contains(" cpu ")));
     }
@@ -705,7 +717,7 @@ mod tests {
     fn a_wide_github_box_sets_its_grid_a_column_in_from_the_right_edge() {
         let lines = App::open(fixture_state(), 200, 50).screen();
         let (top, _) = github_rows(&lines);
-        let mon = &lines[top + 4];
+        let mon = &lines[position(&lines, top, |line| line.contains(" mon "))];
         let right = mon.chars().count() as u16 - 3 - last_square(mon);
         assert_eq!(right, GITHUB_PADDING, "{mon}");
         let label = column_of(mon, mon.find("mon").expect("mon"));
@@ -739,7 +751,7 @@ mod tests {
 
     #[test]
     fn the_tokens_legend_sits_in_the_title_and_the_chart_starts_under_a_blank_row() {
-        let lines = App::open(fixture_state(), 120, 40).screen();
+        let lines = App::open(fixture_state(), 120, 62).screen();
         let top = position(&lines, 0, |line| line.contains("³tokens · per day"));
         assert!(lines[top].contains("┤● Claude  ● Codex├"), "{}", lines[top]);
         let blank = lines[top + 1].split('│').nth(3).unwrap_or("");

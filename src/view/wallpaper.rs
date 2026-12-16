@@ -322,7 +322,7 @@ mod tests {
         let mut state = fixture_state();
         state.config.wallpaper.scene = scene.to_string();
         state.config.wallpaper.mood = mood;
-        App::open(state, 120, 40)
+        App::open(state, 120, 62)
     }
 
     /// The column `needle` starts at on `line`, counting cells rather than bytes.
@@ -389,7 +389,7 @@ mod tests {
     fn open_script(scene: Script) -> App {
         let mut state = fixture_state();
         state.config.wallpaper.scene = scene.id.to_string();
-        let mut app = App::open(state, 120, 40);
+        let mut app = App::open(state, 120, 62);
         set_custom(&mut app.state, &mut app.ui, vec![scene]);
         app.draw();
         app
@@ -470,15 +470,26 @@ mod tests {
         assert_eq!(rows, [Some(0), Some(1), Some(2), Some(3)]);
     }
 
+    /// At 120 columns the window spans the mac box, twice the scenes' width and height.
+    const DOUBLED_ROWS: u16 = 2 * WINDOW_ROWS as u16;
+
     #[test]
-    fn the_scene_fills_the_mac_window_beside_the_meters() {
+    fn the_scene_fills_the_mac_window_at_twice_its_size() {
         let app = open_scene("ice", MoodSetting::Day);
         let frame = set::paint(4, false, 0.0);
-        assert_eq!(symbol(&app, LEFT, TOP + 7), "▀");
-        assert_eq!(app.fg(LEFT, TOP + 7), Some(frame[14 * set::WIDTH]));
-        assert_eq!(app.bg(LEFT, TOP + 7), Some(frame[15 * set::WIDTH]));
+        let bottom = TOP + DOUBLED_ROWS - 1;
+        let last_row = frame[(set::HEIGHT - 1) * set::WIDTH];
+        assert_eq!(symbol(&app, LEFT, bottom), "▀");
+        assert_eq!(app.fg(LEFT, bottom), Some(last_row));
+        assert_eq!(app.bg(LEFT, bottom), Some(last_row));
+        assert_eq!(
+            app.fg(LEFT + 1, bottom),
+            Some(last_row),
+            "a pixel two cells wide"
+        );
         assert_eq!(symbol(&app, LEFT - 1, TOP), "│");
-        assert_eq!(column_in(&app.screen()[usize::from(TOP)], "cpu "), Some(62));
+        let under = &app.screen()[usize::from(bottom) + 1];
+        assert_eq!(column_in(under, "cpu "), Some(3), "{under}");
         assert!(app.drawn.animating);
     }
 
@@ -513,11 +524,8 @@ mod tests {
         assert_eq!(app.fg(LEFT + 2, TOP + 1), Some(WHITE));
         assert_eq!(app.fg(LEFT + 2, TOP + 2), Some(DATE));
         let frame = set::paint(4, true, 0.0);
-        let behind = |row: usize| frame[row * set::WIDTH + 2];
-        assert_eq!(
-            app.bg(LEFT + 2, TOP + 1),
-            Some(mix(behind(2), behind(3), 0.5))
-        );
+        let behind = frame[set::WIDTH + 1];
+        assert_eq!(app.bg(LEFT + 2, TOP + 1), Some(mix(behind, behind, 0.5)));
     }
 
     #[test]
@@ -525,13 +533,13 @@ mod tests {
         let day = open_scene("ringed", MoodSetting::Day);
         let night = open_scene("ringed", MoodSetting::Night);
         let frame = set::paint(2, true, 0.0);
-        assert_eq!(night.fg(LEFT, TOP + 7), Some(frame[14 * set::WIDTH]));
+        assert_eq!(night.fg(LEFT, TOP + 7), Some(frame[7 * set::WIDTH]));
         assert_ne!(window_colors(&day), window_colors(&night));
     }
 
     #[test]
-    fn too_narrow_a_mac_box_keeps_the_banner_and_no_window() {
-        let app = App::open(fixture_state(), 100, 40);
+    fn too_short_a_mac_box_keeps_its_meters_and_no_window() {
+        let app = App::open(fixture_state(), 80, 30);
         assert_ne!(symbol(&app, LEFT, TOP), "▀");
         assert!(!app.drawn.animating);
     }
@@ -638,9 +646,10 @@ mod tests {
         canvas.fill(0x336699);
         grade(&mut canvas, mood);
         assert_eq!(app.fg(LEFT, TOP + 7), Some(canvas.pixels[0]));
+        let doubled = 2 * set::WIDTH;
         assert_eq!(
-            app.fg(LEFT + 57, TOP + 7),
-            Some(mix(canvas.pixels[0], PANEL, fade(57, set::WIDTH)))
+            app.fg(LEFT + 114, TOP + 7),
+            Some(mix(canvas.pixels[0], PANEL, fade(114, doubled)))
         );
     }
 

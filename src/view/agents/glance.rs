@@ -50,19 +50,28 @@ fn limit_lines<'a>(state: &'a State, tools: &[ToolId]) -> Vec<(ToolId, Limit<'a>
         .collect()
 }
 
-/// Sessions W2's box lists; the rest are counted on one line.
-const SESSIONS_MOST: usize = 5;
-/// The box's inner rows in W2 at 120×40. A taller box lists every session that fits.
-const W2_INNER_ROWS: i32 = 15;
+/// Sessions the box makes room for before the rest are counted on one line; a taller box lists
+/// every session that fits.
+const SESSIONS_MOST: i32 = 6;
+/// Sessions the box keeps on a short screen, which gives up other boxes before these.
+const SESSIONS_LEAST: i32 = 3;
 
-/// Grows with the tokens beside it; a box too short for the sessions counts the ones it leaves out.
+/// The blank row between the sessions and the limits, when both show.
+fn limits_gap(limits: i32) -> i32 {
+    i32::from(limits > 0)
+}
+
+/// As tall as its sessions and limits, so the tokens chart beside it stays short; it grows to
+/// list more sessions only when the tab has rows no other box wants.
 pub fn glance_size(state: &State, tools: &[ToolId]) -> BoxSize {
     let limits = limit_lines(state, tools).len() as i32;
+    let sessions = agent_order(state).len() as i32;
+    let rows = |sessions: i32| FRAME_ROWS + sessions.max(1) + limits_gap(limits) + limits;
     BoxSize {
-        min_rows: FRAME_ROWS + 1 + limits,
+        min_rows: FRAME_ROWS + sessions.clamp(1, SESSIONS_LEAST) + limits,
         min_columns: 30,
-        rows: Rows::Grow,
-        max_rows: None,
+        rows: Rows::Fixed(rows(sessions.min(SESSIONS_MOST))),
+        max_rows: Some(rows(sessions)),
         weight: None,
     }
 }
@@ -104,11 +113,10 @@ fn title_segments(state: &State) -> Vec<Segment<'static>> {
     if running == 0 {
         return Vec::new();
     }
-    let need = needs_you(state);
-    let text = if need > 0 {
-        format!("{need} need you · {running} running")
-    } else {
-        format!("{running} running")
+    let text = match needs_you(state) {
+        0 => format!("{running} running"),
+        1 => format!("1 needs you · {running} running"),
+        need => format!("{need} need you · {running} running"),
     };
     vec![Segment::muted(text)]
 }
@@ -120,7 +128,7 @@ fn widest(sessions: &[&AgentSession], field: impl Fn(&AgentSession) -> String) -
         .fold(0, i32::max)
 }
 
-fn draw_sessions(out: &mut Surface, area: Rect, most: usize, state: &State, look: &Inks) {
+fn draw_sessions(out: &mut Surface, area: Rect, state: &State, look: &Inks) {
     let (x, y) = (i32::from(area.x), i32::from(area.y));
     let order = agent_order(state);
     if order.is_empty() {
@@ -133,8 +141,8 @@ fn draw_sessions(out: &mut Surface, area: Rect, most: usize, state: &State, look
         return;
     }
     let rows = usize::from(area.height);
-    let shown = if order.len() > rows.min(most) {
-        rows.min(most.saturating_add(1)).saturating_sub(1)
+    let shown = if order.len() > rows {
+        rows.saturating_sub(1)
     } else {
         order.len()
     };
@@ -271,17 +279,12 @@ pub fn draw_glance(
     let limits = limit_lines(state, tools);
     let rows = i32::from(inner.height);
     let limit_rows = (limits.len() as i32).min(rows - 1).max(0);
-    let gap = i32::from(limit_rows > 0 && rows - limit_rows > 2);
+    let gap = i32::from(limit_rows > 0 && rows - limit_rows > 1);
     let sessions = Rect {
         height: (rows - limit_rows - gap).max(0) as u16,
         ..inner
     };
-    let most = if rows > W2_INNER_ROWS {
-        usize::MAX
-    } else {
-        SESSIONS_MOST
-    };
-    draw_sessions(out, sessions, most, state, look);
+    draw_sessions(out, sessions, state, look);
     let name_width = limits
         .iter()
         .map(|(tool, _)| i32::from(width_of(tool.display_name())))
@@ -345,26 +348,48 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sessions_past_the_box_are_counted_on_one_line() {
-        let lines = overview(with_agents(SIX), 120, 32).screen();
-        let screen = lines.join("\n");
-        assert!(screen.contains("more on the Agents tab"), "{screen}");
-        assert!(screen.contains("● hometop"));
+    /// The six fixture sessions twice over, the copies under ids of their own.
+    fn twelve_sessions() -> State {
+        let mut state = with_agents(SIX);
+        let snapshot = state.agents.snapshot.as_mut().expect("a snapshot");
+        let copies: Vec<_> = snapshot
+            .sessions
+            .iter()
+            .map(|session| AgentSession {
+                id: format!("{}-copy", session.id),
+                ..session.clone()
+            })
+            .collect();
+        snapshot.sessions.extend(copies);
+        state
+    }
+
+    fn session_lines(screen: &str) -> usize {
+        screen
+            .lines()
+            .filter(|line| line.contains("│ ● ") || line.contains("│ ○ "))
+            .filter(|line| !line.contains('■'))
+            .count()
     }
 
     #[test]
-    fn w2s_box_lists_five_sessions_and_a_taller_one_lists_every_session_that_fits() {
-        let at_w2 = overview(with_agents(SIX), 120, 40).text();
-        assert!(at_w2.contains("+1 more on the Agents tab"), "{at_w2}");
-        let tall = overview(with_agents(SIX), 154, 59).text();
+    fn the_box_makes_room_for_six_sessions_and_counts_the_rest_on_one_line() {
+        let all_six = overview(with_agents(SIX), 120, 40).text();
+        assert_eq!(session_lines(&all_six), 6, "{all_six}");
+        assert!(!all_six.contains("more on the Agents tab"), "{all_six}");
+        let twelve = overview(twelve_sessions(), 120, 40).text();
+        assert_eq!(session_lines(&twelve), 5, "{twelve}");
+        assert!(twelve.contains("+7 more on the Agents tab"), "{twelve}");
+    }
+
+    #[test]
+    fn with_the_row_below_hidden_the_box_lists_every_session_that_fits() {
+        let mut app = overview(twelve_sessions(), 154, 59);
+        app.press("6");
+        app.press("7");
+        let tall = app.text();
         assert!(!tall.contains("more on the Agents tab"), "{tall}");
-        let sessions = tall
-            .lines()
-            .filter(|line| line.contains(" ● ") || line.contains(" ○ "))
-            .filter(|line| !line.contains('■') && !line.contains('┤'))
-            .count();
-        assert_eq!(sessions, 6, "{tall}");
+        assert_eq!(session_lines(&tall), 12, "{tall}");
     }
 
     #[test]

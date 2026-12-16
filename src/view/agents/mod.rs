@@ -7,6 +7,7 @@ mod limits;
 mod list;
 pub(crate) mod runs;
 mod servers;
+pub mod workspace;
 mod worktrees;
 
 use ratatui::layout::Rect;
