@@ -5,8 +5,25 @@ use std::path::{Path, PathBuf};
 
 use std::collections::HashSet;
 
-use super::linux_parse::{boot_time, cmdline, exe_path, socket_inode, stat, tcp_listeners};
+use super::linux_parse::{
+    boot_time, cmdline, exe_path, socket_inode, stat, status_uid, tcp_listeners,
+};
 use super::{Listener, LiveProcesses, ProcInfo, ProcessTable, collapse};
+
+/// A `/proc` file as text; a process name is any bytes, cut at 15 even inside a character.
+pub(crate) fn read_text(path: impl AsRef<Path>) -> Option<String> {
+    std::fs::read(path)
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The process's real uid; the `/proc/<pid>` folder is root's for one that made itself
+/// undumpable (ssh-agent, setuid programs).
+pub(crate) fn owner(dir: &Path) -> Option<u32> {
+    read_text(dir.join("status"))
+        .and_then(|status| status_uid(&status))
+        .or_else(|| std::fs::metadata(dir).ok().map(|meta| meta.uid()))
+}
 
 fn proc_path(pid: u32, entry: &str) -> PathBuf {
     Path::new("/proc").join(pid.to_string()).join(entry)
@@ -37,8 +54,8 @@ impl ProcessTable for LiveProcesses {
         pids()
             .into_iter()
             .filter_map(|pid| {
-                let stat = stat(&std::fs::read_to_string(proc_path(pid, "stat")).ok()?)?;
-                let uid = std::fs::metadata(proc_path(pid, "")).ok()?.uid();
+                let stat = stat(&read_text(proc_path(pid, "stat"))?)?;
+                let uid = owner(&proc_path(pid, ""))?;
                 let start_ms = boot.map_or(0.0, |boot| {
                     (boot + stat.start_ticks as f64 / ticks) * 1000.0
                 });

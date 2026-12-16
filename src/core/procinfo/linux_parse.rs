@@ -63,12 +63,21 @@ pub struct PidStat {
     pub comm: String,
     pub ppid: u32,
     pub pgrp: u32,
-    pub tty_nr: u32,
     pub utime: u64,
     pub stime: u64,
     /// Clock ticks after boot.
     pub start_ticks: u64,
     pub rss_pages: u64,
+}
+
+/// The real uid from `/proc/<pid>/status`.
+pub fn status_uid(text: &str) -> Option<u32> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
 }
 
 /// `/proc/<pid>/stat`. The name sits in parentheses and may hold spaces and parentheses itself,
@@ -84,7 +93,6 @@ pub fn stat(text: &str) -> Option<PidStat> {
         comm,
         ppid: field(4)? as u32,
         pgrp: field(5)? as u32,
-        tty_nr: field(7)? as u32,
         utime: field(14)?,
         stime: field(15)?,
         start_ticks: field(22)?,
@@ -92,7 +100,6 @@ pub fn stat(text: &str) -> Option<PidStat> {
     })
 }
 
-/// `/proc/<pid>/cmdline`: NUL-terminated arguments, empty ones kept.
 /// A process's arguments from `/proc/<pid>/cmdline`. A program that retitles itself (Node's
 /// `process.title`) writes the title over its arguments and pads the rest with NULs, so trailing
 /// empty arguments are dropped.
@@ -141,13 +148,29 @@ mod tests {
         let text = "4242 (tmux: (a) b) S 1 4242 4242 34816 4242 4194560 1 0 0 0 150 30 0 0 20 0 1 0 98765 1000000 2500 18446744073709551615";
         let stat = stat(text).unwrap();
         assert_eq!(
-            (stat.comm.as_str(), stat.ppid, stat.pgrp, stat.tty_nr),
-            ("tmux: (a) b", 1, 4242, 34816)
+            (stat.comm.as_str(), stat.ppid, stat.pgrp),
+            ("tmux: (a) b", 1, 4242)
         );
         assert_eq!(
             (stat.utime, stat.stime, stat.start_ticks, stat.rss_pages),
             (150, 30, 98765, 2500)
         );
+    }
+
+    #[test]
+    fn a_name_cut_inside_a_character_still_parses() {
+        let mut bytes =
+            b"77 (a\xe6\x97) S 1 77 77 0 77 0 0 0 0 0 5 6 0 0 20 0 1 0 900 0 12".to_vec();
+        bytes.extend_from_slice(b"\n");
+        let stat = stat(&String::from_utf8_lossy(&bytes)).unwrap();
+        assert_eq!((stat.comm.as_str(), stat.ppid), ("a\u{fffd}", 1));
+    }
+
+    #[test]
+    fn the_real_uid_comes_from_status() {
+        let status = "Name:\tssh-agent\nUmask:\t0077\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\n";
+        assert_eq!(status_uid(status), Some(1000));
+        assert_eq!(status_uid("Name:\tx\n"), None);
     }
 
     #[test]
