@@ -55,7 +55,7 @@ impl BoxViews for Agents<'_> {
                     min_rows: rows.min(AGENTS_SCROLLS_PAST),
                     min_columns: AGENTS_MIN_COLUMNS,
                     rows: Rows::Grow,
-                    max_rows: Some(rows),
+                    max_rows: None,
                     weight: None,
                 }
             }
@@ -84,7 +84,7 @@ impl BoxViews for Agents<'_> {
                 min_rows: HISTORY_MIN_ROWS,
                 min_columns: HISTORY_MIN_COLUMNS,
                 rows: Rows::Grow,
-                max_rows: None,
+                max_rows: Some(history::history_rows(self.models.len()).max(HISTORY_MIN_ROWS)),
                 weight: None,
             },
             _ => return None,
@@ -299,6 +299,31 @@ mod tests {
             assert!(screen.contains(title), "{title}\n{screen}");
         }
         assert!(screen.contains("⁵history⋯"), "{screen}");
+    }
+
+    #[test]
+    fn on_a_tall_screen_history_fits_its_models_and_the_agents_box_takes_the_rest() {
+        let mut state = with_agents(SIX);
+        state.tab = 2;
+        let buf = App::open(state, 200, 70).buf;
+        let mut left: Vec<(u16, u16)> = border_columns(&buf)
+            .into_iter()
+            .filter(|&(x, _, _)| x == 1)
+            .map(|(_, top, bottom)| (top, bottom))
+            .collect();
+        left.sort_unstable();
+        let height = |(top, bottom): (u16, u16)| i32::from(bottom - top + 1);
+        let screen = Screen::from_buffer(&buf).text.join("\n");
+        let three_models_and_their_heads = 2 + 1 + 1 + 3;
+        assert_eq!(
+            height(*left.last().expect("the history box")),
+            three_models_and_their_heads,
+            "{screen}"
+        );
+        assert!(
+            height(left[0]) > super::list::agents_rows(6) + 1,
+            "the agents box keeps only its rows\n{screen}"
+        );
     }
 
     #[test]
