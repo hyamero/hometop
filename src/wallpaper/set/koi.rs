@@ -378,9 +378,9 @@ impl Grid {
     }
 }
 
-/// The koi pond painted finer than the frame: the same shapes sampled at more points, with
-/// petals as ellipses, fins as thin fans, and veined, notched pads. The bed and the pads
-/// never move, so they are painted once for each size and light.
+/// The koi pond painted finer than the frame: the same shapes sampled at more points, with fins as
+/// thin fans and whole, veined pads, and no petals drifting over it. The bed and the pads never
+/// move, so they are painted once for each light.
 pub(super) struct Pond {
     grid: Grid,
     night: Option<bool>,
@@ -454,7 +454,6 @@ impl Pond {
         self.keep_water(night, t);
         let grid = &self.grid;
         let mut px = self.water.clone();
-        fine_petals(grid, &mut px, night, t);
         let body = spine(&SWIM, t);
         fine_shadow(grid, &mut px, &body, night);
         fine_koi(grid, &mut px, &body, &KOHAKU, t, night);
@@ -468,23 +467,6 @@ impl Pond {
             lantern(grid, &mut px, t);
         }
         px
-    }
-}
-
-fn fine_petals(grid: &Grid, px: &mut [Rgb], night: bool, t: f64) {
-    for (qx, qy) in petals(t) {
-        let (ex, ey) = (qx + 1.0, qy + 0.5);
-        grid.each_in((ex - 1.1, ex + 1.1), (ey - 0.6, ey + 0.6), |at, x, y| {
-            let d = ((x - ex) / 1.1).hypot((y - ey) / 0.6);
-            if d < 1.0 {
-                px[at] = hex(match (night, x < ex, d < 0.55) {
-                    (true, true, _) => "#8a6a76",
-                    (true, false, _) => "#6a5260",
-                    (false, _, true) => "#f9d6de",
-                    (false, _, false) => "#f0b4c4",
-                });
-            }
-        });
     }
 }
 
@@ -559,14 +541,13 @@ fn fine_koi(grid: &Grid, px: &mut [Rgb], parts: &[Part], pattern: &Pattern, t: f
     }
 }
 
-/// The lily pad, or the flower on the big one, over the pond at (`x`, `y`): each pad notched,
-/// with veins fanning from its centre.
+/// The lily pad, or the flower on the big one, over the pond at (`x`, `y`): each pad a whole
+/// disc, with veins fanning from its centre.
 fn pad(x: f64, y: f64, night: bool) -> Option<Rgb> {
     let mut found = None;
     for [cx, cy, r] in PADS {
         let d = (x - cx).hypot(y - cy);
-        let notch = x > cx && (y - cy).abs() < 0.18 + (x - cx) * 0.35;
-        if d > r || notch {
+        if d > r {
             continue;
         }
         let vein = ((y - cy).atan2(x - cx) * 5.0).sin().abs() < 0.12 && d > 0.4;
@@ -661,10 +642,25 @@ mod tests {
     }
 
     #[test]
-    fn each_pad_keeps_a_notch_open_to_the_water_on_its_right() {
-        let [cx, cy, r] = PADS[0];
-        assert!(pad(cx - r + 0.3, cy, false).is_some());
-        assert!(pad(cx + r - 0.3, cy, false).is_none());
+    fn each_pad_is_a_whole_disc() {
+        for [cx, cy, r] in PADS {
+            for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                let (x, y) = (cx + dx * (r - 0.3), cy + dy * (r - 0.3));
+                assert!(pad(x, y, false).is_some(), "({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn no_petals_drift_over_the_fine_pond() {
+        let petals = ["#f9d6de", "#f0b4c4", "#8a6a76", "#6a5260"].map(hex);
+        let mut pond = Pond::new();
+        for step in 0..80 {
+            for night in [false, true] {
+                let frame = pond.frame(night, f64::from(step) * 1.5);
+                assert!(frame.iter().all(|c| !petals.contains(c)), "t={}", step);
+            }
+        }
     }
 
     #[test]
