@@ -1,18 +1,19 @@
-//! The day and night wallpaper scenes: ten 58 × 16 pixel paintings animated by time, which also
-//! paint half again as fine.
+//! The day and night wallpaper scenes, animated by time. Each paints an 87 × 24 pixel canvas, half
+//! again as fine as the 58 × 16 scenes it grew from, cropped to the window's 87 × 20; on a window
+//! narrower than that it paints 58 × 16.
 
 mod hole;
-mod ice;
 mod koi;
+mod launch;
 mod lava;
 mod orbit;
 mod red;
 mod ringed;
+mod robots;
 mod spore;
 mod storm;
-mod twin;
 
-use crate::core::jsmath::{atan2, pow, sin};
+use crate::core::jsmath::{pow, sin};
 use crate::core::num::{js_round, to_int32};
 
 pub const WIDTH: usize = 58;
@@ -25,60 +26,54 @@ pub struct Scene {
     pub night_note: &'static str,
 }
 
-pub const SCENES: [Scene; 10] = [
+pub const SCENES: [Scene; 9] = [
     Scene {
         id: "koi",
         name: "Koi pond",
-        day_note: "a koi circles · light ripples on the stones",
-        night_note: "a lantern drifts · moonlight on the water",
+        day_note: "two koi circle · a dragonfly darts over the pads",
+        night_note: "the stone lantern glows · fireflies over the water",
     },
     Scene {
         id: "orbit",
         name: "Orbit",
-        day_note: "sunrise on the planet's edge · rays turn",
+        day_note: "sunrise over the limb · the first light on the clouds",
         night_note: "city lights twinkle · a satellite passes",
     },
     Scene {
         id: "ringed",
         name: "Ringed giant",
-        day_note: "bands drift · a moon circles",
-        night_note: "a thin crescent · the rings in its shadow",
+        day_note: "bands drift · the rings cast their shadow",
+        night_note: "backlit · the rings glow, the planet a crescent",
     },
     Scene {
         id: "red",
-        name: "Red planet",
-        day_note: "a dust devil wanders · a rover crawls past",
-        night_note: "a moon races by · the rover's lights sweep",
+        name: "Robot works",
+        day_note: "a drone brings a girder · the panels catch the sun",
+        night_note: "the weld sparks · eyes glow while they work",
     },
     Scene {
-        id: "ice",
-        name: "Ice moon",
-        day_note: "a geyser erupts · the giant hangs low",
-        night_note: "cracks glow · the plume glitters",
+        id: "launch",
+        name: "Launch pad",
+        day_note: "the engine lights · a rocket climbs off the pad",
+        night_note: "floodlights cross · the plume glows orange",
     },
     Scene {
         id: "lava",
         name: "Lava world",
-        day_note: "lava pulses downhill · ash drifts",
-        night_note: "embers burst · cracks glow",
+        day_note: "lava fountains · rivers run to a glowing lake",
+        night_note: "the plume burns from below · cracks pulse",
     },
     Scene {
         id: "spore",
         name: "Spore forest",
-        day_note: "spores drift · the caps sway",
-        night_note: "caps glow and pulse · spores float",
-    },
-    Scene {
-        id: "twin",
-        name: "Twin suns",
-        day_note: "two suns, two shadows · sand blows",
-        night_note: "a spiral galaxy rises · stars twinkle",
+        day_note: "spores rise · the caps sway in the haze",
+        night_note: "the caps glow in the dark · a few spores drift",
     },
     Scene {
         id: "storm",
         name: "Storm giant",
-        day_note: "a storm turns · a moon's shadow crosses",
-        night_note: "lightning flickers on the night side",
+        day_note: "a great storm spins · a galaxy wheels behind",
+        night_note: "a spiral galaxy rises · aurora over the pole",
     },
     Scene {
         id: "hole",
@@ -88,7 +83,7 @@ pub const SCENES: [Scene; 10] = [
     },
 ];
 
-/// Row-major `WIDTH` × `HEIGHT` colours as `0xRRGGBB`, rounded and clamped like the JavaScript bake.
+/// Row-major `WIDTH` × `HEIGHT` colours as `0xRRGGBB`.
 pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
     let Some(pixel) = painter(scene) else {
         return packed(&koi::frame(night, seconds));
@@ -111,58 +106,58 @@ fn painter(scene: usize) -> Option<Painter> {
         0 => return None,
         1 => orbit::pixel,
         2 => ringed::pixel,
-        3 => red::pixel,
-        4 => ice::pixel,
+        3 => robots::pixel,
+        4 => launch::pixel,
         5 => lava::pixel,
         6 => spore::pixel,
-        7 => twin::pixel,
-        8 => storm::pixel,
+        7 => storm::pixel,
         _ => hole::pixel,
     };
     Some(pixel)
 }
 
-/// The finer canvas the scenes paint once the window is at least as wide: half again their width,
-/// and a little shorter than half again their height.
+/// The finer canvas the scenes paint once the window is at least as wide.
 pub const FINE_WIDTH: usize = 87;
 pub const FINE_HEIGHT: usize = 20;
 
 const FINE_SCALE: f64 = FINE_WIDTH as f64 / WIDTH as f64;
+/// The fine canvas's rows before the crop.
+const FINE_ROWS: usize = HEIGHT * 3 / 2;
 
 /// How many of the fine canvas's rows each scene drops from its top to fit, keeping its subject
 /// in the frame; the rest come off the bottom.
-const FINE_CROP: [usize; 10] = [2, 4, 2, 2, 4, 3, 0, 0, 4, 2];
+const FINE_CROP: [usize; 9] = [2, 4, 2, 2, 2, 2, 0, 2, 2];
 
 /// A fine pixel holds less than a scene pixel of sky, so stars are scattered more thinly per pixel.
 const FINE_STARS: f64 = 1.0 / 1.8;
 
-/// Paints the scenes on the fine canvas, keeping the koi pond's still layers between frames.
-#[derive(Default)]
-pub struct Fine {
-    pond: Option<koi::Pond>,
-}
-
-impl Fine {
-    /// Row-major `FINE_WIDTH` × `FINE_HEIGHT` colours as `0xRRGGBB`.
-    pub fn paint(&mut self, scene: usize, night: bool, seconds: f64) -> Vec<u32> {
-        let Some(pixel) = painter(scene) else {
-            let pond = self.pond.get_or_insert_with(koi::Pond::new);
-            return packed(&pond.frame(night, seconds));
+/// Row-major `FINE_WIDTH` × `FINE_HEIGHT` colours as `0xRRGGBB`.
+pub fn paint_fine(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
+    let top = FINE_CROP[scene % SCENES.len()];
+    let mut frame = Vec::with_capacity(FINE_WIDTH * FINE_HEIGHT);
+    let Some(pixel) = painter(scene) else {
+        let pond = koi::frame(night, seconds);
+        let nearest = |v: usize, count: usize| {
+            js_round((v as f64 + 0.5) / FINE_SCALE - 0.5).clamp(0.0, (count - 1) as f64) as usize
         };
-        let top = FINE_CROP[scene % SCENES.len()];
-        let mut frame = Vec::with_capacity(FINE_WIDTH * FINE_HEIGHT);
         for j in top..top + FINE_HEIGHT {
             for i in 0..FINE_WIDTH {
-                frame.push(pixel(Sample::fine(i, j), night, seconds));
+                frame.push(pond[nearest(j, HEIGHT) * WIDTH + nearest(i, WIDTH)]);
             }
         }
-        packed(&frame)
+        return packed(&frame);
+    };
+    for j in top..top + FINE_HEIGHT {
+        for i in 0..FINE_WIDTH {
+            frame.push(pixel(Sample::fine(i, j), night, seconds));
+        }
     }
+    packed(&frame)
 }
 
-/// A point a scene is painted at: where it lies in the scene's coordinates, the scene pixel it
-/// rounds to, which sprites snap to, and the cell of the canvas being painted, which dither,
-/// specks and stars follow so a finer canvas gets finer grain rather than larger.
+/// A point a scene is painted at: where it lies in the scene's 58 × 16 coordinates, the scene
+/// pixel it rounds to, which the old sprites snap to, and the cell of the 87 × 24 canvas it falls
+/// in, which the scenes drawn on that canvas use directly and dither, specks and stars follow.
 #[derive(Clone, Copy)]
 struct Sample {
     x: f64,
@@ -173,12 +168,14 @@ struct Sample {
 }
 
 impl Sample {
+    /// Scene pixel (`x`, `y`), on the fine cell nearest its centre.
     fn pixel(x: f64, y: f64) -> Sample {
+        let cell = |v: f64| js_round((v + 0.5) * FINE_SCALE - 0.5);
         Sample {
             x,
             y,
             pixel: [x, y],
-            cell: [x, y],
+            cell: [cell(x), cell(y)],
             stars: 1.0,
         }
     }
@@ -199,6 +196,36 @@ impl Sample {
     /// A steady random value for this cell of the canvas.
     fn speck(&self, seed: f64) -> f64 {
         hsh(self.cell[0], self.cell[1], seed)
+    }
+
+    /// Whether the cell lies under the greeting and date, where nothing busy goes.
+    fn under_greeting(&self) -> bool {
+        self.cell[0] < 50.0 && self.cell[1] < 10.0
+    }
+
+    /// From `top` at the canvas's first row to `bottom` at its last, eased by `k`.
+    fn gradient(&self, top: &str, bottom: &str, k: f64) -> Rgb {
+        mix(
+            top,
+            bottom,
+            pow(clamp(self.cell[1] / (FINE_ROWS - 1) as f64), k),
+        )
+    }
+
+    /// Faint stars, sparser and dimmer than the old scenes' and none under the greeting.
+    fn stars(&self, col: Rgb, seed: f64, rate: f64, t: f64) -> Rgb {
+        let r = self.speck(seed);
+        if self.under_greeting() {
+            return col;
+        }
+        let twinkle = 0.7 + 0.3 * sin(t * 2.2 + self.speck(seed + 90.0) * 20.0);
+        if r < rate * 0.2 {
+            return mix(col, "#e4e8f4", 0.7 * twinkle);
+        }
+        if r < rate * 0.75 {
+            return mix(col, "#7d869c", 0.25 * twinkle);
+        }
+        col
     }
 }
 
@@ -308,36 +335,13 @@ const BAYER: [f64; 16] = [
 ];
 
 /// Picks a tone for `v` with ordered dithering, so neighbouring tones interleave.
-fn band(tones: &[&'static str], v: f64, at: Sample, spread: f64) -> &'static str {
+fn band<T: Copy>(tones: &[T], v: f64, at: Sample, spread: f64) -> T {
     let [x, y] = at.cell;
     let at = ((to_int32(y.floor()) & 3) * 4 + (to_int32(x.floor()) & 3)) as usize;
     let threshold = (BAYER[at] + 0.5) / 16.0 - 0.5;
     let last = (tones.len() - 1) as f64;
     let index = js_round(clamp(v) * last + threshold * spread).clamp(0.0, last);
     tones[index as usize]
-}
-
-type Normal = [f64; 3];
-
-/// The surface normal of a sphere at a pixel's centre, or `None` off its disc.
-fn sphere(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> Option<Normal> {
-    let nx = (x + 0.5 - cx) / r;
-    let ny = (y + 0.5 - cy) / r;
-    let q = nx * nx + ny * ny;
-    (q <= 1.0).then(|| [nx, ny, (1.0 - q).sqrt()])
-}
-
-fn light_of(n: Normal, light: Normal) -> f64 {
-    n[0] * light[0] + n[1] * light[1] + n[2] * light[2]
-}
-
-/// How lit a point is, easing from dark to light across a band `soft` wide around the terminator.
-fn terminator(lambert: f64, soft: f64) -> f64 {
-    smooth((lambert + soft * 0.5) / soft)
-}
-
-fn longitude(n: Normal) -> f64 {
-    atan2(n[0], n[2])
 }
 
 #[cfg(test)]
@@ -390,7 +394,7 @@ mod tests {
             let index = SCENES.iter().position(|s| s.id == baked.id).unwrap();
             for (night, frames) in [(false, &baked.day), (true, &baked.night)] {
                 for (&t, frame) in fixture.times.iter().zip(frames) {
-                    let got = Fine::default().paint(index, night, t);
+                    let got = paint_fine(index, night, t);
                     let label = format!("night={night} t={t}");
                     differing.extend(differences(
                         &baked.id,
@@ -399,40 +403,6 @@ mod tests {
                         FINE_WIDTH,
                         &label,
                     ));
-                }
-            }
-        }
-        assert!(
-            differing.is_empty(),
-            "{} pixels differ:\n{}",
-            differing.len(),
-            differing.join("\n")
-        );
-    }
-
-    #[test]
-    fn paint_matches_the_frames_baked_from_the_first_nine_scenes() {
-        let fixture: Fixture =
-            serde_json::from_str(include_str!("../../../tests/golden/scenes.json")).unwrap();
-        assert_eq!(fixture.scenes.len(), 9);
-        let mut differing = Vec::new();
-        for (index, baked) in fixture.scenes.iter().enumerate() {
-            assert_eq!(baked.id, SCENES[index].id);
-            for (night, frames) in [(false, &baked.day), (true, &baked.night)] {
-                for (&t, frame) in fixture.times.iter().zip(frames) {
-                    let want = unpack(frame);
-                    let got = paint(index, night, t);
-                    assert_eq!(got.len(), WIDTH * HEIGHT);
-                    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-                        if g != w {
-                            differing.push(format!(
-                                "{} night={night} t={t} x={} y={}: got {g:06x}, want {w:06x}",
-                                baked.id,
-                                i % WIDTH,
-                                i / WIDTH
-                            ));
-                        }
-                    }
                 }
             }
         }

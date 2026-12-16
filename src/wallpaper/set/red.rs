@@ -1,3 +1,5 @@
+//! The red planet the robots work on: a mesa, a ridge, a plain and dunes under a dusty sky.
+
 use super::*;
 use crate::core::jsmath::hypot;
 
@@ -43,12 +45,7 @@ struct Land {
     dune: f64,
 }
 
-struct Rover {
-    x: f64,
-    y: f64,
-}
-
-fn night_pixel(at: Sample, land: &Land, rover: &Rover, habitat: bool, t: f64) -> Rgb {
+fn night_land(at: Sample, land: &Land, t: f64) -> Rgb {
     let Sample {
         x,
         y,
@@ -61,25 +58,6 @@ fn night_pixel(at: Sample, land: &Land, rover: &Rover, habitat: bool, t: f64) ->
         plain,
         dune,
     } = *land;
-    let Rover { x: rx, y: ry } = *rover;
-    if py == ry - 1.0 && x >= rx - 1.0 && x <= rx + 1.0 {
-        return hex("#2e2a2a");
-    }
-    if py == ry - 2.0 && px == rx {
-        return hex("#3a3434");
-    }
-    if py == ry - 1.0 && px == rx + 2.0 {
-        return hex("#fff0c8");
-    }
-    if habitat {
-        if py == 10.0 && (px == 21.0 || px == 23.0) {
-            return mix("#c08a40", "#ffd890", 0.7 + 0.3 * sin(t * 1.3 + x));
-        }
-        return hex(if x < 22.0 { "#2a2628" } else { "#221e20" });
-    }
-    if px == 22.0 && py == 8.0 {
-        return hex(if t % 3.0 < 0.35 { "#ff6a4a" } else { "#3a2222" });
-    }
     if y >= dune {
         return ground("#24140f", "#160c09", (y - dune) / 3.0);
     }
@@ -92,10 +70,6 @@ fn night_pixel(at: Sample, land: &Land, rover: &Rover, habitat: bool, t: f64) ->
         };
         if y >= top && y < top + 1.0 && x < 40.0 {
             c = mix(c, "#5a3a40", 0.35);
-        }
-        let dx = x + 0.5 - (rx + 2.0);
-        if dx > 0.0 && dx < 9.0 && (y - ry + 1.0).abs() <= dx * 0.25 {
-            c = mix(c, "#ffe0a0", 0.32 * (1.0 - dx / 9.0));
         }
         let hd = hypot(x + 0.5 - 22.0, y + 0.5 - 11.5);
         if hd < 6.0 && y >= 10.0 {
@@ -121,27 +95,16 @@ fn night_pixel(at: Sample, land: &Land, rover: &Rover, habitat: bool, t: f64) ->
     stars(at, col, ridge, 17.0, 0.06, t)
 }
 
-pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
-    let Sample {
-        x,
-        y,
-        pixel: [px, py],
-        ..
-    } = at;
+pub(super) fn land(at: Sample, night: bool, t: f64) -> Rgb {
+    let Sample { x, y, .. } = at;
     let land = Land {
         top: mesa_top(x),
         ridge: ridge_y(x),
         plain: plain_y(x),
         dune: dune_y(x),
     };
-    let rover_x = 4.0 + (t * 0.55) % 58.0;
-    let rover = Rover {
-        x: js_round(rover_x),
-        y: js_round(plain_y(rover_x)),
-    };
-    let habitat = hypot(x + 0.5 - 22.0, (y + 0.5 - 11.0) * 1.5) < 2.3 && y <= 10.0;
     if night {
-        return night_pixel(at, &land, &rover, habitat, t);
+        return night_land(at, &land, t);
     }
     let Land {
         top,
@@ -149,29 +112,6 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         plain,
         dune,
     } = land;
-    let Rover { x: rx, y: ry } = rover;
-    if py == ry - 1.0 && x >= rx - 1.0 && x <= rx + 1.0 {
-        return hex(if px == rx + 1.0 { "#d8d4cc" } else { "#ecead6" });
-    }
-    if py == ry - 2.0 && px == rx {
-        return hex("#6a6460");
-    }
-    if py == ry && (px == rx - 1.0 || px == rx + 1.0) {
-        return hex("#2a2422");
-    }
-    if habitat {
-        return hex(if x >= 22.0 {
-            "#b8b0a6"
-        } else if py == 9.0 {
-            "#f4f2ec"
-        } else {
-            "#e2ded4"
-        });
-    }
-    if px == 22.0 && py == 8.0 {
-        return hex("#d8d4cc");
-    }
-    let devil_x = 12.0 + 6.0 * sin(t * 0.09) + 2.0 * sin(t * 0.37);
     if y >= dune {
         let mut c = mix("#b2603a", "#7a3a22", clamp((y - dune) / 3.5));
         if ((x * 0.5 + y * 1.3).floor() % 3.0 + 3.0) % 3.0 == 0.0 {
@@ -206,12 +146,6 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         } else {
             c = mix("#c47a4c", "#a8603a", clamp((y - plain) / 2.5));
         }
-        if py == ry && x < rx - 1.0 && x > rx - 12.0 && (px - rx) % 2.0 == 0.0 {
-            c = mix(c, "#6a3220", 0.4 * (1.0 - (rx - x) / 12.0));
-        }
-        if py == plain.floor() + 1.0 && (x + 1.5 - devil_x).abs() < 2.2 {
-            c = mix(c, "#7a3e26", 0.35);
-        }
         return c;
     }
     if y >= ridge {
@@ -229,20 +163,6 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
     }
     if sun < 5.0 {
         col = mix(col, "#b4cade", 0.55 * pow(1.0 - sun / 5.0, 1.4));
-    }
-    if y >= 5.0 && y < plain {
-        let rise = (plain - y) / (plain - 5.0);
-        let reach = 0.5 + rise * 1.9;
-        let cx = devil_x + rise * 1.2 + sin(t * 2.2 + y * 0.9) * 0.5;
-        let d = (x + 0.5 - cx).abs();
-        if d < reach {
-            let swirl = 0.6 + 0.4 * sin(y * 2.6 - t * 7.0 + (x - cx) * 1.4);
-            col = mix(
-                col,
-                "#f0b88a",
-                clamp((1.2 - d / reach) * swirl * (1.0 - rise * 0.4)),
-            );
-        }
     }
     col
 }

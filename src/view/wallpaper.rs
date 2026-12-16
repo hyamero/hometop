@@ -481,12 +481,12 @@ mod tests {
     /// The colour built-in `scene` paints at pixel (`x`, `y`) of the window at 120 columns.
     fn shown_at_120(scene: usize, night: bool, x: usize, y: usize) -> u32 {
         let fit = Fit::new(Rect::new(0, 0, COLUMNS_AT_120, ROWS_AT_120), true);
-        set::Fine::default().paint(scene, night, 0.0)[fit.source(x, y)]
+        set::paint_fine(scene, night, 0.0)[fit.source(x, y)]
     }
 
     #[test]
     fn the_scene_fills_the_mac_window_with_its_fine_canvas_keeping_its_bottom() {
-        let app = open_scene("ice", MoodSetting::Day);
+        let app = open_scene("launch", MoodSetting::Day);
         let bottom = TOP + ROWS_AT_120 - 1;
         let shown = TOP + 3;
         assert_eq!(symbol(&app, LEFT, shown), "▀");
@@ -552,7 +552,7 @@ mod tests {
 
     #[test]
     fn the_greeting_and_date_sit_over_the_scene_and_leave_the_header() {
-        let app = open_scene("ice", MoodSetting::Night);
+        let app = open_scene("launch", MoodSetting::Night);
         let screen = app.screen();
         let greeting = greeting(app.state.now, "octo");
         let line = &screen[usize::from(TOP) + 1];

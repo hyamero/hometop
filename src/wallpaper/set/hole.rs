@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::jsmath::{exp, hypot};
+use crate::core::jsmath::{atan2, exp, hypot};
 
 /// The hole sits on the right edge, so about half its shadow and ring run off the scene.
 const CX: f64 = 57.5;
@@ -10,7 +10,7 @@ const RING: f64 = 2.9;
 const DISK_X: f64 = 6.0;
 const DISK_Y: f64 = 13.4;
 const DISK_TILT: f64 = 0.12;
-const PLANET: [f64; 3] = [33.0, 5.6, 1.2];
+const PLANET: [f64; 3] = [33.0, 5.6, 1.7];
 
 /// Gold that cools from white-hot at 0 to dull ember at 1.
 fn gold(k: f64) -> Rgb {
@@ -28,10 +28,10 @@ fn sky(at: Sample, night: bool, t: f64) -> Rgb {
     let mut col = if night {
         vgrad(y, "#060505", "#0b0908", 1.0)
     } else {
-        vgrad(y, "#241e1c", "#30282a", 1.0)
+        vgrad(y, "#0c0a16", "#1c1420", 1.0)
     };
     let d = hypot(x + 0.5 - CX, (y + 0.5 - CY) * 1.1);
-    let haze = if night { "#3a2416" } else { "#5a3a26" };
+    let haze = if night { "#3a2416" } else { "#6a4028" };
     col = mix(col, haze, exp(-(d - 8.0).max(0.0) / 7.0) * 0.45);
     let r = at.speck(180.0);
     if x < 33.0 && (1.0..=6.0).contains(&y) {
@@ -114,8 +114,8 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
 
     let [planet_x, planet_y, planet_r] = PLANET;
     if hypot(px - planet_x, py - planet_y) < planet_r {
-        let lit = clamp((px - planet_x) / planet_r - 0.35) * 0.8;
-        return mix("#0c0a0a", "#c89a68", lit);
+        let lit = clamp(0.35 + (px - planet_x) / planet_r) * 0.9;
+        return mix("#0c0a0a", "#d8a878", lit);
     }
     col
 }

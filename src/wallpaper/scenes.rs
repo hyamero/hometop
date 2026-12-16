@@ -40,16 +40,15 @@ const NIGHT_BELOW: f64 = 0.5;
 /// window keeps the ground.
 struct Painting {
     index: usize,
-    fine: set::Fine,
 }
 
 impl Painting {
     /// The frame for a canvas `width` pixels wide, finer when it is wide enough, and its width.
-    fn frame(&mut self, width: usize, night: bool, seconds: f64) -> (Vec<u32>, usize) {
+    fn frame(&self, width: usize, night: bool, seconds: f64) -> (Vec<u32>, usize) {
         if width < set::FINE_WIDTH {
             return (set::paint(self.index, night, seconds), set::WIDTH);
         }
-        (self.fine.paint(self.index, night, seconds), set::FINE_WIDTH)
+        (set::paint_fine(self.index, night, seconds), set::FINE_WIDTH)
     }
 }
 
@@ -104,12 +103,7 @@ impl Scenes {
     /// Every built-in scene, in the catalog's order.
     pub fn new() -> Scenes {
         let builtins = (0..set::SCENES.len())
-            .map(|index| {
-                Box::new(Painting {
-                    index,
-                    fine: set::Fine::default(),
-                }) as Box<dyn Scene>
-            })
+            .map(|index| Box::new(Painting { index }) as Box<dyn Scene>)
             .collect();
         Scenes::with_builtins(builtins)
     }
@@ -223,7 +217,7 @@ mod tests {
     #[test]
     fn a_built_in_paints_its_day_or_night_by_the_light() {
         let mut scenes = Scenes::new();
-        let scene = scenes.find("ice").expect("ice");
+        let scene = scenes.find("launch").expect("launch");
         let mut canvas = Canvas::new(set::WIDTH, set::HEIGHT);
         scene.draw(&mut canvas, 20.0, light(1.0));
         assert_eq!(canvas.pixels, set::paint(4, false, 20.0));
@@ -244,7 +238,7 @@ mod tests {
     #[test]
     fn a_built_in_paints_the_fine_canvas_only_once_it_is_that_wide() {
         let mut scenes = Scenes::new();
-        for (index, id) in [(0, "koi"), (4, "ice")] {
+        for (index, id) in [(0, "koi"), (4, "launch")] {
             let scene = scenes.find(id).expect(id);
             assert!(scene.paints_fine());
             let mut narrow = Canvas::new(set::FINE_WIDTH - 1, set::HEIGHT);
@@ -253,7 +247,7 @@ mod tests {
             assert_eq!(narrow.pixels[..set::WIDTH], frame[..set::WIDTH]);
             let mut wide = Canvas::new(set::FINE_WIDTH, set::FINE_HEIGHT);
             scene.draw(&mut wide, 3.0, light(1.0));
-            assert_eq!(wide.pixels, set::Fine::default().paint(index, false, 3.0));
+            assert_eq!(wide.pixels, set::paint_fine(index, false, 3.0));
         }
     }
 

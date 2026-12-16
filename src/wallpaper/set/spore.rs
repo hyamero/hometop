@@ -1,3 +1,7 @@
+//! Spore forest: rounded caps with spots, a lit rim and striped gills on flared, ringed stems,
+//! mossy ground with grass and button mushrooms, hazy giants far off and rising spores; by night
+//! it all glows.
+
 use super::*;
 use crate::core::jsmath::hypot;
 use std::f64::consts::PI;
@@ -40,177 +44,199 @@ fn ground_at(x: f64) -> f64 {
     13.0 + 0.6 * sin(x * 0.17 + 0.6) + 0.3 * sin(x * 0.5)
 }
 
+/// The spots on a cap, across and up it as fractions of its size, and their radius.
+const SPOTS: [[f64; 3]; 5] = [
+    [-0.45, 0.45, 0.32],
+    [0.1, 0.7, 0.28],
+    [0.5, 0.35, 0.24],
+    [-0.1, 0.25, 0.2],
+    [0.35, 0.75, 0.16],
+];
+/// Giant mushrooms far off in the haze: column, cap row, cap radius, stem half width.
+const FAR: [[f64; 4]; 3] = [
+    [7.0, 9.4, 3.2, 0.7],
+    [15.5, 10.3, 2.3, 0.55],
+    [56.0, 7.2, 2.8, 0.6],
+];
+/// Small button mushrooms on the ground: column and kind.
+const BUTTONS: [(f64, usize); 6] = [
+    (20.5, 2),
+    (27.0, 0),
+    (43.5, 1),
+    (49.5, 2),
+    (55.0, 0),
+    (11.0, 1),
+];
+
 fn pulse(i: usize, t: f64) -> f64 {
     0.65 + 0.35 * sin(t * 0.9 + i as f64 * 2.1)
 }
 
-/// Where on mushroom `i`'s cap a pixel falls: across it from -1 to 1, up it from 0 to 1, and
-/// whether this is its underside.
-struct OnCap {
-    i: usize,
-    across: f64,
-    up: f64,
-    under: bool,
-}
-
-enum Hit {
-    Cap(OnCap),
-    /// Across the stem from -1 to 1.
-    Stem {
-        across: f64,
-    },
-}
-
-fn hit(x: f64, y: f64, t: f64) -> Option<Hit> {
+/// A mushroom's cap or stem under the point, nearest mushrooms first.
+fn mushroom(at: Sample, px: f64, py: f64, night: bool, t: f64) -> Option<Rgb> {
+    let fx = at.cell[0];
     for (i, s) in SHROOMS.iter().enumerate().rev() {
         let cx = s.x + 0.35 * sin(t * 0.45 + i as f64 * 1.7);
-        let dome = s.cap_r * 0.8;
-        let dy = s.cap_y - (y + 0.5);
-        if (-0.5..=dome).contains(&dy) {
-            let half = s.cap_r * clamp(1.0 - pow(dy.max(0.0) / dome, 2.0)).sqrt();
-            if (x + 0.5 - cx).abs() <= half + 0.2 {
-                return Some(Hit::Cap(OnCap {
-                    i,
-                    across: (x + 0.5 - cx) / s.cap_r,
-                    up: dy / dome,
-                    under: dy < 0.0,
-                }));
+        let dome = s.cap_r * 0.78;
+        let dy = s.cap_y - py;
+        let glow = CAP_GLOW[s.kind];
+        let [dark, light] = CAP_DAY[s.kind];
+        let pulse = pulse(i, t);
+        if dy >= -0.5 && dy <= dome {
+            let rise = dy.max(0.0) / dome;
+            let half = s.cap_r * clamp(1.0 - rise.powi(2)).sqrt() + 0.15;
+            let (u, v) = ((px - cx) / s.cap_r, rise);
+            if (px - cx).abs() <= half {
+                if dy < 0.0 {
+                    let gill = to_int32(fx) & 1 == 0;
+                    return Some(if night {
+                        mix("#140c20", glow, 0.6 * pulse)
+                    } else {
+                        mix(dark, "#2a1a30", if gill { 0.55 } else { 0.35 })
+                    });
+                }
+                let spot = SPOTS.iter().any(|&[su, sv, sr]| {
+                    hypot((u - su) * s.cap_r, (v - sv) * dome) < sr * (1.4f64).min(s.cap_r * 0.45)
+                });
+                let lit = clamp(0.55 - u * 0.45 + v * 0.25);
+                let rim = (px - cx).abs() > half - 0.5 || v < 0.1;
+                if night {
+                    let c = mix("#1a1430", glow, (0.14 + 0.3 * (1.0 - v)) * pulse);
+                    return Some(if rim { mix(c, glow, 0.55 * pulse) } else { c });
+                }
+                let tones = [
+                    hex(dark),
+                    mix(dark, light, 0.5),
+                    hex(light),
+                    mix(light, "#ffffff", 0.3),
+                ];
+                let mut c = band(&tones, lit, at, 0.7);
+                if rim {
+                    c = mix(c, dark, 0.45);
+                }
+                if spot {
+                    c = mix("#f6f0e2", "#d8ccb8", clamp(u + 0.3));
+                }
+                return Some(c);
             }
         }
-        let sx = cx + sin((y - s.cap_y) * 0.35 + i as f64) * 0.5 * (y - s.cap_y) / 6.0;
-        let on_stem = y + 0.5 > s.cap_y && y + 0.5 < ground_at(s.x) + 0.5;
-        if on_stem && (x + 0.5 - sx).abs() <= s.stem_w {
-            return Some(Hit::Stem {
-                across: (x + 0.5 - sx) / s.stem_w,
-            });
+        let base = ground_at(s.x);
+        let down = py - s.cap_y;
+        let along = down / (0.1f64).max(base - s.cap_y);
+        let sx = cx + sin(down * 0.35 + i as f64) * 0.5 * down / 6.0;
+        let w = s.stem_w * (1.0 + 0.35 * along * along);
+        if py > s.cap_y && py < base + 0.3 && (px - sx).abs() <= w {
+            if night {
+                return Some(mix("#2a2440", glow, 0.08 * pulse));
+            }
+            let su = (px - sx) / w;
+            let ring = (along - 0.22).abs() < 0.05 + 0.02 * s.cap_r;
+            let tones = ["#8a7c66", "#b8aa90", "#e2d8c4", "#f2ece0"];
+            let c = hex(band(&tones, clamp(0.6 - su * 0.5), at, 0.2));
+            return Some(if ring { mix(c, "#fffaf0", 0.35) } else { c });
         }
     }
     None
 }
 
-/// The strongest cap glow reaching the pixel at night, and its colour.
-fn glow(x: f64, y: f64, t: f64) -> (f64, &'static str) {
-    let mut strongest = (0.0, "#000000");
+/// The strongest cap glow reaching the point by night, and its colour.
+fn glow_at(px: f64, py: f64, t: f64) -> (f64, &'static str) {
+    let mut glow = (0.0, "#000000");
     for (i, s) in SHROOMS.iter().enumerate() {
-        let d = hypot(x + 0.5 - s.x, (y + 0.5 - s.cap_y) * 1.3) - s.cap_r;
-        if d > 0.0 && d < 5.0 {
-            let k = pow(1.0 - d / 5.0, 2.0) * 0.35 * pulse(i, t);
-            if k > strongest.0 {
-                strongest = (k, CAP_GLOW[s.kind]);
+        let d = hypot(px - s.x, (py - s.cap_y) * 1.3) - s.cap_r;
+        if d > 0.0 && d < 6.0 {
+            let k = (1.0 - d / 6.0).powi(2) * 0.38 * pulse(i, t);
+            if k > glow.0 {
+                glow = (k, CAP_GLOW[s.kind]);
             }
         }
     }
-    strongest
-}
-
-fn cap(x: f64, y: f64, on: &OnCap, night: bool, t: f64) -> Rgb {
-    let OnCap {
-        i,
-        across,
-        up,
-        under,
-    } = *on;
-    let kind = SHROOMS[i].kind;
-    let pulse = pulse(i, t);
-    let spot =
-        hsh(((x - SHROOMS[i].x) * 0.7).floor(), y, 90.0 + i as f64) < 0.22 && !under && up > 0.15;
-    if night {
-        let mut col = if under {
-            mix("#1a1028", CAP_GLOW[kind], 0.55 * pulse)
-        } else {
-            mix(
-                "#1a1430",
-                CAP_GLOW[kind],
-                (0.12 + 0.25 * (1.0 - up)) * pulse,
-            )
-        };
-        if spot {
-            col = mix(col, CAP_GLOW[kind], 0.75 * pulse);
-        }
-        return col;
-    }
-    let [dark, light] = CAP_DAY[kind];
-    let mut col = if under {
-        mix(dark, "#2a1a30", 0.45)
-    } else {
-        mix(light, dark, clamp(0.3 + across * 0.5 + (1.0 - up) * 0.1))
-    };
-    if !under && across < -0.2 && up > 0.4 {
-        col = mix(col, "#ffffff", 0.18);
-    }
-    if spot {
-        col = mix(col, "#f4ecdc", 0.6);
-    }
-    col
+    glow
 }
 
 pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
-    let Sample { x, y, .. } = at;
-    let g = ground_at(x);
-    let (glow_at, glow_col) = if night {
-        glow(x, y, t)
+    let [fx, fy] = at.cell;
+    let (px, py) = ((fx + 0.5) / FINE_SCALE, (fy + 0.5) / FINE_SCALE);
+    let g = ground_at(px);
+    if let Some(c) = mushroom(at, px, py, night, t) {
+        return c;
+    }
+    let (glow, glow_col) = if night {
+        glow_at(px, py, t)
     } else {
         (0.0, "#000000")
     };
-    match hit(x, y, t) {
-        Some(Hit::Cap(on)) => return cap(x, y, &on, night, t),
-        Some(Hit::Stem { across }) => {
-            return if night {
-                mix("#2a2440", "#3a3456", clamp(-across))
-            } else {
-                mix("#e2d8c4", "#a8987c", clamp(0.5 + across * 0.6))
-            };
+    if !night {
+        for (bx, kind) in BUTTONS {
+            let by = ground_at(bx) - 0.45;
+            if hypot((px - bx) / 0.75, (py - by) / 0.45) < 1.0 && py < by + 0.15 {
+                return hex(CAP_DAY[kind][1]);
+            }
+            if (px - bx).abs() < 0.25 && py >= by && py < ground_at(bx) + 0.2 {
+                return hex("#e2d8c4");
+            }
         }
-        None => {}
     }
-    if y + 0.5 >= g {
-        let mut col = if night {
-            mix("#1c1830", "#100c1c", clamp((y - g) / 3.0))
-        } else {
-            mix("#5a4a7a", "#3a3058", clamp((y - g) / 3.0))
-        };
-        if at.speck(95.0) < 0.18 {
-            col = mix(col, if night { "#2e2848" } else { "#7a6a9a" }, 0.5);
-        }
+    if py >= g {
+        let deep = clamp((py - g) / 3.0);
         if night {
-            col = mix(col, glow_col, glow_at * 1.4);
+            return mix(mix("#1e1a34", "#0e0b1a", deep), glow_col, glow * 1.4);
         }
-        return col;
+        let mut c = mix("#6a5a8c", "#3a3058", deep);
+        if py - g < 0.5 {
+            c = mix(c, "#8aa868", 0.55);
+        }
+        if at.speck(95.0) < 0.16 {
+            c = mix(c, "#8a7aaa", 0.5);
+        }
+        return c;
     }
-    let mut col;
-    if night {
-        col = vgrad(y, "#05060e", "#1c1430", 1.2);
-        col = stars(at, col, g - 2.0, 81.0, 0.06, t);
-        col = mix(col, glow_col, glow_at);
+    if !night && g - py < 0.9 && hsh(fx, 0.0, 97.0) < 0.35 && fy >= (g * 1.5).floor() - 1.0 {
+        return hex("#7a9a5a");
+    }
+    let mut c = if night {
+        at.gradient("#05060e", "#1c1430", 1.2)
     } else {
-        col = vgrad(y, "#3e4c7c", "#b89ab8", 1.3);
-        let planet = hypot(x + 0.5 - 52.0, y + 0.5 - 3.0);
-        if planet < 3.2 {
-            let side = if x + 0.5 < 51.4 { "#e8dcec" } else { "#9a8cb4" };
-            col = mix(col, side, 0.55);
+        at.gradient("#3e4c7c", "#c8a8c4", 1.3)
+    };
+    if night {
+        c = mix(c, glow_col, glow);
+    } else {
+        let pd = hypot(px - 52.0, py - 3.0);
+        if pd < 3.2 {
+            c = mix(c, if px < 51.4 { "#ece2f0" } else { "#a092bc" }, 0.6);
+        } else if pd < 5.0 {
+            c = mix(c, "#e8dcf0", 0.12 * (1.0 - (pd - 3.2) / 1.8));
+        }
+        for [bx, cap_y, cap_r, stem_w] in FAR {
+            let dy = cap_y - py;
+            let dome = cap_r * 0.7;
+            let in_cap = dy >= 0.0
+                && dy <= dome
+                && (px - bx).abs() <= cap_r * clamp(1.0 - (dy / dome).powi(2)).sqrt();
+            let in_stem = py > cap_y && py < g + 1.0 && (px - bx).abs() <= stem_w;
+            if in_cap || in_stem {
+                c = mix(c, "#7a6a9c", 0.55);
+            }
         }
     }
-    for i in 0..9 {
-        let i = f64::from(i);
-        let life = (t * 0.05 + i * 0.113) % 1.0;
-        let sx = 22.0 + hsh(i, 1.0, 96.0) * 32.0 + sin(t * 0.4 + i) * 1.5;
-        let sy = 13.0 - life * 12.0;
+    for i in 0..if night { 6 } else { 14 } {
+        let n = f64::from(i);
+        let life = (t * 0.05 + n * 0.0713) % 1.0;
+        let sx = 20.0 + hsh(n, 1.0, 96.0) * 36.0 + sin(t * 0.4 + n) * 1.5;
+        let sy = 13.5 - life * 13.0;
         if sx < 33.0 && sy < 7.0 {
             continue;
         }
-        let glow = CAP_GLOW[i as usize % 3];
-        let fade = sin(life * PI);
-        let d = hypot(x + 0.5 - sx, y + 0.5 - sy);
-        if d < 0.75 {
-            let (ink, share) = if night {
-                (glow, 0.9)
+        if hypot(px - sx, py - sy) < 0.4 {
+            let fade = sin(life * PI);
+            let spore = if night {
+                CAP_GLOW[i as usize % 3]
             } else {
-                ("#f4eee0", 0.55)
+                "#fbf6ea"
             };
-            col = mix(col, ink, share * fade);
-        } else if night && d < 2.0 {
-            col = mix(col, glow, 0.15 * (1.0 - d / 2.0) * fade);
+            return mix(c, spore, (if night { 0.6 } else { 0.7 }) * fade);
         }
     }
-    col
+    c
 }

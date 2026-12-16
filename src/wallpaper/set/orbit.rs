@@ -1,15 +1,5 @@
 use super::*;
-use crate::core::jsmath::{cos, exp, hypot};
-
-const SPACE: &str = "#0b0a12";
-const SKY: [&str; 7] = [
-    SPACE, "#1a1238", "#2c1a6e", "#4a33b8", "#8c7ae0", "#cfc4f4", "#f6f1fb",
-];
-const RIM: [&str; 6] = [
-    "#0c0b10", "#1c100d", "#3d1d12", "#73391b", "#b86a3a", "#e9c4a0",
-];
-const RAYS: [&str; 5] = ["#3a1a10", "#6b3518", "#a8622f", "#d9a070", "#f6e2c8"];
-const REACH: f64 = 9.5;
+use crate::core::jsmath::{atan2, cos, exp, hypot};
 
 struct Planet {
     radius: f64,
@@ -17,7 +7,6 @@ struct Planet {
     cy: f64,
     sun_x: f64,
     sun_y: f64,
-    thick: f64,
 }
 
 fn planet() -> Planet {
@@ -30,102 +19,171 @@ fn planet() -> Planet {
         cy,
         sun_x,
         sun_y: cy - (radius * radius - (sun_x - cx).powi(2)).sqrt(),
-        thick: (h * 0.09).max(2.0),
     }
 }
 
-fn night_pixel(at: Sample, edge: f64, t: f64) -> Rgb {
-    let Sample { x, y, .. } = at;
-    if edge > 0.0 {
-        let mut col = hex(SPACE);
-        if edge < 1.1 {
-            col = mix(col, "#6a9ae6", 0.9 - 0.3 * edge);
-        } else if edge < 3.0 {
-            col = mix(col, "#24366e", 0.7 * (1.0 - (edge - 1.1) / 1.9));
+/// The air over the limb at height `e`, in layers from the horizon up.
+const WARM_AIR: [(f64, &str); 6] = [
+    (0.0, "#fff0d0"),
+    (0.5, "#ffb070"),
+    (1.3, "#d0607a"),
+    (2.4, "#5a3aa0"),
+    (4.0, "#1a1438"),
+    (8.0, "#07070f"),
+];
+const COOL_AIR: [(f64, &str); 6] = [
+    (0.0, "#d8ecff"),
+    (0.5, "#7ab0f0"),
+    (1.3, "#3a5ac8"),
+    (2.4, "#1e2470"),
+    (4.0, "#0e1030"),
+    (8.0, "#07070f"),
+];
+
+fn layered(stops: &[(f64, &str)], e: f64) -> Rgb {
+    for pair in stops.windows(2) {
+        let [(from, low), (to, high)] = [pair[0], pair[1]];
+        if e <= to {
+            return mix(low, high, (e - from) / (to - from));
         }
-        let curtain = noise(x * 0.35 + t * 0.15, 0.0, 7.0) * (0.6 + 0.4 * sin(t * 0.5 + x * 0.4));
-        if (1.0..5.0).contains(&edge) && x > 30.0 && x < 52.0 {
-            col = mix(
-                col,
-                "#3fbf8f",
-                clamp(curtain * (1.0 - (edge - 1.0) / 4.0)) * 0.65,
-            );
-        }
-        let sx = (t * 2.4) % 90.0 - 16.0;
-        let sy = 1.5 + sx * 0.04;
-        if at.pixel == [js_round(sx), js_round(sy)] {
-            return hex("#e8ecf4");
-        }
-        return stars(at, col, 99.0, 29.0, 0.05, t);
     }
-    let rim = if edge > -1.0 { "#1a2238" } else { "#131826" };
-    let ground = mix(rim, "#0a0c14", clamp(-edge / 6.0));
-    let land = noise(x * 0.22, y * 0.45, 3.0) > 0.48;
-    let city = land && at.speck(31.0) < 0.16 + 0.2 * noise(x * 0.5, y, 9.0);
-    if city {
-        let twinkle = 0.6 + 0.4 * sin(t * (1.5 + at.speck(32.0) * 2.0) + at.speck(33.0) * 9.0);
-        let light = if at.speck(34.0) < 0.75 {
-            "#e9b86a"
-        } else {
-            "#f3e2b8"
-        };
-        let share = (0.35 + 0.4 * at.speck(35.0)) * twinkle * clamp(1.0 + edge / 9.0);
-        return mix(ground, light, share);
-    }
-    if land {
-        mix(ground, "#1c2430", 0.5)
-    } else {
-        ground
-    }
+    hex(stops[stops.len() - 1].1)
 }
 
-pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
-    let Sample { x, y, .. } = at;
+/// The scene's point at the canvas cell's centre.
+fn point(at: Sample) -> (f64, f64) {
+    (
+        (at.cell[0] + 0.5) / FINE_SCALE,
+        (at.cell[1] + 0.5) / FINE_SCALE,
+    )
+}
+
+/// Sunrise over the limb: layered air, warm by the sun and blue away from it, a star-bright sun
+/// with thin spikes, and the first light on the cloud tops below.
+fn day(at: Sample, t: f64) -> Rgb {
     let Planet {
         radius,
         cx,
         cy,
         sun_x,
         sun_y,
-        thick,
+        ..
     } = planet();
-    let edge = hypot(x + 0.5 - cx, y + 0.5 - cy) - radius;
-    if night {
-        return night_pixel(at, edge, t);
-    }
-    let near = exp(-(x - sun_x).abs() / (WIDTH as f64 * 0.55));
-    let mut col;
+    let (px, py) = point(at);
+    let edge = hypot(px - cx, py - cy) - radius;
+    let near = exp(-(px - sun_x).abs() / 14.0);
+    let (sdx, sdy) = (px - sun_x, py - sun_y);
+    let sd = hypot(sdx, sdy);
+    let mut c;
     if edge > 0.0 {
-        let glow = exp(-edge / thick) * (0.62 + 0.38 * near)
-            + (noise(x * 0.3, y * 0.3, 90.0) - 0.5) * 0.06;
-        col = hex(band(&SKY, glow, at, 1.1));
-        if glow < 0.08 && hash1(x * 0.917 + y * 13.7) > 0.988 {
-            col = mix(SPACE, "#c8c8e0", 0.3 + hash1(x + y * 2.3) * 0.5);
+        let e = edge / (0.7 + near * 0.9);
+        c = mix(
+            layered(&COOL_AIR, e),
+            layered(&WARM_AIR, e),
+            clamp(near * 1.3),
+        );
+        if edge > 3.0 {
+            let rate = 0.05 * clamp((edge - 3.0) / 4.0) * clamp(sd / 12.0);
+            c = at.stars(c, 29.0, rate, t);
         }
     } else {
-        let v = exp(edge / (thick * 0.22)) * (0.5 + 0.5 * near);
-        col = hex(band(&RIM, v, at, 1.0));
-    }
-    let core = exp(-hypot(x + 0.5 - sun_x, (y + 0.5 - sun_y) * 1.4) / (REACH * 0.16));
-    if core > 0.04 {
-        col = mix(col, "#fff8ee", clamp(core * 1.6));
-    }
-    let (dx, dy) = (x + 0.5 - sun_x, y + 0.5 - sun_y);
-    let dist = hypot(dx, dy) / REACH;
-    if dist < 1.0 {
-        let turn = t * 0.035;
-        let angle = atan2(dy, dx);
-        let spokes = pow(
-            0.5 + 0.5 * cos(angle * 11.0 + turn + noise(angle * 3.0, 0.0, 91.0) * 2.0),
-            1.5,
-        );
-        let fine = pow(0.5 + 0.5 * cos(angle * 27.0 - turn * 1.7), 3.0);
-        let reach =
-            pow(1.0 - dist, 2.2) * 0.55 + (spokes * 0.6 + fine * 0.25) * pow(1.0 - dist, 1.4);
-        let strength = js_round(reach * 5.0) / 5.0;
-        if strength >= 0.1 {
-            col = mix(col, band(&RAYS, strength, at, 0.8), strength.min(0.85));
+        let depth = clamp(-edge / 8.0);
+        c = mix("#141018", "#05050a", depth);
+        let cloud = noise(px * 0.35 + t * 0.02, py * 0.9, 44.0);
+        let dawn = exp(-sdx.abs() / 10.0) * exp(edge / 1.8);
+        if cloud > 0.55 {
+            c = mix(c, "#ffb878", clamp((cloud - 0.55) * 2.5) * dawn * 0.9);
+        }
+        if edge > -0.8 {
+            let rim = mix("#4a6ad0", "#ffc890", clamp(near * 1.4));
+            c = mix(c, rim, 0.7 * (1.0 + edge / 0.8));
         }
     }
-    col
+    let angle = atan2(sdy, sdx) + t * 0.02;
+    let spike = pow(cos(angle * 2.0).abs(), 60.0) * exp(-sd / 6.0)
+        + pow(cos(angle * 2.0 + std::f64::consts::PI / 4.0).abs(), 80.0) * exp(-sd / 4.0) * 0.5;
+    let over_air = if edge > 0.0 { 0.9 } else { 0.2 };
+    c = mix(c, "#fff4e0", clamp(exp(-sd / 1.6) * 1.4 + spike * over_air));
+    if sd < 0.9 {
+        return hex("#ffffff");
+    }
+    c
+}
+
+/// The night side: a thin bright limb with a green airglow, aurora curtains in rays, cities
+/// clustered on the coasts, moonlit cloud, and a satellite blinking past.
+fn night(at: Sample, t: f64) -> Rgb {
+    let Planet { radius, cx, cy, .. } = planet();
+    let [fx, fy] = at.cell;
+    let (px, py) = point(at);
+    let edge = hypot(px - cx, py - cy) - radius;
+    if edge > 0.0 {
+        let mut c = at.gradient("#05060c", "#0a0c18", 1.0);
+        if edge < 0.45 {
+            c = mix(c, "#9cc8ff", 0.95 - edge);
+        } else if edge < 1.6 {
+            c = mix(c, "#2a58b8", 0.7 * (1.0 - (edge - 0.45) / 1.15));
+        }
+        if edge > 1.1 && edge < 1.8 {
+            c = mix(c, "#3a8a5a", 0.35 * (1.0 - (edge - 1.45).abs() / 0.35));
+        }
+        if edge > 1.6 && edge < 6.5 && px > 28.0 && px < 54.0 {
+            let ray = pow(noise(fx * 0.3 + t * 0.12, 0.0, 7.0), 2.0)
+                * (0.7 + 0.3 * sin(t * 0.4 + fx * 0.15));
+            let k = (edge - 1.6) / 4.9;
+            let side = clamp(1.0 - (px - 41.0).abs() / 13.0);
+            let curtain = mix("#4af0a0", "#b060e0", k);
+            c = mix(
+                c,
+                curtain,
+                clamp(ray * pow(1.0 - k, 1.6) * side * 1.4) * 0.6,
+            );
+        }
+        let sx = (t * 3.6) % 140.0 - 20.0;
+        let sy = 3.0 + sx * 0.06;
+        if fx == js_round(sx) && fy == js_round(sy) {
+            return hex(if t % 1.0 < 0.2 { "#ff5a4a" } else { "#f0f4ff" });
+        }
+        if fy == js_round(sy) && fx < js_round(sx) && fx > sx - 4.0 {
+            c = mix(c, "#8890a8", 0.25 * (1.0 - (sx - fx) / 4.0));
+        }
+        return at.stars(c, 29.0, 0.06, t);
+    }
+    let depth = clamp(-edge / 9.0);
+    let mut c = mix("#0e1424", "#05070e", depth);
+    let land_noise = noise(px * 0.2, py * 0.42, 3.0);
+    let land = land_noise > 0.48;
+    if land {
+        c = mix(c, "#141a22", 0.7);
+    }
+    let cloud = noise(px * 0.35 + t * 0.02, py * 0.8, 44.0);
+    if cloud > 0.62 {
+        c = mix(c, "#2a3448", (cloud - 0.62) * 1.6 * (1.0 - depth * 0.6));
+    }
+    if land {
+        let coast = clamp(1.0 - (land_noise - 0.48) / 0.09);
+        let cluster = noise(px * 1.1, py * 1.6, 9.0);
+        let odds = 0.02 + coast * 0.16 + (cluster - 0.5).max(0.0) * 0.4;
+        if at.speck(31.0) < odds * (1.0 - depth * 0.7) && cloud < 0.7 {
+            let twinkle = 0.7 + 0.3 * sin(t * (1.5 + at.speck(32.0) * 2.0) + at.speck(33.0) * 9.0);
+            let light = if at.speck(34.0) < 0.7 {
+                "#f0b860"
+            } else {
+                "#fff0c8"
+            };
+            let share = (0.3 + 0.35 * at.speck(35.0)) * twinkle * (1.0 - depth * 0.5);
+            return mix(c, light, share);
+        }
+        if cluster > 0.6 {
+            c = mix(c, "#5a3a18", (cluster - 0.6) * 0.8 * coast);
+        }
+    }
+    if edge > -1.2 {
+        c = mix(c, "#3a5aa0", 0.35 * (1.0 + edge / 1.2));
+    }
+    c
+}
+
+pub(super) fn pixel(at: Sample, is_night: bool, t: f64) -> Rgb {
+    if is_night { night(at, t) } else { day(at, t) }
 }

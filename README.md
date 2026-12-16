@@ -139,13 +139,13 @@ aside. On a terminal too narrow for the meters side by side, they stack under
 the window. Box 5 hides it. Pick it under
 Options → Wallpaper:
 
-- **Scene:** Koi pond, Orbit, Ringed giant, Red planet, Ice moon, Lava world,
-  Spore forest, Twin suns, Storm giant, Black hole, None, or one of your own.
-  Each has a day and a night: a koi circling under the lily pads and a lantern
-  drifting over it, city lights on a planet's night side, a rover
-  crawling past a mesa, a geyser erupting on an ice moon, glowing mushrooms, a
-  spiral galaxy rising over twin-sun spires, a disk sweeping into a black
-  hole, and so on. A scene from an earlier version that is no
+- **Scene:** Koi pond, Orbit, Ringed giant, Robot works, Launch pad, Lava
+  world, Spore forest, Storm giant, Black hole, None, or one of your own. Each
+  has a day and a night: two koi circling under the lily pads while a stone
+  lantern glows at night, sunrise over a planet's limb, robots building a
+  girder frame on a red planet, a rocket climbing off its pad, glowing
+  mushrooms, a spiral galaxy wheeling behind a storm giant, a disk sweeping
+  into a black hole, and so on. A scene from an earlier version that is no
   longer built in switches to the koi pond.
 - **Mood:** Auto shows day or night by your clock. Day and Night hold one.
 
