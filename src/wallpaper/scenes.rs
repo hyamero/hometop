@@ -15,6 +15,11 @@ pub trait Scene {
     fn graded(&self) -> bool {
         true
     }
+    /// How many times finer than the built-in scenes' size it can paint, given a canvas that
+    /// many times wider.
+    fn finest(&self) -> f64 {
+        1.0
+    }
     /// Lanterns and other lights, drawn after grading so night does not dim them.
     fn lights(&mut self, _canvas: &mut Canvas, _seconds: f64, _mood: Mood) {}
     /// Which load of its script a custom scene is. A scan that finds the file unchanged hands back
@@ -35,6 +40,22 @@ const NIGHT_BELOW: f64 = 0.5;
 /// window keeps the ground.
 struct Painting {
     index: usize,
+    pond: Option<set::Pond>,
+}
+
+impl Painting {
+    /// The frame for a canvas `width` pixels wide, finer when it is wide enough, and its width.
+    fn frame(&mut self, width: usize, night: bool, seconds: f64) -> (Vec<u32>, usize) {
+        let scale = set::finest(self.index);
+        if scale == 1.0 || width < set::scaled(set::WIDTH, scale) {
+            return (set::paint(self.index, night, seconds), set::WIDTH);
+        }
+        let pond = match &mut self.pond {
+            Some(pond) if pond.scale() == scale => pond,
+            slot => slot.insert(set::Pond::new(scale)),
+        };
+        (pond.paint(night, seconds), pond.width())
+    }
 }
 
 impl Scene for Painting {
@@ -46,13 +67,18 @@ impl Scene for Painting {
         set::SCENES[self.index].name
     }
 
+    fn finest(&self) -> f64 {
+        set::finest(self.index)
+    }
+
     fn draw(&mut self, canvas: &mut Canvas, seconds: f64, mood: Mood) {
         let night = mood.daylight < NIGHT_BELOW;
-        let frame = set::paint(self.index, night, seconds);
-        let skipped = set::HEIGHT.saturating_sub(canvas.height);
-        let columns = canvas.width.min(set::WIDTH);
+        let (frame, width) = self.frame(canvas.width, night, seconds);
+        let height = frame.len() / width;
+        let skipped = height.saturating_sub(canvas.height);
+        let columns = canvas.width.min(width);
         canvas.fill(0);
-        for (row, line) in frame.chunks(set::WIDTH).skip(skipped).enumerate() {
+        for (row, line) in frame.chunks(width).skip(skipped).enumerate() {
             let Some(target) = canvas.pixels.get_mut(row * canvas.width..) else {
                 break;
             };
@@ -83,7 +109,7 @@ impl Scenes {
     /// Every built-in scene, in the catalog's order.
     pub fn new() -> Scenes {
         let builtins = (0..set::SCENES.len())
-            .map(|index| Box::new(Painting { index }) as Box<dyn Scene>)
+            .map(|index| Box::new(Painting { index, pond: None }) as Box<dyn Scene>)
             .collect();
         Scenes::with_builtins(builtins)
     }
@@ -213,6 +239,22 @@ mod tests {
         scene.draw(&mut canvas, 0.0, light(1.0));
         let full = set::paint(0, false, 0.0);
         assert_eq!(canvas.pixels[..], full[6 * set::WIDTH..]);
+    }
+
+    #[test]
+    fn the_koi_pond_paints_finer_only_on_a_canvas_half_again_the_scenes_width() {
+        let mut scenes = Scenes::new();
+        let koi = scenes.find("koi").expect("koi");
+        assert_eq!(koi.finest(), 1.5);
+        let mut narrow = Canvas::new(86, set::HEIGHT);
+        koi.draw(&mut narrow, 3.0, light(1.0));
+        let frame = set::paint(0, false, 3.0);
+        assert_eq!(narrow.pixels[..set::WIDTH], frame[..set::WIDTH]);
+        let mut wide = Canvas::new(87, 24);
+        koi.draw(&mut wide, 3.0, light(1.0));
+        assert_eq!(wide.pixels, set::Pond::new(1.5).paint(false, 3.0));
+        let ice = scenes.find("ice").expect("ice");
+        assert_eq!(ice.finest(), 1.0);
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! The wallpaper: a scene in half-block pixels in the mac box's window, fading into the panel on
-//! its right, with the greeting and the date over it.
+//! The wallpaper: a scene in half-block pixels in the mac box's window, sinking into the panel at
+//! its bottom, with the greeting and the date over it.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -26,8 +26,8 @@ pub fn window_rows(columns: i32) -> i32 {
     WINDOW_ROWS * columns / WINDOW_COLUMNS
 }
 
-const FADE_COLUMNS: f64 = 12.0;
-const FADE_CURVE: f64 = 1.6;
+/// The share of the window's height, from the bottom, over which the scene sinks into the panel.
+const SINK_SHARE: f64 = 14.0 / 32.0;
 const GREETING_INDENT: i32 = 2;
 const DATE: u32 = 0xa9b0c0;
 const UPPER_HALF: char = '\u{2580}';
@@ -109,8 +109,9 @@ impl Default for WallpaperView {
     }
 }
 
-/// How a window shows a scene painted at the scenes' own width: each pixel widened to fill the
-/// window, the picture kept against the window's bottom edge so a short window keeps the ground.
+/// How a window shows a scene: painted at the scenes' own width, or finer when the window is that
+/// many times wider and the scene can, each pixel widened to fill the window, the picture kept
+/// against the window's bottom edge so a short window keeps the ground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fit {
     /// The canvas the scene paints, in pixels.
@@ -122,10 +123,11 @@ struct Fit {
 }
 
 impl Fit {
-    fn new(rect: Rect) -> Fit {
+    fn new(rect: Rect, finest: f64) -> Fit {
         let columns = usize::from(rect.width).max(1);
         let rows = usize::from(rect.height) * 2;
-        let width = columns.min(set::WIDTH);
+        let fine = set::scaled(set::WIDTH, finest);
+        let width = columns.min(if columns >= fine { fine } else { set::WIDTH });
         Fit {
             width,
             height: (rows * width).div_ceil(columns),
@@ -148,26 +150,23 @@ struct Picture<'a> {
     fit: Fit,
 }
 
-/// How far column `x` of a window `columns` wide has faded into the panel. The fade widens with
-/// the window, so a wider scene fades as a narrower one does.
-fn fade(x: usize, columns: usize) -> f64 {
-    let span = columns.max(WINDOW_COLUMNS as usize) as f64;
-    let fading = FADE_COLUMNS * span / f64::from(WINDOW_COLUMNS);
-    let into = (x as f64 - (span - fading)) / fading;
-    into.max(0.0).powf(FADE_CURVE)
+/// How far pixel row `y` of a window `rows` pixels tall has sunk into the panel: none above the
+/// last few rows, all of it on the last, eased so no band shows.
+fn sink(y: usize, rows: usize) -> f64 {
+    let sinking = rows as f64 * SINK_SHARE;
+    let k = ((y as f64 - (rows as f64 - 1.0 - sinking)) / sinking).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
 }
 
 /// The window's colours for cell (`x`, `y`): the upper pixel, then the lower.
 fn cell_colors(picture: &Picture, x: usize, y: usize) -> (u32, u32) {
+    let rows = picture.fit.rows;
     let pixel = |row: usize| {
         let at = picture.fit.source(x, row);
-        picture.pixels.get(at).copied().unwrap_or(0)
+        let color = picture.pixels.get(at).copied().unwrap_or(0);
+        mix(color, PANEL, sink(row, rows))
     };
-    let share = fade(x, picture.fit.columns);
-    (
-        mix(pixel(y * 2), PANEL, share),
-        mix(pixel(y * 2 + 1), PANEL, share),
-    )
+    (pixel(y * 2), pixel(y * 2 + 1))
 }
 
 fn show(buf: &mut Buffer, rect: Rect, picture: &Picture) {
@@ -240,7 +239,7 @@ impl WallpaperView {
         };
         self.mood = Some(mood);
         self.mood_at = state.now;
-        let fit = Fit::new(rect);
+        let fit = Fit::new(rect, scene.finest());
         let (width, height) = (fit.width, fit.height);
         let fits = self
             .canvas
@@ -446,7 +445,7 @@ mod tests {
         let (buf, size) = draw_places(2 * WINDOW_COLUMNS as u16, 2 * WINDOW_ROWS as u16);
         assert_eq!(size, (set::WIDTH, set::HEIGHT));
         let place = |column: u32, row: u32| Some(column << 8 | row);
-        for (x, y) in [(0, 0), (1, 0), (2, 1), (51, 15), (90, 7)] {
+        for (x, y) in [(0, 0), (1, 0), (2, 1), (51, 5), (90, 7)] {
             let cell = &buf[(x, y)];
             let column = u32::from(x / 2);
             assert_eq!(
@@ -466,8 +465,8 @@ mod tests {
     fn a_wider_window_cut_short_paints_a_canvas_as_short_at_the_same_scale() {
         let (buf, size) = draw_places(2 * WINDOW_COLUMNS as u16, 4);
         assert_eq!(size, (set::WIDTH, 4));
-        let rows: Vec<_> = (0..4).map(|y| rgb_of(buf[(0, y)].bg)).collect();
-        assert_eq!(rows, [Some(0), Some(1), Some(2), Some(3)]);
+        let rows: Vec<_> = (0..2).map(|y| rgb_of(buf[(0, y)].fg)).collect();
+        assert_eq!(rows, [Some(0), Some(1)]);
     }
 
     /// At 120 columns the window spans the mac box, twice the scenes' width and height.
@@ -478,14 +477,20 @@ mod tests {
         let app = open_scene("ice", MoodSetting::Day);
         let frame = set::paint(4, false, 0.0);
         let bottom = TOP + DOUBLED_ROWS - 1;
-        let last_row = frame[(set::HEIGHT - 1) * set::WIDTH];
-        assert_eq!(symbol(&app, LEFT, bottom), "▀");
-        assert_eq!(app.fg(LEFT, bottom), Some(last_row));
-        assert_eq!(app.bg(LEFT, bottom), Some(last_row));
+        let fourth_row = frame[3 * set::WIDTH];
+        let shown = TOP + 3;
+        assert_eq!(symbol(&app, LEFT, shown), "▀");
+        assert_eq!(app.fg(LEFT, shown), Some(fourth_row));
+        assert_eq!(app.bg(LEFT, shown), Some(fourth_row));
         assert_eq!(
-            app.fg(LEFT + 1, bottom),
-            Some(last_row),
+            app.fg(LEFT + 1, shown),
+            Some(fourth_row),
             "a pixel two cells wide"
+        );
+        assert_eq!(
+            app.bg(LEFT, bottom),
+            Some(PANEL),
+            "the bottom sinks into the panel"
         );
         assert_eq!(symbol(&app, LEFT - 1, TOP), "│");
         let under = &app.screen()[usize::from(bottom) + 1];
@@ -494,21 +499,42 @@ mod tests {
     }
 
     #[test]
-    fn the_window_fades_into_the_panel_over_its_last_twelve_columns() {
-        let columns = set::WIDTH;
-        assert_eq!(fade(45, columns), 0.0);
-        assert_eq!(fade(46, columns), 0.0);
-        assert!((fade(52, columns) - 0.5f64.powf(1.6)).abs() < 1e-12);
-        assert!(fade(57, columns) < 1.0 && fade(57, columns) > 0.85);
-        assert_eq!(fade(2 * 52, 2 * columns), fade(52, columns));
+    fn a_scene_that_paints_finer_gets_the_finer_canvas_only_once_the_window_is_that_much_wider() {
+        let window = |columns: u16| Rect::new(0, 0, columns, WINDOW_ROWS as u16 * 2);
+        let wide = Fit::new(window(2 * WINDOW_COLUMNS as u16), 1.5);
+        assert_eq!((wide.width, wide.height), (87, 24));
+        assert_eq!(Fit::new(window(87), 1.5).width, 87);
+        assert_eq!(Fit::new(window(86), 1.5).width, set::WIDTH);
+        let plain = Fit::new(window(2 * WINDOW_COLUMNS as u16), 1.0);
+        assert_eq!(plain.width, set::WIDTH);
+    }
+
+    #[test]
+    fn the_window_sinks_into_the_panel_over_its_last_fourteen_of_thirty_two_pixel_rows() {
+        let rows = 32;
+        assert_eq!(sink(16, rows), 0.0);
+        assert_eq!(sink(17, rows), 0.0);
+        assert!((sink(24, rows) - 0.5).abs() < 0.05);
+        assert_eq!(sink(31, rows), 1.0);
+        assert_eq!(
+            (sink(3, 8), sink(7, 8)),
+            (0.0, 1.0),
+            "a short window sinks over its share"
+        );
         let pixels = vec![0xffffff; set::WIDTH * set::HEIGHT];
-        let fit = Fit::new(Rect::new(0, 0, WINDOW_COLUMNS as u16, WINDOW_ROWS as u16));
+        let fit = Fit::new(
+            Rect::new(0, 0, WINDOW_COLUMNS as u16, WINDOW_ROWS as u16),
+            1.0,
+        );
         let picture = Picture {
             pixels: &pixels,
             fit,
         };
-        let (upper, _) = cell_colors(&picture, 57, 0);
-        assert_eq!(upper, mix(0xffffff, PANEL, fade(57, columns)));
+        assert_eq!(cell_colors(&picture, 57, 0), (0xffffff, 0xffffff));
+        let (upper, lower) = cell_colors(&picture, 0, 6);
+        assert_eq!(upper, mix(0xffffff, PANEL, sink(12, 16)));
+        assert_eq!(lower, mix(0xffffff, PANEL, sink(13, 16)));
+        assert_eq!(cell_colors(&picture, 20, 7).1, PANEL);
     }
 
     #[test]
@@ -645,12 +671,14 @@ mod tests {
         let mut canvas = Canvas::new(1, 1);
         canvas.fill(0x336699);
         grade(&mut canvas, mood);
-        assert_eq!(app.fg(LEFT, TOP + 7), Some(canvas.pixels[0]));
-        let doubled = 2 * set::WIDTH;
+        assert_eq!(app.fg(LEFT + 114, TOP), Some(canvas.pixels[0]));
+        let rows = 2 * DOUBLED_ROWS as usize;
+        let last = DOUBLED_ROWS - 1;
         assert_eq!(
-            app.fg(LEFT + 114, TOP + 7),
-            Some(mix(canvas.pixels[0], PANEL, fade(114, doubled)))
+            app.fg(LEFT, TOP + last),
+            Some(mix(canvas.pixels[0], PANEL, sink(rows - 2, rows)))
         );
+        assert_eq!(app.bg(LEFT, TOP + last), Some(PANEL));
     }
 
     #[test]

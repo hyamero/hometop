@@ -102,6 +102,33 @@ pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
     packed(&frame)
 }
 
+pub use koi::Pond;
+
+/// How many times finer than `WIDTH` × `HEIGHT` scene `scene` can paint.
+pub fn finest(scene: usize) -> f64 {
+    if scene.is_multiple_of(SCENES.len()) {
+        koi::FINEST
+    } else {
+        1.0
+    }
+}
+
+/// `length` pixels painted `scale` times finer.
+pub fn scaled(length: usize, scale: f64) -> usize {
+    (length as f64 * scale).round() as usize
+}
+
+impl Pond {
+    /// Row-major colours as `0xRRGGBB`, `width()` pixels to a row.
+    pub fn paint(&mut self, night: bool, seconds: f64) -> Vec<u32> {
+        packed(&self.frame(night, seconds))
+    }
+
+    pub fn width(&self) -> usize {
+        self.size().0
+    }
+}
+
 fn packed(frame: &[Rgb]) -> Vec<u32> {
     let channel = |v: f64| js_round(v.clamp(0.0, 255.0)) as u32;
     frame

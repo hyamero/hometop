@@ -155,9 +155,16 @@ const ROCKS: [[f64; 3]; 5] = [
     [57.0, 6.0, 2.6],
 ];
 
-/// The pond bed: depth shading, pebbles, rocks, drifting caustics by day and moonlit ripples by
-/// night, and a few petals on the surface.
-fn water(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+/// A point of the pond bed: a rock, which hides everything over the water, or open water and
+/// how deep it is.
+#[derive(Clone, Copy)]
+enum Bed {
+    Rock(Rgb),
+    Open { col: Rgb, depth: f64 },
+}
+
+/// The still pond bed: depth shading, pebbles and mossy rocks.
+fn bed(x: f64, y: f64, night: bool) -> Bed {
     let depth = clamp(
         0.55 + 0.35 * noise(x * 0.07, y * 0.12, 41.0)
             - 0.25 * clamp((x - 40.0) / 18.0)
@@ -192,40 +199,59 @@ fn water(x: f64, y: f64, night: bool, t: f64) -> Rgb {
             if noise(x * 0.6, y * 0.6, 43.0) > 0.55 {
                 rock = mix(rock, "#5a7a3a", 0.6);
             }
-            return if night {
+            return Bed::Rock(if night {
                 mix(rock, "#05090c", 0.72)
             } else {
                 rock
-            };
+            });
         }
         if d < rr + 1.2 {
             let shade = if night { "#020406" } else { "#14282a" };
             col = mix(col, shade, 0.35 * (1.0 - (d - rr) / 1.2));
         }
     }
+    Bed::Open { col, depth }
+}
+
+/// The moving light on open water: drifting caustics by day, moonlit ripples by night.
+fn surface(col: Rgb, depth: f64, x: f64, y: f64, night: bool, t: f64) -> Rgb {
     if night {
         let ripple = sin(x * 0.55 + sin(y * 0.8 + t * 0.3) * 1.6 + t * 0.4)
             * sin(y * 0.9 - x * 0.2 - t * 0.25);
-        col = mix(col, "#16323a", ripple.max(0.0) * 0.3);
-    } else {
-        let v = noise(x * 0.32 + t * 0.12, y * 0.6 - t * 0.08, 44.0)
-            + 0.5 * noise(x * 0.5 - t * 0.1, y * 0.9 + t * 0.07, 45.0);
-        let line = (v - 0.75).abs();
-        if line < 0.06 {
-            col = mix(
-                col,
-                "#a8dcc8",
-                (1.0 - line / 0.06) * 0.3 * (1.0 - depth * 0.6),
-            );
-        }
+        return mix(col, "#16323a", ripple.max(0.0) * 0.3);
     }
-    for i in 0..3 {
+    let v = noise(x * 0.32 + t * 0.12, y * 0.6 - t * 0.08, 44.0)
+        + 0.5 * noise(x * 0.5 - t * 0.1, y * 0.9 + t * 0.07, 45.0);
+    let line = (v - 0.75).abs();
+    if line < 0.06 {
+        mix(
+            col,
+            "#a8dcc8",
+            (1.0 - line / 0.06) * 0.3 * (1.0 - depth * 0.6),
+        )
+    } else {
+        col
+    }
+}
+
+/// Where each of the three petals floats at `t`, leaving out those over the greeting.
+fn petals(t: f64) -> impl Iterator<Item = (f64, f64)> {
+    (0..3).filter_map(move |i| {
         let i = f64::from(i);
         let px = (t * 0.18 + i * 21.0) % 70.0 - 6.0 + sin(t * 0.3 + i) * 1.2;
         let py = 9.0 + i * 2.3 + sin(t * 0.25 + i * 2.0) * 1.2;
-        if px < 33.0 && py < 7.0 {
-            continue;
-        }
+        (!(px < 33.0 && py < 7.0)).then_some((px, py))
+    })
+}
+
+/// The pond bed with its moving light and a few petals on the surface.
+fn water(x: f64, y: f64, night: bool, t: f64) -> Rgb {
+    let (col, depth) = match bed(x, y, night) {
+        Bed::Rock(rock) => return rock,
+        Bed::Open { col, depth } => (col, depth),
+    };
+    let col = surface(col, depth, x, y, night, t);
+    for (px, py) in petals(t) {
         if px.floor() == x && py.floor() == y {
             return hex(if night { "#8a6a76" } else { "#f6c8d4" });
         }
@@ -308,4 +334,357 @@ pub(super) fn frame(night: bool, t: f64) -> Vec<Rgb> {
         }
     }
     px
+}
+
+/// How many times finer than the frame the pond paints when the window has room.
+pub(super) const FINEST: f64 = 1.5;
+
+/// The pixels of a fine pond `scale` times the frame's size, as the frame's coordinates of
+/// their centres.
+struct Grid {
+    scale: f64,
+    width: usize,
+    height: usize,
+}
+
+impl Grid {
+    fn new(scale: f64) -> Grid {
+        Grid {
+            scale,
+            width: scaled(WIDTH, scale),
+            height: scaled(HEIGHT, scale),
+        }
+    }
+
+    fn centre(&self, i: usize, j: usize) -> (f64, f64) {
+        let s = self.scale;
+        ((i as f64 + 0.5) / s, (j as f64 + 0.5) / s)
+    }
+
+    /// The fine pixels whose centres may fall between `lo` and `hi` along an axis `count` long.
+    fn span(&self, lo: f64, hi: f64, count: usize) -> std::ops::Range<usize> {
+        let s = self.scale;
+        let from = (lo * s).floor().max(0.0) as usize;
+        let to = ((hi * s).ceil().max(0.0) as usize).min(count);
+        from..to.max(from)
+    }
+
+    /// Calls `each` with the index and centre of every fine pixel in the box around `x0..x1`,
+    /// `y0..y1`.
+    fn each_in(&self, x: (f64, f64), y: (f64, f64), mut each: impl FnMut(usize, f64, f64)) {
+        for j in self.span(y.0, y.1, self.height) {
+            for i in self.span(x.0, x.1, self.width) {
+                let (cx, cy) = self.centre(i, j);
+                each(j * self.width + i, cx, cy);
+            }
+        }
+    }
+}
+
+/// The koi pond painted finer than the frame: the same shapes sampled at more points, with
+/// petals as ellipses, fins as thin fans, eyes, and veined, notched pads. The bed and the pads
+/// never move, so they are painted once for each size and light.
+pub struct Pond {
+    grid: Grid,
+    night: Option<bool>,
+    bed: Vec<Bed>,
+    pads: Vec<Option<Rgb>>,
+    water: Vec<Rgb>,
+    water_at: Option<f64>,
+}
+
+/// The light on the water drifts so slowly that it steps only this many times a second, while the
+/// koi swims at the wallpaper's full rate.
+const SURFACE_STEPS: f64 = 4.0;
+
+impl Pond {
+    pub fn new(scale: f64) -> Pond {
+        Pond {
+            grid: Grid::new(scale),
+            night: None,
+            bed: Vec::new(),
+            pads: Vec::new(),
+            water: Vec::new(),
+            water_at: None,
+        }
+    }
+
+    pub(super) fn size(&self) -> (usize, usize) {
+        (self.grid.width, self.grid.height)
+    }
+
+    pub fn scale(&self) -> f64 {
+        self.grid.scale
+    }
+
+    fn keep_still(&mut self, night: bool) {
+        if self.night == Some(night) {
+            return;
+        }
+        self.night = Some(night);
+        let grid = &self.grid;
+        let s = grid.scale;
+        let mut bed = Vec::with_capacity(grid.width * grid.height);
+        let mut pads = Vec::with_capacity(grid.width * grid.height);
+        for j in 0..grid.height {
+            for i in 0..grid.width {
+                let (x, y) = grid.centre(i, j);
+                bed.push(self::bed(x - 0.5 / s, y - 0.5 / s, night));
+                pads.push(pad(x, y, night));
+            }
+        }
+        self.bed = bed;
+        self.pads = pads;
+        self.water_at = None;
+    }
+
+    fn keep_water(&mut self, night: bool, t: f64) {
+        let at = (t * SURFACE_STEPS).floor() / SURFACE_STEPS;
+        if self.water_at == Some(at) {
+            return;
+        }
+        self.water_at = Some(at);
+        let grid = &self.grid;
+        let s = grid.scale;
+        self.water = self
+            .bed
+            .iter()
+            .enumerate()
+            .map(|(i, bed)| match *bed {
+                Bed::Rock(rock) => rock,
+                Bed::Open { col, depth } => {
+                    let (x, y) = grid.centre(i % grid.width, i / grid.width);
+                    surface(col, depth, x - 0.5 / s, y - 0.5 / s, night, at)
+                }
+            })
+            .collect();
+    }
+
+    pub(super) fn frame(&mut self, night: bool, t: f64) -> Vec<Rgb> {
+        self.keep_still(night);
+        self.keep_water(night, t);
+        let grid = &self.grid;
+        let mut px = self.water.clone();
+        fine_petals(grid, &mut px, night, t);
+        let body = spine(&SWIM, t);
+        fine_shadow(grid, &mut px, &body, night);
+        fine_koi(grid, &mut px, &body, &KOHAKU, t, night);
+        for (pixel, pad) in px.iter_mut().zip(&self.pads) {
+            if let Some(pad) = pad {
+                *pixel = *pad;
+            }
+        }
+        if night {
+            moonlight(grid, &mut px, t);
+            lantern(grid, &mut px, t);
+        }
+        px
+    }
+}
+
+fn fine_petals(grid: &Grid, px: &mut [Rgb], night: bool, t: f64) {
+    for (qx, qy) in petals(t) {
+        let (ex, ey) = (qx + 1.0, qy + 0.5);
+        grid.each_in((ex - 1.1, ex + 1.1), (ey - 0.6, ey + 0.6), |at, x, y| {
+            let d = ((x - ex) / 1.1).hypot((y - ey) / 0.6);
+            if d < 1.0 {
+                px[at] = hex(match (night, x < ex, d < 0.55) {
+                    (true, true, _) => "#8a6a76",
+                    (true, false, _) => "#6a5260",
+                    (false, _, true) => "#f9d6de",
+                    (false, _, false) => "#f0b4c4",
+                });
+            }
+        });
+    }
+}
+
+fn fine_shadow(grid: &Grid, px: &mut [Rgb], body: &[Part], night: bool) {
+    let shade = if night { "#030809" } else { "#152c2e" };
+    let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for part in body {
+        x0 = x0.min(part.x + 1.5 - part.r);
+        x1 = x1.max(part.x + 1.5 + part.r);
+        y0 = y0.min(part.y + 1.5 - part.r);
+        y1 = y1.max(part.y + 1.5 + part.r);
+    }
+    grid.each_in((x0, x1), (y0, y1), |at, x, y| {
+        let under = body
+            .iter()
+            .any(|p| (x - p.x - 1.5).powi(2) + (y - p.y - 1.5).powi(2) <= p.r * p.r);
+        if under {
+            px[at] = mix(px[at], shade, 0.35);
+        }
+    });
+}
+
+fn fine_koi(grid: &Grid, px: &mut [Rgb], parts: &[Part], pattern: &Pattern, t: f64, night: bool) {
+    let tone = |c: Rgb| if night { mix(c, "#0a1a1e", 0.5) } else { c };
+    let flick = (t * 6.0).sin() * 0.7;
+    let fin = tone(hex(pattern.fin));
+    let last = parts.len() - 1;
+    for (at, reach, back, spread) in [(last, 2.5, 0.5, 2.2), (2, 2.0, 0.0, 3.4)] {
+        let part = &parts[at];
+        let (ax, ay) = (part.ax, part.ay);
+        for side in [-1.0, 1.0] {
+            let rx = part.x - ax * back;
+            let ry = part.y - ay * back;
+            let tipx = part.x - ax * (back + reach) + ay * (spread + flick) * side;
+            let tipy = part.y - ay * (back + reach) - ax * (spread + flick) * side;
+            let (vx, vy) = (tipx - rx, tipy - ry);
+            let len2 = vx * vx + vy * vy;
+            let xs = (rx.min(tipx) - 0.6, rx.max(tipx) + 0.6);
+            let ys = (ry.min(tipy) - 0.6, ry.max(tipy) + 0.6);
+            grid.each_in(xs, ys, |i, x, y| {
+                let u = clamp(((x - rx) * vx + (y - ry) * vy) / len2);
+                let d = (x - rx - vx * u).hypot(y - ry - vy * u);
+                if d < 0.35 + 0.25 * u {
+                    px[i] = mix(px[i], fin, 0.35 + 0.3 * (1.0 - u));
+                }
+            });
+        }
+    }
+    for (i, part) in parts.iter().enumerate().rev() {
+        let col = pattern
+            .spots
+            .iter()
+            .find(|(spot, _)| *spot == i)
+            .map_or(pattern.base, |&(_, c)| c);
+        let r = part.r;
+        let xs = (part.x - r, part.x + r);
+        let ys = (part.y - r, part.y + r);
+        grid.each_in(xs, ys, |at, x, y| {
+            let (dx, dy) = (x - part.x, y - part.y);
+            if dx * dx + dy * dy > r * r {
+                return;
+            }
+            let lit = -(dx + dy) / (r * 1.41);
+            px[at] = tone(match lit {
+                l if l > 0.45 => mix(col, "#ffffff", 0.2),
+                l if l > 0.15 => mix(col, "#ffffff", 0.08),
+                l if l < -0.55 => mix(col, "#101418", 0.2),
+                l if l < -0.25 => mix(col, "#101418", 0.08),
+                _ => hex(col),
+            });
+        });
+    }
+    let head = &parts[0];
+    let s = grid.scale;
+    for side in [-1.0, 1.0] {
+        let ex = head.x + head.ax * 1.1 - head.ay * 0.9 * side;
+        let ey = head.y + head.ay * 1.1 + head.ax * 0.9 * side;
+        let (i, j) = ((ex * s).floor(), (ey * s).floor());
+        if i >= 0.0 && j >= 0.0 && (i as usize) < grid.width && (j as usize) < grid.height {
+            px[j as usize * grid.width + i as usize] =
+                hex(if night { "#05080a" } else { "#1a1a1a" });
+        }
+    }
+}
+
+/// The lily pad, or the flower on the big one, over the pond at (`x`, `y`): each pad notched,
+/// with veins fanning from its centre.
+fn pad(x: f64, y: f64, night: bool) -> Option<Rgb> {
+    let mut found = None;
+    for [cx, cy, r] in PADS {
+        let d = (x - cx).hypot(y - cy);
+        let notch = x > cx && (y - cy).abs() < 0.18 + (x - cx) * 0.35;
+        if d > r || notch {
+            continue;
+        }
+        let vein = ((y - cy).atan2(x - cx) * 5.0).sin().abs() < 0.12 && d > 0.4;
+        let flower = cx == 51.0 && d < 1.1;
+        found = Some(hex(match (night, flower) {
+            (true, true) if d < 0.45 => "#e0c080",
+            (true, true) => "#c9a0b0",
+            (false, true) if d < 0.45 => "#f6d870",
+            (false, true) if d < 0.8 => "#f4c4d0",
+            (false, true) => "#eeb0c0",
+            (true, false) if vein => "#22382a",
+            (true, false) if d < r - 0.5 => "#16281c",
+            (true, false) => "#1f3524",
+            (false, false) if vein => "#82ae64",
+            (false, false) if d < r - 0.5 => "#5a8a44",
+            (false, false) => "#6e9c52",
+        }));
+    }
+    found
+}
+
+/// The moon's broken reflection on the water.
+fn moonlight(grid: &Grid, px: &mut [Rgb], t: f64) {
+    const REACH: f64 = 3.2;
+    grid.each_in(
+        (45.5 - REACH, 45.5 + REACH),
+        (4.5 - 2.5, 4.5 + 2.5),
+        |at, x, y| {
+            let d = (x - 45.5).hypot((y - 4.5) * 1.3);
+            if d < REACH && (y * 2.2 + x * 0.3 + t * 1.2).sin().abs() > 0.25 {
+                px[at] = mix(px[at], "#d8d2c0", (1.0 - d / REACH) * 0.7);
+            }
+        },
+    );
+}
+
+/// A floating lantern and its warm glow, flickering as it drifts.
+fn lantern(grid: &Grid, px: &mut [Rgb], t: f64) {
+    const GLOW: f64 = 7.0;
+    let lx = 30.0 + 12.0 * (t * 0.04).sin() + 0.5;
+    let ly = 12.5 + 1.2 * (t * 0.07).sin() + 0.5;
+    let f = 0.9 + 0.1 * (t * 8.0).sin() * (t * 2.9).sin();
+    grid.each_in(
+        (lx - GLOW, lx + GLOW),
+        (ly - GLOW, ly + GLOW),
+        |at, x, y| {
+            let g = (x - lx).hypot(y - ly);
+            if g <= 0.8 {
+                px[at] = mix("#c89850", "#f6cc80", f * (1.0 - g * 0.3));
+            } else if g < GLOW {
+                px[at] = mix(px[at], "#f0c070", (1.0 - g / GLOW).powi(2) * 0.45 * f);
+            }
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(pond: &Pond, x: f64, y: f64) -> usize {
+        let s = pond.scale();
+        (y * s) as usize * pond.size().0 + (x * s) as usize
+    }
+
+    #[test]
+    fn the_fine_pond_is_half_again_the_frame_each_way_and_shows_the_flowers_heart() {
+        let mut pond = Pond::new(FINEST);
+        assert_eq!(pond.size(), (87, 24));
+        let heart = at(&pond, 50.7, 4.1);
+        let petal = at(&pond, 50.8, 2.9);
+        let day = pond.frame(false, 0.0);
+        assert_eq!(day.len(), 87 * 24);
+        assert_eq!((day[heart], day[petal]), (hex("#f6d870"), hex("#eeb0c0")));
+        let night = pond.frame(true, 0.0);
+        assert_eq!(
+            night[heart],
+            hex("#e0c080"),
+            "the still layers follow the light"
+        );
+    }
+
+    #[test]
+    fn each_pad_keeps_a_notch_open_to_the_water_on_its_right() {
+        let [cx, cy, r] = PADS[0];
+        assert!(pad(cx - r + 0.3, cy, false).is_some());
+        assert!(pad(cx + r - 0.3, cy, false).is_none());
+    }
+
+    #[test]
+    fn the_lantern_glows_only_at_night() {
+        let mut pond = Pond::new(FINEST);
+        let lamp = at(&pond, 30.5, 13.0);
+        let day = pond.frame(false, 0.0)[lamp];
+        let night = pond.frame(true, 0.0)[lamp];
+        assert!(night[0] > 150.0 && night[0] > night[2], "{night:?}");
+        assert!(day[0] < 150.0, "{day:?}");
+    }
 }
