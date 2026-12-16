@@ -28,7 +28,7 @@ pub fn window_rows(columns: i32) -> i32 {
 }
 
 /// The share of the window's height, from the bottom, over which the scene sinks into the panel.
-const SINK_SHARE: f64 = 14.0 / 32.0;
+const SINK_SHARE: f64 = 6.0 / 32.0;
 const GREETING_INDENT: i32 = 2;
 const DATE: u32 = 0xa9b0c0;
 const UPPER_HALF: char = '\u{2580}';
@@ -523,14 +523,14 @@ mod tests {
     }
 
     #[test]
-    fn the_window_sinks_into_the_panel_over_its_last_fourteen_of_thirty_two_pixel_rows() {
+    fn the_window_sinks_into_the_panel_over_its_last_six_of_thirty_two_pixel_rows() {
         let rows = 32;
-        assert_eq!(sink(16, rows), 0.0);
-        assert_eq!(sink(17, rows), 0.0);
-        assert!((sink(24, rows) - 0.5).abs() < 0.05);
+        assert_eq!(sink(24, rows), 0.0);
+        assert_eq!(sink(25, rows), 0.0);
+        assert!((sink(28, rows) - 0.5).abs() < 0.05);
         assert_eq!(sink(31, rows), 1.0);
         assert_eq!(
-            (sink(3, 8), sink(7, 8)),
+            (sink(5, 8), sink(7, 8)),
             (0.0, 1.0),
             "a short window sinks over its share"
         );
