@@ -132,8 +132,9 @@ On the Overview, an animated pixel scene fills a window across the mac box,
 above the meters, with your greeting and the date over it. Its bottom sinks
 into the box, so the meters sit on it with no edge. The window spans the box
 and grows taller with it, 116 by 13 at 120 columns. From 87 columns every
-scene paints half again the detail instead of only widening its pixels;
-narrower, it widens them and keeps its bottom. On a shorter terminal it is
+scene paints half again the detail instead of only widening its pixels, and
+from 130 columns half again more; narrower, it widens them and keeps its
+bottom. On a shorter terminal it is
 cropped, and when even a few rows won't fit it steps
 aside. On a terminal too narrow for the meters side by side, they stack under
 the window. Box 5 hides it. Pick it under

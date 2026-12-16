@@ -15,8 +15,8 @@ pub trait Scene {
     fn graded(&self) -> bool {
         true
     }
-    /// Whether it paints `set::FINE_WIDTH` × `set::FINE_HEIGHT` on a window at least that wide,
-    /// rather than the built-in scenes' own size.
+    /// Whether it paints the finest of `set::FINE` and `set::FINER` that a window is wide enough
+    /// for, rather than the built-in scenes' own size.
     fn paints_fine(&self) -> bool {
         false
     }
@@ -45,10 +45,13 @@ struct Painting {
 impl Painting {
     /// The frame for a canvas `width` pixels wide, finer when it is wide enough, and its width.
     fn frame(&self, width: usize, night: bool, seconds: f64) -> (Vec<u32>, usize) {
-        if width < set::FINE_WIDTH {
-            return (set::paint(self.index, night, seconds), set::WIDTH);
+        match set::detail_for(width) {
+            Some(detail) => (
+                set::paint_fine(self.index, night, seconds, detail),
+                detail.width,
+            ),
+            None => (set::paint(self.index, night, seconds), set::WIDTH),
         }
-        (set::paint_fine(self.index, night, seconds), set::FINE_WIDTH)
     }
 }
 
@@ -236,18 +239,28 @@ mod tests {
     }
 
     #[test]
-    fn a_built_in_paints_the_fine_canvas_only_once_it_is_that_wide() {
+    fn a_built_in_paints_each_finer_canvas_only_once_it_is_that_wide() {
         let mut scenes = Scenes::new();
         for (index, id) in [(0, "koi"), (4, "launch")] {
             let scene = scenes.find(id).expect(id);
             assert!(scene.paints_fine());
-            let mut narrow = Canvas::new(set::FINE_WIDTH - 1, set::HEIGHT);
+            let mut narrow = Canvas::new(set::FINE.width - 1, set::HEIGHT);
             scene.draw(&mut narrow, 3.0, light(1.0));
             let frame = set::paint(index, false, 3.0);
             assert_eq!(narrow.pixels[..set::WIDTH], frame[..set::WIDTH]);
-            let mut wide = Canvas::new(set::FINE_WIDTH, set::FINE_HEIGHT);
-            scene.draw(&mut wide, 3.0, light(1.0));
-            assert_eq!(wide.pixels, set::paint_fine(index, false, 3.0));
+            for (width, detail) in [
+                (set::FINER.width - 1, set::FINE),
+                (set::FINER.width, set::FINER),
+            ] {
+                let mut wide = Canvas::new(width, detail.height);
+                scene.draw(&mut wide, 3.0, light(1.0));
+                let frame = set::paint_fine(index, false, 3.0, detail);
+                assert_eq!(
+                    wide.pixels[..detail.width],
+                    frame[..detail.width],
+                    "{id} at {width}"
+                );
+            }
         }
     }
 

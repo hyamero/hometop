@@ -81,6 +81,7 @@ fn rocket_ink(part: &str, night: bool) -> &'static str {
 
 pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
     let [fx, fy] = at.cell;
+    let [sx, sy] = at.snap;
     let since = t % CYCLE - IGNITE;
     let lift = if since > 1.5 {
         (40.0f64).min((since - 1.5).powi(2) * 0.25)
@@ -90,22 +91,22 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
     let base = PAD - 1.0 - js_round(lift);
     let burn = since > -2.5;
 
-    if let Some(part) = rocket(fx, fy, base) {
+    if let Some(part) = rocket(sx, sy, base) {
         let mut c = hex(rocket_ink(part, night));
         if night {
             c = mix(c, "#ffffff", 0.1 * clamp(1.0 - (fx - 52.0).abs() / 14.0));
         }
         if night && since > 0.0 {
-            c = mix(c, "#ffb050", 0.3 * clamp(1.0 - (base - fy) / 12.0));
+            c = mix(c, "#ffb050", 0.3 * clamp(1.0 - (base - sy) / 12.0));
         }
         return c;
     }
     if since > 0.0 {
         for (fx0, len) in [(X - 0.5, 5.0), (X - 2.5, 3.0), (X + 2.5, 3.0)] {
-            let fj = fy - base - 1.0;
+            let fj = sy - base - 1.0;
             let flicker = js_round(hsh((t * 10.0).floor(), f64::from(to_int32(fx0)), 5.0));
             let long = len + (5.0f64).min(lift * 0.4) + flicker;
-            if fj >= 0.0 && fj < long && (fx + 0.5 - fx0 - 0.5).abs() <= 1.1 - fj / long {
+            if fj >= 0.0 && fj < long && (sx + 0.5 - fx0 - 0.5).abs() <= 1.1 - fj / long {
                 let k = fj / long;
                 return hex(if k < 0.3 {
                     "#fffbe8"
@@ -130,20 +131,20 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         }
     }
 
-    if (TOWER..=TOWER + 3.0).contains(&fx) && (1.0..PAD).contains(&fy) {
-        let column = fx == TOWER || fx == TOWER + 3.0;
-        let brace = (fy + fx - TOWER) % 4.0 == 0.0 || (fy - (fx - TOWER)) % 4.0 == 0.0;
-        if column || brace || fy % 4.0 == 0.0 {
+    if (TOWER..=TOWER + 3.0).contains(&sx) && (1.0..PAD).contains(&sy) {
+        let column = sx == TOWER || sx == TOWER + 3.0;
+        let brace = (sy + sx - TOWER) % 4.0 == 0.0 || (sy - (sx - TOWER)) % 4.0 == 0.0;
+        if column || brace || sy % 4.0 == 0.0 {
             return hex(if night {
                 "#2a2c34"
-            } else if fx == TOWER + 3.0 {
+            } else if sx == TOWER + 3.0 {
                 "#5a5e66"
             } else {
                 "#8a8e96"
             });
         }
     }
-    if fx == TOWER + 1.0 && fy == 0.0 {
+    if sx == TOWER + 1.0 && sy == 0.0 {
         return hex(match (night, t % 2.0 < 0.4) {
             (true, true) => "#ff4a3a",
             (true, false) => "#3a1414",
@@ -151,15 +152,15 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         });
     }
     for arm in [5.0, 11.0] {
-        if fy == arm && fx > X + 2.0 && fx < TOWER && lift < 1.0 {
+        if sy == arm && sx > X + 2.0 && sx < TOWER && lift < 1.0 {
             return hex(if night { "#22242a" } else { "#6a6e76" });
         }
     }
 
-    if fy >= PAD {
-        let on_pad = (fx - X).abs() < 9.0;
+    if sy >= PAD {
+        let on_pad = (sx - X).abs() < 9.0;
         let mut c = if on_pad {
-            hex(match (night, fy == PAD) {
+            hex(match (night, sy == PAD) {
                 (true, true) => "#2a2a30",
                 (false, true) => "#b8b4ac",
                 (true, false) => "#1a1a20",

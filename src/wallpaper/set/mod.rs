@@ -116,11 +116,43 @@ fn painter(scene: usize) -> Option<Painter> {
     Some(pixel)
 }
 
-/// The finer canvas the scenes paint once the window is at least as wide.
-pub const FINE_WIDTH: usize = 87;
-pub const FINE_HEIGHT: usize = 20;
+/// A canvas finer than the scenes' 58 × 16 that they paint once the window is at least as wide:
+/// its size and how many of its pixels span a scene pixel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Detail {
+    pub width: usize,
+    pub height: usize,
+    scale: f64,
+    /// How thinly stars are scattered per pixel next to the scenes' own, since a finer pixel
+    /// holds less sky.
+    stars: f64,
+}
 
-const FINE_SCALE: f64 = FINE_WIDTH as f64 / WIDTH as f64;
+/// Half again as fine as the scenes, a little shorter than half again as tall: the canvas the
+/// design boards draw.
+pub const FINE: Detail = Detail {
+    width: 87,
+    height: 20,
+    scale: 1.5,
+    stars: 1.0 / 1.8,
+};
+
+/// Half again as fine as `FINE`, for wide windows.
+pub const FINER: Detail = Detail {
+    width: 130,
+    height: 30,
+    scale: 2.25,
+    stars: 1.0 / (1.8 * 1.8),
+};
+
+/// The finest canvas that fits a window `columns` pixels wide, if any does.
+pub fn detail_for(columns: usize) -> Option<Detail> {
+    [FINER, FINE]
+        .into_iter()
+        .find(|detail| columns >= detail.width)
+}
+
+const FINE_SCALE: f64 = 1.5;
 /// The fine canvas's rows before the crop.
 const FINE_ROWS: usize = HEIGHT * 3 / 2;
 
@@ -128,42 +160,44 @@ const FINE_ROWS: usize = HEIGHT * 3 / 2;
 /// in the frame; the rest come off the bottom.
 const FINE_CROP: [usize; 9] = [2, 4, 2, 2, 2, 2, 0, 2, 2];
 
-/// A fine pixel holds less than a scene pixel of sky, so stars are scattered more thinly per pixel.
-const FINE_STARS: f64 = 1.0 / 1.8;
-
-/// Row-major `FINE_WIDTH` × `FINE_HEIGHT` colours as `0xRRGGBB`.
-pub fn paint_fine(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
-    let top = FINE_CROP[scene % SCENES.len()];
-    let mut frame = Vec::with_capacity(FINE_WIDTH * FINE_HEIGHT);
+/// Row-major `detail.width` × `detail.height` colours as `0xRRGGBB`.
+pub fn paint_fine(scene: usize, night: bool, seconds: f64, detail: Detail) -> Vec<u32> {
+    let finer = detail.scale / FINE_SCALE;
+    let top = js_round(FINE_CROP[scene % SCENES.len()] as f64 * finer) as usize;
+    let mut frame = Vec::with_capacity(detail.width * detail.height);
     let Some(pixel) = painter(scene) else {
         let pond = koi::frame(night, seconds);
         let nearest = |v: usize, count: usize| {
-            js_round((v as f64 + 0.5) / FINE_SCALE - 0.5).clamp(0.0, (count - 1) as f64) as usize
+            js_round((v as f64 + 0.5) / detail.scale - 0.5).clamp(0.0, (count - 1) as f64) as usize
         };
-        for j in top..top + FINE_HEIGHT {
-            for i in 0..FINE_WIDTH {
+        for j in top..top + detail.height {
+            for i in 0..detail.width {
                 frame.push(pond[nearest(j, HEIGHT) * WIDTH + nearest(i, WIDTH)]);
             }
         }
         return packed(&frame);
     };
-    for j in top..top + FINE_HEIGHT {
-        for i in 0..FINE_WIDTH {
-            frame.push(pixel(Sample::fine(i, j), night, seconds));
+    for j in top..top + detail.height {
+        for i in 0..detail.width {
+            frame.push(pixel(Sample::fine(i, j, detail), night, seconds));
         }
     }
     packed(&frame)
 }
 
-/// A point a scene is painted at: where it lies in the scene's 58 × 16 coordinates, the scene
-/// pixel it rounds to, which the old sprites snap to, and the cell of the 87 × 24 canvas it falls
-/// in, which the scenes drawn on that canvas use directly and dither, specks and stars follow.
+/// A point a scene is painted at. `x` and `y` place it in the scene's 58 × 16 coordinates and
+/// `pixel` is the scene pixel it rounds to, which the old sprites snap to. `cell` places it on the
+/// 87 × 24 canvas the newer scenes are drawn on, and `snap` is the cell it rounds to, which their
+/// sprites snap to. `grain` is the pixel of the canvas being painted, which dither, specks and
+/// stars follow, so a finer canvas gets finer grain rather than larger.
 #[derive(Clone, Copy)]
 struct Sample {
     x: f64,
     y: f64,
     pixel: [f64; 2],
     cell: [f64; 2],
+    snap: [f64; 2],
+    grain: [f64; 2],
     stars: f64,
 }
 
@@ -171,31 +205,40 @@ impl Sample {
     /// Scene pixel (`x`, `y`), on the fine cell nearest its centre.
     fn pixel(x: f64, y: f64) -> Sample {
         let cell = |v: f64| js_round((v + 0.5) * FINE_SCALE - 0.5);
+        let cell = [cell(x), cell(y)];
         Sample {
             x,
             y,
             pixel: [x, y],
-            cell: [cell(x), cell(y)],
+            cell,
+            snap: cell,
+            grain: cell,
             stars: 1.0,
         }
     }
 
-    /// The centre of fine pixel (`i`, `j`), counting rows from the uncropped canvas's top.
-    fn fine(i: usize, j: usize) -> Sample {
-        let x = (i as f64 + 0.5) / FINE_SCALE - 0.5;
-        let y = (j as f64 + 0.5) / FINE_SCALE - 0.5;
+    /// The centre of pixel (`i`, `j`) of a `detail` canvas, counting rows from the uncropped
+    /// canvas's top.
+    fn fine(i: usize, j: usize, detail: Detail) -> Sample {
+        let (i, j) = (i as f64, j as f64);
+        let scene = |v: f64| (v + 0.5) / detail.scale - 0.5;
+        let (x, y) = (scene(i), scene(j));
+        let cell = |v: f64| (v + 0.5) * FINE_SCALE / detail.scale - 0.5;
+        let cell = [cell(i), cell(j)];
         Sample {
             x,
             y,
             pixel: [js_round(x), js_round(y)],
-            cell: [i as f64, j as f64],
-            stars: FINE_STARS,
+            cell,
+            snap: cell.map(js_round),
+            grain: [i, j],
+            stars: detail.stars,
         }
     }
 
     /// A steady random value for this cell of the canvas.
     fn speck(&self, seed: f64) -> f64 {
-        hsh(self.cell[0], self.cell[1], seed)
+        hsh(self.grain[0], self.grain[1], seed)
     }
 
     /// Whether the cell lies under the greeting and date, where nothing busy goes.
@@ -218,6 +261,7 @@ impl Sample {
         if self.under_greeting() {
             return col;
         }
+        let rate = rate * self.stars / FINE.stars;
         let twinkle = 0.7 + 0.3 * sin(t * 2.2 + self.speck(seed + 90.0) * 20.0);
         if r < rate * 0.2 {
             return mix(col, "#e4e8f4", 0.7 * twinkle);
@@ -336,7 +380,7 @@ const BAYER: [f64; 16] = [
 
 /// Picks a tone for `v` with ordered dithering, so neighbouring tones interleave.
 fn band<T: Copy>(tones: &[T], v: f64, at: Sample, spread: f64) -> T {
-    let [x, y] = at.cell;
+    let [x, y] = at.grain;
     let at = ((to_int32(y.floor()) & 3) * 4 + (to_int32(x.floor()) & 3)) as usize;
     let threshold = (BAYER[at] + 0.5) / 16.0 - 0.5;
     let last = (tones.len() - 1) as f64;
@@ -394,13 +438,13 @@ mod tests {
             let index = SCENES.iter().position(|s| s.id == baked.id).unwrap();
             for (night, frames) in [(false, &baked.day), (true, &baked.night)] {
                 for (&t, frame) in fixture.times.iter().zip(frames) {
-                    let got = paint_fine(index, night, t);
+                    let got = paint_fine(index, night, t, FINE);
                     let label = format!("night={night} t={t}");
                     differing.extend(differences(
                         &baked.id,
                         &unpack(frame),
                         &got,
-                        FINE_WIDTH,
+                        FINE.width,
                         &label,
                     ));
                 }

@@ -105,7 +105,7 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         let vy = 5.0 + hsh(slot, k, 52.0) * 4.0;
         let px = PEAK + vx * age;
         let py = RIM - vy * age + 7.0 * age * age;
-        if js_round(px) == fx && js_round(py) == fy && py < RIM {
+        if [js_round(px), js_round(py)] == at.snap && py < RIM {
             return heat(0.95 - age * 0.6);
         }
     }
@@ -169,7 +169,7 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         "#ff7020",
         (if night { 0.4 } else { 0.22 }) * exp(-halo / 6.0),
     );
-    let ember = hsh(fx, (fy + t * 2.5).floor(), 77.0);
+    let ember = hsh(at.snap[0], (at.snap[1] + t * 2.5).floor(), 77.0);
     if ember < 0.012 && hypot(fx - PEAK, fy - RIM) < 18.0 {
         c = mix(c, "#ffb040", if night { 0.95 } else { 0.6 });
     }

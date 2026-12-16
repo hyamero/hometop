@@ -114,7 +114,7 @@ fn day(at: Sample, t: f64) -> Rgb {
 /// clustered on the coasts, moonlit cloud, and a satellite blinking past.
 fn night(at: Sample, t: f64) -> Rgb {
     let Planet { radius, cx, cy, .. } = planet();
-    let [fx, fy] = at.cell;
+    let fx = at.cell[0];
     let (px, py) = point(at);
     let edge = hypot(px - cx, py - cy) - radius;
     if edge > 0.0 {
@@ -141,10 +141,11 @@ fn night(at: Sample, t: f64) -> Rgb {
         }
         let sx = (t * 3.6) % 140.0 - 20.0;
         let sy = 3.0 + sx * 0.06;
-        if fx == js_round(sx) && fy == js_round(sy) {
+        let [snap_x, snap_y] = at.snap;
+        if snap_x == js_round(sx) && snap_y == js_round(sy) {
             return hex(if t % 1.0 < 0.2 { "#ff5a4a" } else { "#f0f4ff" });
         }
-        if fy == js_round(sy) && fx < js_round(sx) && fx > sx - 4.0 {
+        if snap_y == js_round(sy) && snap_x < js_round(sx) && snap_x > sx - 4.0 {
             c = mix(c, "#8890a8", 0.25 * (1.0 - (sx - fx) / 4.0));
         }
         return at.stars(c, 29.0, 0.06, t);

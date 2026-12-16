@@ -74,7 +74,6 @@ fn pulse(i: usize, t: f64) -> f64 {
 
 /// A mushroom's cap or stem under the point, nearest mushrooms first.
 fn mushroom(at: Sample, px: f64, py: f64, night: bool, t: f64) -> Option<Rgb> {
-    let fx = at.cell[0];
     for (i, s) in SHROOMS.iter().enumerate().rev() {
         let cx = s.x + 0.35 * sin(t * 0.45 + i as f64 * 1.7);
         let dome = s.cap_r * 0.78;
@@ -88,7 +87,7 @@ fn mushroom(at: Sample, px: f64, py: f64, night: bool, t: f64) -> Option<Rgb> {
             let (u, v) = ((px - cx) / s.cap_r, rise);
             if (px - cx).abs() <= half {
                 if dy < 0.0 {
-                    let gill = to_int32(fx) & 1 == 0;
+                    let gill = to_int32(at.snap[0]) & 1 == 0;
                     return Some(if night {
                         mix("#140c20", glow, 0.6 * pulse)
                     } else {
@@ -191,7 +190,9 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         }
         return c;
     }
-    if !night && g - py < 0.9 && hsh(fx, 0.0, 97.0) < 0.35 && fy >= (g * 1.5).floor() - 1.0 {
+    let [snap_x, snap_y] = at.snap;
+    if !night && g - py < 0.9 && hsh(snap_x, 0.0, 97.0) < 0.35 && snap_y >= (g * 1.5).floor() - 1.0
+    {
         return hex("#7a9a5a");
     }
     let mut c = if night {

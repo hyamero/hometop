@@ -81,7 +81,7 @@ const SOLAR_ROW: f64 = 14.0;
 
 /// The letter of `rows` drawn with its top left at (`x0`, `y0`) that covers the cell, if any.
 fn sprite(rows: &[&str], x0: f64, y0: f64, flip: bool, at: Sample) -> Option<u8> {
-    let [fx, fy] = at.cell;
+    let [fx, fy] = at.snap;
     let (i, j) = (fx - x0, fy - y0);
     let width = rows[0].len();
     if j < 0.0 || j >= rows.len() as f64 || i < 0.0 || i >= width as f64 {
@@ -100,7 +100,7 @@ enum Site {
 }
 
 fn site(at: Sample, night: bool, t: f64) -> Option<Site> {
-    let [fx, fy] = at.cell;
+    let [fx, fy] = at.snap;
     let inked = |ch: Option<u8>| ch.map(|ch| Site::Ink(ink(ch, night)));
     let leg = (t * 0.1) % 2.0;
     let to_frame = leg < 1.0;
@@ -156,7 +156,7 @@ fn site(at: Sample, night: bool, t: f64) -> Option<Site> {
 /// The morning's set dressing: a drone ferrying a girder, a domed base on the far ridge and a row
 /// of solar panels catching the low sun.
 fn morning(at: Sample, ground: Rgb, t: f64) -> Option<Rgb> {
-    let [fx, fy] = at.cell;
+    let [fx, fy] = at.snap;
     let dx = 52.0 + (t * 1.6) % 44.0 - 6.0;
     let (i, j) = (js_round(fx - dx), js_round(fy));
     if (0.0..4.0).contains(&j) && (0.0..5.0).contains(&i) {

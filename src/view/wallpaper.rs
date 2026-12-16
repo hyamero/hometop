@@ -19,8 +19,8 @@ use crate::wallpaper::set;
 use crate::wallpaper::steady::Steady;
 
 /// The window's shape: the fine canvas, two pixels to a row.
-pub const WINDOW_COLUMNS: i32 = set::FINE_WIDTH as i32;
-pub const WINDOW_ROWS: i32 = set::FINE_HEIGHT as i32 / 2;
+pub const WINDOW_COLUMNS: i32 = set::FINE.width as i32;
+pub const WINDOW_ROWS: i32 = set::FINE.height as i32 / 2;
 
 /// The rows a window `columns` wide takes to keep the fine canvas's shape.
 pub fn window_rows(columns: i32) -> i32 {
@@ -127,11 +127,9 @@ impl Fit {
     fn new(rect: Rect, fine: bool) -> Fit {
         let columns = usize::from(rect.width).max(1);
         let rows = usize::from(rect.height) * 2;
-        let widest = if fine && columns >= set::FINE_WIDTH {
-            set::FINE_WIDTH
-        } else {
-            set::WIDTH
-        };
+        let widest = set::detail_for(columns)
+            .filter(|_| fine)
+            .map_or(set::WIDTH, |detail| detail.width);
         let width = columns.min(widest);
         Fit {
             width,
@@ -481,7 +479,7 @@ mod tests {
     /// The colour built-in `scene` paints at pixel (`x`, `y`) of the window at 120 columns.
     fn shown_at_120(scene: usize, night: bool, x: usize, y: usize) -> u32 {
         let fit = Fit::new(Rect::new(0, 0, COLUMNS_AT_120, ROWS_AT_120), true);
-        set::paint_fine(scene, night, 0.0)[fit.source(x, y)]
+        set::paint_fine(scene, night, 0.0, set::FINE)[fit.source(x, y)]
     }
 
     #[test]
@@ -514,8 +512,11 @@ mod tests {
         let wide = Fit::new(window(COLUMNS_AT_120), true);
         assert_eq!(
             (wide.width, wide.height),
-            (set::FINE_WIDTH, set::FINE_HEIGHT)
+            (set::FINE.width, set::FINE.height)
         );
+        let finer = Fit::new(window(130), true);
+        assert_eq!((finer.width, finer.height), (130, 28));
+        assert_eq!(Fit::new(window(129), true).width, 87);
         assert_eq!(Fit::new(window(87), true).width, 87);
         assert_eq!(Fit::new(window(86), true).width, set::WIDTH);
         let plain = Fit::new(window(COLUMNS_AT_120), false);
