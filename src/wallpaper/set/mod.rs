@@ -85,35 +85,38 @@ pub const SCENES: [Scene; 9] = [
 
 /// Row-major `WIDTH` × `HEIGHT` colours as `0xRRGGBB`.
 pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
-    let Some(pixel) = painter(scene) else {
+    let Some(pixel) = painter(scene, night, seconds) else {
         return packed(&koi::frame(night, seconds));
     };
     let mut frame = Vec::with_capacity(WIDTH * HEIGHT);
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            frame.push(pixel(Sample::pixel(x as f64, y as f64), night, seconds));
+            frame.push(pixel(Sample::pixel(x as f64, y as f64)));
         }
     }
     packed(&frame)
 }
 
-type Painter = fn(Sample, bool, f64) -> Rgb;
+type Painter = Box<dyn Fn(Sample) -> Rgb>;
 
-/// The function that paints scene `scene` one point at a time, or `None` for the koi pond, which
+/// What paints one frame of scene `scene` a point at a time, or `None` for the koi pond, which
 /// paints whole frames.
-fn painter(scene: usize) -> Option<Painter> {
-    let pixel: Painter = match scene % SCENES.len() {
+fn painter(scene: usize, night: bool, t: f64) -> Option<Painter> {
+    let pixel: fn(Sample, bool, f64) -> Rgb = match scene % SCENES.len() {
         0 => return None,
         1 => orbit::pixel,
         2 => ringed::pixel,
         3 => robots::pixel,
         4 => launch::pixel,
         5 => lava::pixel,
-        6 => spore::pixel,
+        6 => {
+            let frame = spore::Frame::new(night, t);
+            return Some(Box::new(move |at| frame.pixel(at)));
+        }
         7 => storm::pixel,
         _ => hole::pixel,
     };
-    Some(pixel)
+    Some(Box::new(move |at| pixel(at, night, t)))
 }
 
 /// A canvas finer than the scenes' 58 × 16 that they paint once the window is at least as wide:
@@ -165,7 +168,7 @@ pub fn paint_fine(scene: usize, night: bool, seconds: f64, detail: Detail) -> Ve
     let finer = detail.scale / FINE_SCALE;
     let top = js_round(FINE_CROP[scene % SCENES.len()] as f64 * finer) as usize;
     let mut frame = Vec::with_capacity(detail.width * detail.height);
-    let Some(pixel) = painter(scene) else {
+    let Some(pixel) = painter(scene, night, seconds) else {
         let pond = koi::frame(night, seconds);
         let nearest = |v: usize, count: usize| {
             js_round((v as f64 + 0.5) / detail.scale - 0.5).clamp(0.0, (count - 1) as f64) as usize
@@ -179,7 +182,7 @@ pub fn paint_fine(scene: usize, night: bool, seconds: f64, detail: Detail) -> Ve
     };
     for j in top..top + detail.height {
         for i in 0..detail.width {
-            frame.push(pixel(Sample::fine(i, j, detail), night, seconds));
+            frame.push(pixel(Sample::fine(i, j, detail)));
         }
     }
     packed(&frame)
