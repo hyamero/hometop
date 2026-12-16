@@ -39,28 +39,38 @@ mod linux {
         "/usr/sbin/",
         "/sbin/",
     ];
-    /// Snaps and flatpaks, seen from outside (`/var/lib/flatpak`, the user's) or inside (`/app`):
-    /// everything in them is an app.
+    /// Snaps and flatpaks seen from outside (`/var/lib/flatpak`, the user's): everything in them
+    /// is an app.
     const PACKAGED: &[&str] = &["/snap/", "/var/lib/flatpak/"];
     /// A flatpak's own files, as seen from inside its sandbox; elsewhere `/app` is often a
     /// container's working folder.
     const FLATPAK_APP: &str = "/app/";
     const FLATPAK_INFO: &str = "/.flatpak-info";
     const USER_FLATPAKS: &str = ".local/share/flatpak/";
-    /// Vendor and package folders hold apps and language runtimes alike, so only a Chromium or
-    /// Electron bundle there counts as an app.
+    /// Vendor and package folders hold apps and language runtimes alike, so only a desktop app's
+    /// install there counts as an app.
     const BUNDLE_DIRS: &[&str] = &["/opt/", "/usr/lib/", "/usr/share/"];
-    /// Chromium and every Electron app ship ICU's data beside the binary; some Electron apps
-    /// only show their packed sources.
-    const BUNDLE_MARKERS: &[&str] = &["icudtl.dat", "resources/app.asar"];
+    /// Beside the binary: ICU's data in Chromium and every Electron app, an Electron app's packed
+    /// sources, and a Mozilla app's `application.ini`.
+    const BUNDLE_MARKERS: &[&str] = &["icudtl.dat", "resources/app.asar", "application.ini"];
+    /// At a JetBrains install's top, above `bin/` and its bundled runtime's `jbr/bin/`.
+    const JETBRAINS_MARKER: &str = "product-info.json";
     const DOCKER_DESKTOP: &str = "/docker-desktop/";
     /// Rootless Docker's port forwarder; rootful Docker's `docker-proxy` runs as root.
     const ROOTLESS_DOCKER: &str = "rootlesskit";
 
-    pub fn is_app_bundle(dir: &Path) -> bool {
+    pub fn is_app_bundle(exe: &Path) -> bool {
+        let Some(dir) = exe.parent() else {
+            return false;
+        };
         BUNDLE_MARKERS
             .iter()
             .any(|marker| dir.join(marker).exists())
+            || dir
+                .ancestors()
+                .skip(1)
+                .take(2)
+                .any(|top| top.join(JETBRAINS_MARKER).exists())
     }
 
     pub fn is_desktop_app(exe: &Path, home: &Path) -> bool {
@@ -68,9 +78,7 @@ mod linux {
         let packaged = PACKAGED.iter().any(|dir| text.starts_with(dir))
             || exe.starts_with(home.join(USER_FLATPAKS))
             || (text.starts_with(FLATPAK_APP) && Path::new(FLATPAK_INFO).exists());
-        packaged
-            || (BUNDLE_DIRS.iter().any(|dir| text.starts_with(dir))
-                && exe.parent().is_some_and(is_app_bundle))
+        packaged || (BUNDLE_DIRS.iter().any(|dir| text.starts_with(dir)) && is_app_bundle(exe))
     }
 
     pub fn is_docker(exe: &Path) -> bool {
@@ -117,17 +125,28 @@ mod tests {
     }
 
     #[test]
-    fn a_chromium_or_electron_folder_is_an_app_bundle() {
+    fn chromium_electron_mozilla_and_jetbrains_installs_are_app_bundles() {
         let dir = crate::core::test_dir("platform-bundle");
-        let (chromium, electron, plain) = (dir.join("chrome"), dir.join("slack"), dir.join("node"));
-        std::fs::create_dir_all(&chromium).unwrap();
-        std::fs::write(chromium.join("icudtl.dat"), "").unwrap();
-        std::fs::create_dir_all(electron.join("resources")).unwrap();
-        std::fs::write(electron.join("resources/app.asar"), "").unwrap();
-        std::fs::create_dir_all(&plain).unwrap();
-        assert!(super::linux::is_app_bundle(&chromium));
-        assert!(super::linux::is_app_bundle(&electron));
-        assert!(!super::linux::is_app_bundle(&plain));
+        let file = |path: &str| {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            path
+        };
+        file("chrome/icudtl.dat");
+        file("slack/resources/app.asar");
+        file("firefox/application.ini");
+        file("idea-IU-243/product-info.json");
+        for app in [
+            "chrome/chrome",
+            "slack/slack",
+            "firefox/firefox",
+            "idea-IU-243/bin/idea",
+            "idea-IU-243/jbr/bin/java",
+        ] {
+            assert!(super::linux::is_app_bundle(&file(app)), "{app}");
+        }
+        assert!(!super::linux::is_app_bundle(&file("node/bin/node")));
     }
 
     #[test]
