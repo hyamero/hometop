@@ -425,7 +425,7 @@ mod tests {
         assert_eq!(state.config.wallpaper.scene, "none");
         assert_eq!(value_of(&state, "Scene"), "◂ None ▸");
         press(&mut state, &["left"]);
-        assert_eq!(state.config.wallpaper.scene, "storm");
+        assert_eq!(state.config.wallpaper.scene, "hole");
     }
 
     #[test]

@@ -1394,7 +1394,7 @@ mod tests {
         assert_eq!(state.config.wallpaper.scene, "orbit");
         assert!(!press(&mut state, "D"));
         assert_eq!(state.config.wallpaper.mood, MoodSetting::Auto);
-        state.config.wallpaper.scene = "storm".to_string();
+        state.config.wallpaper.scene = "hole".to_string();
         press(&mut state, "c");
         assert_eq!(state.config.wallpaper.scene, "koi");
     }

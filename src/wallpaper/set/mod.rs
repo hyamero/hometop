@@ -1,12 +1,14 @@
-//! The day and night wallpaper scenes: nine 58 × 16 pixel paintings animated by time, which also
+//! The day and night wallpaper scenes: ten 58 × 16 pixel paintings animated by time, which also
 //! paint half again as fine.
 
+mod hole;
 mod ice;
 mod koi;
 mod lava;
 mod orbit;
 mod red;
 mod ringed;
+mod shallows;
 mod spore;
 mod storm;
 mod twin;
@@ -24,12 +26,12 @@ pub struct Scene {
     pub night_note: &'static str,
 }
 
-pub const SCENES: [Scene; 9] = [
+pub const SCENES: [Scene; 10] = [
     Scene {
         id: "koi",
         name: "Koi pond",
-        day_note: "a koi circles · light ripples on the stones",
-        night_note: "a lantern drifts · moonlight on the water",
+        day_note: "three koi over clear sand · light nets the floor",
+        night_note: "the shallows turn blue · fireflies on the shore",
     },
     Scene {
         id: "orbit",
@@ -79,6 +81,12 @@ pub const SCENES: [Scene; 9] = [
         day_note: "a storm turns · a moon's shadow crosses",
         night_note: "lightning flickers on the night side",
     },
+    Scene {
+        id: "hole",
+        name: "Black hole",
+        day_note: "the disk sweeps in · light rings the dark",
+        night_note: "a planet drifts past the glow",
+    },
 ];
 
 /// Row-major `WIDTH` × `HEIGHT` colours as `0xRRGGBB`, rounded and clamped like the JavaScript bake.
@@ -98,7 +106,7 @@ pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
 type Painter = fn(Sample, bool, f64) -> Rgb;
 
 /// The function that paints scene `scene` one point at a time, or `None` for the koi pond, which
-/// paints whole frames.
+/// paints whole frames: the old pond at the scenes' size, the clear shallows on the fine canvas.
 fn painter(scene: usize) -> Option<Painter> {
     let pixel: Painter = match scene % SCENES.len() {
         0 => return None,
@@ -109,7 +117,8 @@ fn painter(scene: usize) -> Option<Painter> {
         5 => lava::pixel,
         6 => spore::pixel,
         7 => twin::pixel,
-        _ => storm::pixel,
+        8 => storm::pixel,
+        _ => hole::pixel,
     };
     Some(pixel)
 }
@@ -123,25 +132,26 @@ const FINE_SCALE: f64 = FINE_WIDTH as f64 / WIDTH as f64;
 
 /// How many of the fine canvas's rows each scene drops from its top to fit, keeping its subject
 /// in the frame; the rest come off the bottom.
-const FINE_CROP: [usize; 9] = [2, 4, 2, 2, 4, 3, 0, 0, 4];
+const FINE_CROP: [usize; 10] = [2, 4, 2, 2, 4, 3, 0, 0, 4, 2];
 
 /// A fine pixel holds less than a scene pixel of sky, so stars are scattered more thinly per pixel.
 const FINE_STARS: f64 = 1.0 / 1.8;
 
-/// Paints the scenes on the fine canvas, keeping the koi pond's still layers between frames.
+/// Paints the scenes on the fine canvas, keeping the koi pond, whose koi swim on from frame to
+/// frame.
 #[derive(Default)]
 pub struct Fine {
-    pond: Option<koi::Pond>,
+    pond: Option<shallows::Pond>,
 }
 
 impl Fine {
     /// Row-major `FINE_WIDTH` × `FINE_HEIGHT` colours as `0xRRGGBB`.
     pub fn paint(&mut self, scene: usize, night: bool, seconds: f64) -> Vec<u32> {
-        let Some(pixel) = painter(scene) else {
-            let pond = self.pond.get_or_insert_with(koi::Pond::new);
-            return packed(&pond.frame(night, seconds));
-        };
         let top = FINE_CROP[scene % SCENES.len()];
+        let Some(pixel) = painter(scene) else {
+            let pond = self.pond.get_or_insert_with(shallows::Pond::new);
+            return pond.paint(night, seconds, top);
+        };
         let mut frame = Vec::with_capacity(FINE_WIDTH * FINE_HEIGHT);
         for j in top..top + FINE_HEIGHT {
             for i in 0..FINE_WIDTH {
@@ -373,17 +383,32 @@ mod tests {
             .collect()
     }
 
+    /// The boards draw the koi pond every eighth of a second from the start, so its koi have swum
+    /// as far as they would on screen; the other scenes need only the one frame.
+    fn paint_as_the_boards_do(scene: usize, night: bool, t: f64) -> Vec<u32> {
+        let mut fine = Fine::default();
+        if painter(scene).is_some() {
+            return fine.paint(scene, night, t);
+        }
+        let mut frame = Vec::new();
+        let mut seconds = 0.0;
+        while seconds <= t {
+            frame = fine.paint(scene, night, seconds);
+            seconds += 0.125;
+        }
+        frame
+    }
+
     #[test]
     fn the_fine_canvas_matches_the_frames_baked_from_the_boards() {
         let fixture: Fixture =
             serde_json::from_str(include_str!("../../../tests/golden/fine-scenes.json")).unwrap();
         let mut differing = Vec::new();
-        let mut fine = Fine::default();
         for baked in &fixture.scenes {
             let index = SCENES.iter().position(|s| s.id == baked.id).unwrap();
             for (night, frames) in [(false, &baked.day), (true, &baked.night)] {
                 for (&t, frame) in fixture.times.iter().zip(frames) {
-                    let got = fine.paint(index, night, t);
+                    let got = paint_as_the_boards_do(index, night, t);
                     let label = format!("night={night} t={t}");
                     differing.extend(differences(
                         &baked.id,
@@ -404,10 +429,10 @@ mod tests {
     }
 
     #[test]
-    fn paint_matches_the_baked_frames() {
+    fn paint_matches_the_frames_baked_from_the_first_nine_scenes() {
         let fixture: Fixture =
             serde_json::from_str(include_str!("../../../tests/golden/scenes.json")).unwrap();
-        assert_eq!(fixture.scenes.len(), SCENES.len());
+        assert_eq!(fixture.scenes.len(), 9);
         let mut differing = Vec::new();
         for (index, baked) in fixture.scenes.iter().enumerate() {
             assert_eq!(baked.id, SCENES[index].id);

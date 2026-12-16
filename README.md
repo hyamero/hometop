@@ -140,11 +140,12 @@ the window. Box 5 hides it. Pick it under
 Options → Wallpaper:
 
 - **Scene:** Koi pond, Orbit, Ringed giant, Red planet, Ice moon, Lava world,
-  Spore forest, Twin suns, Storm giant, None, or one of your own. Each has a
-  day and a night: koi circling under the lily pads and a lantern drifting
-  over it, city lights on a planet's night side, a rover crawling past a mesa,
-  a geyser erupting on an ice moon, glowing mushrooms, a spiral galaxy rising
-  over twin-sun spires, and so on. A scene from an earlier version that is no
+  Spore forest, Twin suns, Storm giant, Black hole, None, or one of your own.
+  Each has a day and a night: koi roaming clear shallows under a net of light
+  and fireflies on its shore, city lights on a planet's night side, a rover
+  crawling past a mesa, a geyser erupting on an ice moon, glowing mushrooms, a
+  spiral galaxy rising over twin-sun spires, a disk sweeping into a black
+  hole, and so on. A scene from an earlier version that is no
   longer built in switches to the koi pond.
 - **Mood:** Auto shows day or night by your clock. Day and Night hold one.
 
