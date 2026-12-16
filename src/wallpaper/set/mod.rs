@@ -8,7 +8,6 @@ mod lava;
 mod orbit;
 mod red;
 mod ringed;
-mod shallows;
 mod spore;
 mod storm;
 mod twin;
@@ -30,8 +29,8 @@ pub const SCENES: [Scene; 10] = [
     Scene {
         id: "koi",
         name: "Koi pond",
-        day_note: "three koi over clear sand · light nets the floor",
-        night_note: "the shallows turn blue · fireflies on the shore",
+        day_note: "a koi circles · light ripples on the stones",
+        night_note: "a lantern drifts · moonlight on the water",
     },
     Scene {
         id: "orbit",
@@ -106,7 +105,7 @@ pub fn paint(scene: usize, night: bool, seconds: f64) -> Vec<u32> {
 type Painter = fn(Sample, bool, f64) -> Rgb;
 
 /// The function that paints scene `scene` one point at a time, or `None` for the koi pond, which
-/// paints whole frames: the old pond at the scenes' size, the clear shallows on the fine canvas.
+/// paints whole frames.
 fn painter(scene: usize) -> Option<Painter> {
     let pixel: Painter = match scene % SCENES.len() {
         0 => return None,
@@ -137,21 +136,20 @@ const FINE_CROP: [usize; 10] = [2, 4, 2, 2, 4, 3, 0, 0, 4, 2];
 /// A fine pixel holds less than a scene pixel of sky, so stars are scattered more thinly per pixel.
 const FINE_STARS: f64 = 1.0 / 1.8;
 
-/// Paints the scenes on the fine canvas, keeping the koi pond, whose koi swim on from frame to
-/// frame.
+/// Paints the scenes on the fine canvas, keeping the koi pond's still layers between frames.
 #[derive(Default)]
 pub struct Fine {
-    pond: Option<shallows::Pond>,
+    pond: Option<koi::Pond>,
 }
 
 impl Fine {
     /// Row-major `FINE_WIDTH` × `FINE_HEIGHT` colours as `0xRRGGBB`.
     pub fn paint(&mut self, scene: usize, night: bool, seconds: f64) -> Vec<u32> {
-        let top = FINE_CROP[scene % SCENES.len()];
         let Some(pixel) = painter(scene) else {
-            let pond = self.pond.get_or_insert_with(shallows::Pond::new);
-            return pond.paint(night, seconds, top);
+            let pond = self.pond.get_or_insert_with(koi::Pond::new);
+            return packed(&pond.frame(night, seconds));
         };
+        let top = FINE_CROP[scene % SCENES.len()];
         let mut frame = Vec::with_capacity(FINE_WIDTH * FINE_HEIGHT);
         for j in top..top + FINE_HEIGHT {
             for i in 0..FINE_WIDTH {
@@ -383,22 +381,6 @@ mod tests {
             .collect()
     }
 
-    /// The boards draw the koi pond every eighth of a second from the start, so its koi have swum
-    /// as far as they would on screen; the other scenes need only the one frame.
-    fn paint_as_the_boards_do(scene: usize, night: bool, t: f64) -> Vec<u32> {
-        let mut fine = Fine::default();
-        if painter(scene).is_some() {
-            return fine.paint(scene, night, t);
-        }
-        let mut frame = Vec::new();
-        let mut seconds = 0.0;
-        while seconds <= t {
-            frame = fine.paint(scene, night, seconds);
-            seconds += 0.125;
-        }
-        frame
-    }
-
     #[test]
     fn the_fine_canvas_matches_the_frames_baked_from_the_boards() {
         let fixture: Fixture =
@@ -408,7 +390,7 @@ mod tests {
             let index = SCENES.iter().position(|s| s.id == baked.id).unwrap();
             for (night, frames) in [(false, &baked.day), (true, &baked.night)] {
                 for (&t, frame) in fixture.times.iter().zip(frames) {
-                    let got = paint_as_the_boards_do(index, night, t);
+                    let got = Fine::default().paint(index, night, t);
                     let label = format!("night={night} t={t}");
                     differing.extend(differences(
                         &baked.id,

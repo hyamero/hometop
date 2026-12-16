@@ -101,7 +101,7 @@ Everything above is a 0.1.0 record except what the Rust app writes itself:
 - `rust/scenarios.json`, the scenarios added after 0.1.0, which `support::scenarios()` appends to `scenarios.json`.
 - `rust/charts.json` and `rust/widgets.json`, which hold only the scenes whose drawing changed. A scene test reads its scene from the `rust/` file when that has it, else from the 0.1.0 file.
 - Any `screens/<name>.txt` and `snapshots/` file re-blessed later.
-- `fine-scenes.json`, every scene at 87 × 20, baked from the design boards' generator at the times it lists. `src/wallpaper/set` checks that the fine canvas matches it; blessing does not rewrite it.
+- `fine-scenes.json`, every scene but the koi pond at 87 × 20, baked from the design boards' generator at the times it lists. `src/wallpaper/set` checks that the fine canvas matches it; blessing does not rewrite it.
 
 `HOMETOP_BLESS=1 TZ=UTC cargo test` writes these from what the app draws instead of comparing. Blessing unchanged code leaves `git status` clean. Review the diff before committing a blessed file.
 
