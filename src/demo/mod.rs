@@ -32,19 +32,24 @@ use crate::state::{
 pub const ACCOUNT: &str = "octo";
 pub const HOME: &str = "/Users/octo";
 
+/// The demo's wallpaper, whatever the owner's config picks.
+pub const SCENE: &str = "lava-forge";
+
 const TICK: Duration = Duration::from_secs(1);
 const AGENTS_EVERY: i64 = 2;
 const LIMITS_EVERY: i64 = 10;
 const WORKTREES_EVERY: i64 = 60;
 
-/// The dashboard as it opens in the demo: default settings, every tool
+/// The dashboard as it opens in the demo: default settings but the lava forge, every tool
 /// found, and two minutes of history already drawn. `name` is `HOMETOP_NAME`, which still names the owner.
 pub fn state(origin: f64, name: Option<String>) -> State {
     let owner = Owner {
         override_name: name,
         account: ACCOUNT.to_string(),
     };
-    let mut state = initial_state(origin, owner, default_config());
+    let mut config = default_config();
+    config.wallpaper.scene = SCENE.to_string();
+    let mut state = initial_state(origin, owner, config);
     state.detected = ToolId::ALL.to_vec();
     state.temps_readable = true;
     state.os_name = "mac";
@@ -205,6 +210,18 @@ mod tests {
         let snapshot = state.agents.snapshot.as_ref().expect("agents");
         assert!(snapshot.sessions.len() >= 6 && !snapshot.finished_today.is_empty());
         assert!(!snapshot.servers.is_empty() && !state.worktrees.is_empty());
+    }
+
+    #[test]
+    fn the_demo_plays_a_built_in_reel_other_than_the_default() {
+        let scene = state(ORIGIN, None).config.wallpaper.scene;
+        assert_eq!(scene, SCENE);
+        assert_ne!(scene, default_config().wallpaper.scene);
+        assert!(
+            crate::wallpaper::reels::REELS
+                .iter()
+                .any(|reel| reel.id == scene)
+        );
     }
 
     #[test]

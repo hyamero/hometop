@@ -12,7 +12,8 @@ Set FontSize 14
 Set LineHeight 1.0
 Set LetterSpacing 0
 Set Width 1040
-Set Height 660
+# Tall enough at 120 columns for the Overview's whole 13-row wallpaper and its proc and servers row.
+Set Height 1040
 Set Padding 8
 Set Margin 0
 Set BorderRadius 0
