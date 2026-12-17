@@ -138,6 +138,42 @@ impl Fit {
     }
 }
 
+/// The window the Overview gives a scene `columns` cells wide, at its usual shape.
+fn window_fit(scene: &dyn Scene, columns: u16) -> Fit {
+    let rows = window_rows(i32::from(columns)).clamp(1, i32::from(u16::MAX)) as u16;
+    Fit::new(Rect::new(0, 0, columns, rows), |width| {
+        scene.canvas_width(width)
+    })
+}
+
+/// A blank canvas the size `scene` paints for a window `columns` cells wide.
+pub fn window_canvas(scene: &dyn Scene, columns: u16) -> Canvas {
+    let fit = window_fit(scene, columns);
+    Canvas::new(fit.width, fit.height)
+}
+
+/// What a window shows: its pixels row by row, two rows to a line of cells.
+pub struct WindowPixels {
+    pub columns: usize,
+    pub rows: usize,
+    pub pixels: Vec<u32>,
+}
+
+/// The pixels a window `columns` cells wide shows of `canvas`, which `scene` painted at the size
+/// `window_canvas` gave, each canvas pixel widened or narrowed as on screen.
+pub fn window_pixels(scene: &dyn Scene, canvas: &Canvas, columns: u16) -> WindowPixels {
+    let fit = window_fit(scene, columns);
+    let pixels = (0..fit.rows)
+        .flat_map(|y| (0..fit.columns).map(move |x| (x, y)))
+        .map(|(x, y)| canvas.pixels.get(fit.source(x, y)).copied().unwrap_or(0))
+        .collect();
+    WindowPixels {
+        columns: fit.columns,
+        rows: fit.rows,
+        pixels,
+    }
+}
+
 /// A scene's pixels and how the window shows them.
 struct Picture<'a> {
     pixels: &'a [u32],

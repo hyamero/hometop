@@ -10,6 +10,7 @@ pub mod lines;
 pub mod num;
 pub mod paths;
 pub mod platform;
+pub mod png;
 pub mod procinfo;
 pub mod sha256;
 pub mod signal;
