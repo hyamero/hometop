@@ -6,9 +6,9 @@
  ││  ✓ Codex                                                                 ││
  ││  ✓ Copilot                           Unticked tools are hidden           ││
  ││                                      everywhere, and hometop stops       ││
- ╰│ System                               checking their plan limits.         │╯
- ╭│  ☐ Show temperatures                                                     │╮
- ││  Update interval          ◂ 2 s ▸                                        ││
+ ││ System                               checking their plan limits.         ││
+ ╰│  ☐ Show temperatures                                                     │╯
+ ╭│  Update interval          ◂ 2 s ▸                                        │╮
  ││                                                                          ││
  ││ Wallpaper                                                                ││
  ││  Scene                   ◂ None ▸                                        ││
@@ -23,7 +23,7 @@
 525252*1 081810*1 6cbf84*1 d4d4d4*38 8f8f8f*25 d4d4d4*11 6cbf84*1 081810*1 525252*1
 525252*1 081810*1 6cbf84*1 d4d4d4*38 8f8f8f*29 d4d4d4*7 6cbf84*1 081810*1 525252*1
 525252*1 081810*1 6cbf84*1 d4d4d4*1 8f8f8f*6 d4d4d4*31 8f8f8f*27 d4d4d4*9 6cbf84*1 081810*1 525252*1
-525252*1 081810*1 6cbf84*1 d4d4d4*74 6cbf84*1 101018*1 525252*1
+525252*1 081810*1 6cbf84*1 d4d4d4*74 6cbf84*1 081810*1 525252*1
 525252*1 081810*1 6cbf84*1 d4d4d4*74 6cbf84*1 101018*1 525252*1
 525252*1 081810*1 6cbf84*1 d4d4d4*74 6cbf84*1 101018*1 525252*1
 525252*1 081810*1 6cbf84*1 d4d4d4*1 8f8f8f*9 d4d4d4*64 6cbf84*1 101018*1 525252*1

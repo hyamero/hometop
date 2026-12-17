@@ -145,6 +145,11 @@ pub trait BoxViews {
     /// Told the boxes a first layout had no room for, so the rest can size to the screen they
     /// actually share.
     fn size_without(&mut self, _dropped: &[&'static str]) {}
+
+    /// The boxes to give up so a box `layout` cropped can show whole.
+    fn uncrop(&self, _layout: &Layout) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 /// The columns between two boxes in a row.

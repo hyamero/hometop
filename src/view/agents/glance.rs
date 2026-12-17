@@ -380,10 +380,10 @@ mod tests {
 
     #[test]
     fn the_box_makes_room_for_six_sessions_and_counts_the_rest_on_one_line() {
-        let all_six = overview(with_agents(SIX), 120, 40).text();
+        let all_six = overview(with_agents(SIX), 120, 56).text();
         assert_eq!(session_lines(&all_six), 6, "{all_six}");
         assert!(!all_six.contains("more on the Agents tab"), "{all_six}");
-        let twelve = overview(twelve_sessions(), 120, 40).text();
+        let twelve = overview(twelve_sessions(), 120, 56).text();
         assert_eq!(session_lines(&twelve), 5, "{twelve}");
         assert!(twelve.contains("+7 more on the Agents tab"), "{twelve}");
     }
