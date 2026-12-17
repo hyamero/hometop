@@ -46,10 +46,12 @@ const EMPTY_BOX: BoxSize = BoxSize {
 };
 
 /// What one draw leaves for the app loop.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drawn {
     /// The wallpaper moves, so the loop keeps ticking.
     pub animating: bool,
+    /// Milliseconds until a wallpaper that changes in steps takes its next.
+    pub step_ms: Option<f64>,
 }
 
 /// What the views keep between frames: the click targets and the tip of the last full frame, the
@@ -101,6 +103,7 @@ impl Ui {
             let shown = self.wallpaper.draw(buf, window, state, look);
             return Drawn {
                 animating: shown.moving,
+                step_ms: shown.step_ms,
             };
         }
         let screen = buf.area;
@@ -138,6 +141,7 @@ impl Ui {
             title_gap: false,
         };
         let layout = draw_boxes(&mut out, area, state, look);
+        let mut step_ms = None;
         let animating = out.window.is_some_and(|rect| {
             let window = Window {
                 rect,
@@ -147,6 +151,7 @@ impl Ui {
             out.clicks.on(rect, Action::NextScene);
             let shown = self.wallpaper.draw(out.buf, window, state, look);
             out.greeted |= shown.greeted;
+            step_ms = shown.step_ms;
             shown.moving
         });
         let (greeted, window) = (out.greeted, out.window);
@@ -169,7 +174,7 @@ impl Ui {
             Some(window) if animating && !self.hover.shown() => self.still.keep(buf, window),
             _ => self.still.invalidate(),
         }
-        Drawn { animating }
+        Drawn { animating, step_ms }
     }
 
     /// Whether a pointer at `at` changes what is drawn: a view under it follows the pointer.
@@ -233,10 +238,11 @@ fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 
     }
 }
 
-fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
-    let views = tab_boxes(state, look);
-    let spec = tab_spec(state);
-    let hidden = hidden_boxes(state);
+fn lay_out(
+    area: Rect,
+    state: &State,
+    views: &Option<Box<dyn BoxViews + '_>>,
+) -> (Layout<'static>, bool) {
     let sizer = |id: &str, columns: i32| {
         views
             .as_ref()
@@ -244,7 +250,19 @@ fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layo
             .unwrap_or(EMPTY_BOX)
     };
     let gapped = |id: &str| views.as_ref().is_some_and(|views| views.title_gap(id));
-    let (layout, title_gaps) = layout_with_title_gaps(area, spec, &hidden, sizer, gapped);
+    layout_with_title_gaps(area, tab_spec(state), &hidden_boxes(state), sizer, gapped)
+}
+
+fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
+    let mut views = tab_boxes(state, look);
+    let first = lay_out(area, state, &views);
+    let (layout, title_gaps) = match views.as_mut() {
+        Some(boxes) if !first.0.dropped.is_empty() => {
+            boxes.size_without(&first.0.dropped);
+            lay_out(area, state, &views)
+        }
+        _ => first,
+    };
     let ids = box_ids(state.tab);
     for placed in &layout.placed {
         let number = ids
@@ -320,7 +338,7 @@ mod tests {
 
     #[test]
     fn with_rows_to_spare_each_box_keeps_a_blank_row_under_its_title() {
-        let lines = open_tab(0, 120, 40).screen();
+        let lines = open_tab(0, 120, 62).screen();
         for title in ["┤²agents├", "┤⁴github├"] {
             assert_eq!(
                 row_under_title(&lines, title).trim(),

@@ -3,7 +3,6 @@
 use crate::core::paths::Env;
 use crate::core::types::ToolId;
 use crate::tabs::{TABS, TabId, box_ids};
-use crate::wallpaper::mood::MoodSetting;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::io;
@@ -70,7 +69,8 @@ impl Hidden {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct WallpaperConfig {
     pub scene: String,
-    pub mood: MoodSetting,
+    /// Off, every scene holds its first moment and the window never redraws on its own.
+    pub animate: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -91,15 +91,15 @@ pub fn default_config() -> Config {
         temps: None,
         interval_ms: Interval::Ms2000,
         wallpaper: WallpaperConfig {
-            scene: "koi".to_string(),
-            mood: MoodSetting::Auto,
+            scene: "sandcastle".to_string(),
+            animate: true,
         },
     }
 }
 
-/// Scenes taken out of the built-in set: the 0.1 scenes, then those the planet set replaced. Their
-/// users move to the default scene.
-const RETIRED_SCENES: [&str; 18] = [
+/// Scenes taken out of the built-in set: the 0.1 scenes, those the planet set replaced, then the
+/// day and night paintings the drawn reels replaced. Their users move to the default scene.
+const RETIRED_SCENES: [&str; 29] = [
     "nebula",
     "ridgeline",
     "meadow",
@@ -118,6 +118,17 @@ const RETIRED_SCENES: [&str; 18] = [
     "summit",
     "garden",
     "observatory",
+    "koi",
+    "orbit",
+    "ringed",
+    "red",
+    "launch",
+    "ice",
+    "lava",
+    "spore",
+    "twin",
+    "storm",
+    "hole",
 ];
 
 /// The Agents tab's box for an id the AI tab used: its models and chart boxes became history.
@@ -235,11 +246,10 @@ pub fn parse_config(text: &str, defaults: Config) -> Config {
             .unwrap_or(defaults.interval_ms),
         wallpaper: WallpaperConfig {
             scene,
-            mood: wallpaper
-                .get("mood")
-                .and_then(Value::as_str)
-                .and_then(MoodSetting::from_name)
-                .unwrap_or(defaults.wallpaper.mood),
+            animate: wallpaper
+                .get("animate")
+                .and_then(Value::as_bool)
+                .unwrap_or(defaults.wallpaper.animate),
         },
     }
 }
@@ -292,16 +302,16 @@ mod tests {
         default_config()
     }
 
-    fn wallpaper(scene: &str, mood: MoodSetting) -> WallpaperConfig {
+    fn wallpaper(scene: &str) -> WallpaperConfig {
         WallpaperConfig {
             scene: scene.to_string(),
-            mood,
+            animate: true,
         }
     }
 
-    const SAVED: &str = "{\n  \"hidden\": {\n    \"overview\": [\n      \"github\",\n      \"tokens\"\n    ],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [\n    \"copilot\",\n    \"gemini\"\n  ],\n  \"temps\": true,\n  \"intervalMs\": 5000,\n  \"wallpaper\": {\n    \"scene\": \"custom:lava\",\n    \"mood\": \"night\"\n  }\n}\n";
+    const SAVED: &str = "{\n  \"hidden\": {\n    \"overview\": [\n      \"github\",\n      \"tokens\"\n    ],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [\n    \"copilot\",\n    \"gemini\"\n  ],\n  \"temps\": true,\n  \"intervalMs\": 5000,\n  \"wallpaper\": {\n    \"scene\": \"custom:lava\",\n    \"animate\": true\n  }\n}\n";
 
-    const DEFAULT: &str = "{\n  \"hidden\": {\n    \"overview\": [],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [],\n  \"temps\": null,\n  \"intervalMs\": 2000,\n  \"wallpaper\": {\n    \"scene\": \"koi\",\n    \"mood\": \"auto\"\n  }\n}\n";
+    const DEFAULT: &str = "{\n  \"hidden\": {\n    \"overview\": [],\n    \"system\": [],\n    \"ai\": []\n  },\n  \"untickedTools\": [],\n  \"temps\": null,\n  \"intervalMs\": 2000,\n  \"wallpaper\": {\n    \"scene\": \"sandcastle\",\n    \"animate\": true\n  }\n}\n";
 
     #[test]
     fn a_saved_config_loads_back_the_same() {
@@ -335,6 +345,14 @@ mod tests {
         assert_eq!(config.hidden.system, ["proc"]);
         assert!(config.hidden.overview.is_empty());
         assert_eq!(config.temps, None);
+    }
+
+    #[test]
+    fn wallpaper_animation_stays_on_unless_turned_off() {
+        let animate = |text: &str| parse_config(text, defaults()).wallpaper.animate;
+        assert!(animate("{}"));
+        assert!(animate(r#"{"wallpaper":{"animate":"no"}}"#));
+        assert!(!animate(r#"{"wallpaper":{"animate":false}}"#));
     }
 
     #[test]
@@ -376,36 +394,34 @@ mod tests {
     }
 
     #[test]
-    fn the_wallpaper_defaults_to_the_koi_pond_following_the_clock() {
-        let koi = wallpaper("koi", MoodSetting::Auto);
-        assert_eq!(default_config().wallpaper, koi);
-        assert_eq!(parse_config("{}", defaults()).wallpaper, koi);
+    fn the_wallpaper_defaults_to_the_sandcastle_and_a_saved_mood_is_dropped() {
+        let sandcastle = wallpaper("sandcastle");
+        assert_eq!(default_config().wallpaper, sandcastle);
+        assert_eq!(parse_config("{}", defaults()).wallpaper, sandcastle);
         assert_eq!(
             parse_config(r#"{"wallpaper":{"scene":"","mood":"stormy"}}"#, defaults()).wallpaper,
-            koi
+            sandcastle
         );
         assert_eq!(
             parse_config(
-                r#"{"wallpaper":{"scene":"storm","fish":"ducks","mood":"night"}}"#,
+                r#"{"wallpaper":{"scene":"kage","fish":"ducks","mood":"night"}}"#,
                 defaults()
             )
             .wallpaper,
-            wallpaper("storm", MoodSetting::Night)
+            wallpaper("kage")
         );
     }
 
     #[test]
-    fn replaced_wallpaper_scenes_move_to_the_koi_pond_and_known_or_unknown_names_are_kept() {
-        for (case, scenes, mood, moved_to, expected_mood) in [
+    fn replaced_wallpaper_scenes_move_to_the_sandcastle_and_known_or_unknown_names_are_kept() {
+        for (case, scenes, moved_to) in [
             (
-                "a 0.1 scene, with rain going to auto",
+                "a 0.1 scene",
                 &["nebula", "lily", "maple", "zen"][..],
-                "rain",
-                Some("koi"),
-                MoodSetting::Auto,
+                Some("sandcastle"),
             ),
             (
-                "a scene the planet set replaced, keeping its mood",
+                "a scene the planet set replaced",
                 &[
                     "lighthouse",
                     "dunes",
@@ -416,30 +432,28 @@ mod tests {
                     "garden",
                     "observatory",
                 ][..],
-                "night",
-                Some("koi"),
-                MoodSetting::Night,
+                Some("sandcastle"),
             ),
             (
-                "a scene the planet set kept",
-                &["koi", "orbit"][..],
-                "day",
-                None,
-                MoodSetting::Day,
+                "a day and night painting",
+                &[
+                    "koi", "orbit", "ringed", "red", "launch", "ice", "lava", "spore", "twin",
+                    "storm", "hole",
+                ][..],
+                Some("sandcastle"),
             ),
+            ("a reel", &["zip", "big-one"][..], None),
             (
                 "a name hometop does not know yet, for a script added later",
                 &["custom:lava"][..],
-                "night",
                 None,
-                MoodSetting::Night,
             ),
         ] {
             for &scene in scenes {
-                let text = format!(r#"{{"wallpaper":{{"scene":"{scene}","mood":"{mood}"}}}}"#);
+                let text = format!(r#"{{"wallpaper":{{"scene":"{scene}","mood":"night"}}}}"#);
                 assert_eq!(
                     parse_config(&text, defaults()).wallpaper,
-                    wallpaper(moved_to.unwrap_or(scene), expected_mood),
+                    wallpaper(moved_to.unwrap_or(scene)),
                     "{case}: {scene}"
                 );
             }
@@ -447,23 +461,21 @@ mod tests {
     }
 
     #[test]
-    fn a_0_1_0_file_loads_and_saves_back_without_the_fish_or_an_agents_wallpaper() {
+    fn a_0_1_0_file_loads_and_saves_back_without_the_fish_the_mood_or_an_agents_wallpaper() {
         let saved_by_0_1_0 = SAVED
             .replace(
                 "\"custom:lava\",\n",
-                "\"custom:lava\",\n    \"fish\": \"ducks\",\n",
+                "\"custom:lava\",\n    \"fish\": \"ducks\",\n    \"mood\": \"night\",\n",
             )
-            .replace("\"ai\": []", "\"ai\": [\n      \"wallpaper\"\n    ]");
+            .replace("\"ai\": []", "\"ai\": [\n      \"wallpaper\"\n    ]")
+            .replace(",\n    \"animate\": true", "");
         let config = parse_config(&saved_by_0_1_0, defaults());
         assert_eq!(config.hidden.overview, ["github", "tokens"]);
         assert!(config.hidden.ai.is_empty());
         assert_eq!(config.unticked_tools, [ToolId::Copilot, ToolId::Gemini]);
         assert_eq!(config.temps, Some(true));
         assert_eq!(config.interval_ms, Interval::Ms5000);
-        assert_eq!(
-            config.wallpaper,
-            wallpaper("custom:lava", MoodSetting::Night)
-        );
+        assert_eq!(config.wallpaper, wallpaper("custom:lava"));
         let path = crate::core::test_dir("config").join("config.json");
         save_config(&path, &config).expect("save");
         assert_eq!(std::fs::read_to_string(&path).expect("read"), SAVED);

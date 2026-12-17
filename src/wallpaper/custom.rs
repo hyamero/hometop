@@ -1,5 +1,5 @@
 //! Wallpapers written in Luau, from the wallpapers folder. A script returns
-//! `{ name?, draw = function(canvas, seconds, mood) }` and runs in its own
+//! `{ name?, draw = function(canvas, seconds) }` and runs in its own
 //! sandboxed VM, stopped when it is too slow or fails, until its file changes.
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -18,12 +18,11 @@ use mlua::chunk::ChunkMode;
 use mlua::thread::{Thread, ThreadStatus};
 use mlua::{
     AnyUserData, FromLuaMulti, Function, InterruptHandle, IntoLuaMulti, Lua, LuaOptions,
-    MultiValue, StdLib, Table, UserData, UserDataFields, UserDataMethods, Value, VmState,
+    MultiValue, StdLib, UserData, UserDataFields, UserDataMethods, Value, VmState,
 };
 
 use crate::core::num::{js_round, to_int32};
 use crate::wallpaper::canvas::Canvas;
-use crate::wallpaper::mood::Mood;
 use crate::wallpaper::scenes::Scene;
 
 const EXTENSION: &str = "luau";
@@ -159,7 +158,6 @@ struct Script {
     runner: Runner,
     draw: Function,
     canvas: AnyUserData,
-    mood: Table,
     _lua: Lua,
 }
 
@@ -343,32 +341,21 @@ impl Script {
             _ => None,
         };
         let canvas = lua.create_userdata(ScriptCanvas(Canvas::new(0, 0))).ok()?;
-        let mood = lua.create_table().ok()?;
         let script = Script {
             runner,
             draw,
             canvas,
-            mood,
             _lua: lua,
         };
         Some((script, Exports { name }))
     }
 
     /// Lends `canvas` to the script for one call of `draw`, stopped at `deadline`.
-    fn draw(
-        &mut self,
-        canvas: &mut Canvas,
-        seconds: f64,
-        mood: Mood,
-        deadline: Instant,
-    ) -> Outcome {
-        if let Err(error) = self.set_mood(mood) {
-            return Outcome::Failed(message(&error));
-        }
+    fn draw(&mut self, canvas: &mut Canvas, seconds: f64, deadline: Instant) -> Outcome {
         if self.lend(canvas).is_err() {
             return Outcome::Failed("the canvas is in use".to_string());
         }
-        let args = (&self.canvas, seconds, &self.mood);
+        let args = (&self.canvas, seconds);
         let ran = self.runner.run(&self.draw, args, deadline);
         let returned = self.lend(canvas);
         match (ran, returned) {
@@ -378,13 +365,6 @@ impl Script {
             }
             (Ran::Returned(()), Ok(())) => Outcome::Drawn,
         }
-    }
-
-    fn set_mood(&self, mood: Mood) -> mlua::Result<()> {
-        self.mood.raw_set("daylight", mood.daylight)?;
-        // Scripts written for 0.1 read `mood.rain`, which no longer varies.
-        self.mood.raw_set("rain", 0.0)?;
-        self.mood.raw_set("warmth", mood.warmth)
     }
 
     /// Swaps `canvas` with the one the script holds, so no pixel is copied.
@@ -476,7 +456,7 @@ fn expected(cause: &mlua::Error) -> String {
     }
 }
 
-/// The canvas as a script sees it: `width`, `height`, `get`, `set`, `light` and `fill`.
+/// The canvas as a script sees it: `width`, `height`, `get`, `set` and `fill`.
 struct ScriptCanvas(Canvas);
 
 /// `color & 0xffffff` as JavaScript computes it, through `ToInt32`.
@@ -498,10 +478,6 @@ impl UserData for ScriptCanvas {
         });
         methods.add_method_mut("set", |_, canvas, (x, y, color): (f64, f64, f64)| {
             canvas.0.set(x, y, pixel(color));
-            Ok(())
-        });
-        methods.add_method_mut("light", |_, canvas, (x, y, color): (f64, f64, f64)| {
-            canvas.0.light(x, y, pixel(color));
             Ok(())
         });
         methods.add_method_mut("fill", |_, canvas, color: f64| {
@@ -567,13 +543,13 @@ impl Scene for Rc<CustomScene> {
         self.loading
     }
 
-    fn draw(&mut self, canvas: &mut Canvas, seconds: f64, mood: Mood) {
+    fn draw(&mut self, canvas: &mut Canvas, seconds: f64) {
         if self.failure.get().is_some() {
             return;
         }
         let Running { script, guard } = &mut *self.running.borrow_mut();
         let started = Instant::now();
-        let outcome = script.draw(canvas, seconds, mood, started + STALL);
+        let outcome = script.draw(canvas, seconds, started + STALL);
         let took_ms = started.elapsed().as_secs_f64() * 1000.0;
         let reason = match outcome {
             Outcome::Drawn => guard.judge(took_ms),
@@ -594,15 +570,9 @@ impl Scene for Rc<CustomScene> {
 pub(crate) mod tests {
     use super::*;
     use crate::wallpaper::canvas::Canvas;
-    use crate::wallpaper::mood::Mood;
     use std::fs::write;
     use std::path::PathBuf;
     use std::time::Instant;
-
-    const DAY: Mood = Mood {
-        daylight: 1.0,
-        warmth: 0.0,
-    };
 
     fn fixtures() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wallpapers")
@@ -662,7 +632,7 @@ pub(crate) mod tests {
         );
         let mut red = fixture("red.luau");
         let mut canvas = Canvas::new(4, 3);
-        red.draw(&mut canvas, 0.0, DAY);
+        red.draw(&mut canvas, 0.0);
         assert_eq!(canvas.pixels, [0xff0000; 12]);
         assert!(red.failure().is_none());
     }
@@ -718,37 +688,22 @@ pub(crate) mod tests {
         script(
             &dir,
             "probe.luau",
-            "return { draw = function(canvas, seconds, mood)
+            "return { draw = function(canvas, seconds)
                 canvas:fill(0x010203)
                 canvas:set(0, 0, canvas.width * 16 + canvas.height)
                 canvas:set(1.9, 0.2, canvas:get(0, 0) + 1)
-                canvas:light(2, 0, 0xff00ff00)
+                canvas:set(2, 0, 0xff00ff00)
                 canvas:set(-1, 0, 0xffffff)
                 canvas:set(0 / 0, 0, 0xffffff)
                 canvas:set(0, 1, seconds)
-                canvas:set(1, 1, mood.daylight * 100 + mood.rain * 10 + mood.warmth)
                 canvas:set(2, 1, -1)
             end }\n",
         );
         let mut scene = only(&dir, &mut Library::default());
         let mut canvas = Canvas::new(3, 2);
-        let mood = Mood {
-            daylight: 0.5,
-            warmth: 0.3,
-        };
-        scene.draw(&mut canvas, 9.75, mood);
+        scene.draw(&mut canvas, 9.75);
         assert_eq!(scene.failure(), None);
-        assert_eq!(
-            canvas.pixels,
-            [
-                0x32,
-                0x33,
-                crate::wallpaper::canvas::LIT | 0xff00,
-                9,
-                50,
-                0xffffff
-            ]
-        );
+        assert_eq!(canvas.pixels, [0x32, 0x33, 0xff00, 9, 0x010203, 0xffffff]);
     }
 
     #[test]
@@ -766,8 +721,8 @@ pub(crate) mod tests {
         );
         let mut scene = only(&dir, &mut Library::default());
         let mut canvas = Canvas::new(1, 1);
-        scene.draw(&mut canvas, 0.0, DAY);
-        scene.draw(&mut canvas, 0.0, DAY);
+        scene.draw(&mut canvas, 0.0);
+        scene.draw(&mut canvas, 0.0);
         assert_eq!(canvas.pixels, [1], "a stopped scene is not drawn again");
         assert_eq!(scene.failure(), Some("bad stopped: bad.luau:5: boom"));
     }
@@ -781,7 +736,7 @@ pub(crate) mod tests {
             "return { draw = function(canvas) canvas:paint(1) end }\n",
         );
         let mut scene = only(&dir, &mut Library::default());
-        scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
+        scene.draw(&mut Canvas::new(1, 1), 0.0);
         let failure = scene.failure().unwrap();
         assert!(failure.starts_with("paint stopped: "), "{failure}");
         assert!(failure.contains("paint"), "{failure}");
@@ -803,7 +758,7 @@ pub(crate) mod tests {
             .scan(&dir)
             .into_iter()
             .map(|mut scene| {
-                scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
+                scene.draw(&mut Canvas::new(1, 1), 0.0);
                 scene.failure().expect("the call fails").to_string()
             })
             .collect();
@@ -831,7 +786,7 @@ pub(crate) mod tests {
             .scan(&dir)
             .into_iter()
             .map(|mut scene| {
-                scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
+                scene.draw(&mut Canvas::new(1, 1), 0.0);
                 scene.failure().expect("the script fails").to_string()
             })
             .collect();
@@ -889,7 +844,7 @@ pub(crate) mod tests {
     fn endless_loop_is_interrupted_at_the_stall_limit() {
         let mut scene = fixture("loops.luau");
         let started = Instant::now();
-        scene.draw(&mut Canvas::new(2, 2), 0.0, DAY);
+        scene.draw(&mut Canvas::new(2, 2), 0.0);
         assert_stopped_after(started, STALL);
         let failure = scene.failure().unwrap();
         let ms = failure
@@ -908,7 +863,7 @@ pub(crate) mod tests {
         script(&dir, file, source);
         let mut scene = only(&dir, &mut Library::default());
         let started = Instant::now();
-        scene.draw(&mut Canvas::new(2, 2), 0.0, DAY);
+        scene.draw(&mut Canvas::new(2, 2), 0.0);
         assert_stopped_after(started, STALL);
         let failure = scene.failure().unwrap_or_default();
         assert!(failure.contains("too slow"), "{failure}");
@@ -1000,7 +955,7 @@ pub(crate) mod tests {
         );
         let mut scene = only(&dir, &mut Library::default());
         let mut canvas = Canvas::new(1, 1);
-        scene.draw(&mut canvas, 0.0, DAY);
+        scene.draw(&mut canvas, 0.0);
         assert_eq!(scene.failure(), None);
         assert_eq!(canvas.pixels, [7]);
     }
@@ -1063,7 +1018,7 @@ pub(crate) mod tests {
         let source = "return { draw = function() error('boom') end }\n";
         let path = script(&dir, "bad.luau", source);
         let mut library = Library::default();
-        only(&dir, &mut library).draw(&mut Canvas::new(1, 1), 0.0, DAY);
+        only(&dir, &mut library).draw(&mut Canvas::new(1, 1), 0.0);
         assert_eq!(
             only(&dir, &mut library).failure(),
             Some("bad stopped: bad.luau:1: boom"),
@@ -1090,7 +1045,7 @@ pub(crate) mod tests {
         let mut library = Library::default();
         let mut canvas = Canvas::new(1, 1);
         let mut first = library.scan(&dir);
-        first[0].draw(&mut canvas, 0.0, DAY);
+        first[0].draw(&mut canvas, 0.0);
         std::fs::remove_file(dir.join("gone.luau")).unwrap();
         let mut again = library.scan(&dir);
         assert_eq!(
@@ -1099,12 +1054,12 @@ pub(crate) mod tests {
             "a removed file goes"
         );
         assert_eq!(again[0].loading(), first[0].loading());
-        again[0].draw(&mut canvas, 0.0, DAY);
+        again[0].draw(&mut canvas, 0.0);
         assert_eq!(canvas.pixels, [2], "the same VM, its top level run once");
         touch(&path);
         let mut edited = library.scan(&dir);
         assert_ne!(edited[0].loading(), first[0].loading());
-        edited[0].draw(&mut canvas, 0.0, DAY);
+        edited[0].draw(&mut canvas, 0.0);
         assert_eq!(canvas.pixels, [1], "an edited script starts afresh");
     }
 
@@ -1137,7 +1092,7 @@ pub(crate) mod tests {
             "return { draw = function(canvas) math.floor = nil end }\n",
         );
         let mut scene = only(&dir, &mut Library::default());
-        scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
+        scene.draw(&mut Canvas::new(1, 1), 0.0);
         assert!(
             scene
                 .failure()
@@ -1157,7 +1112,7 @@ pub(crate) mod tests {
             end }\n",
         );
         let mut scene = only(&dir, &mut Library::default());
-        scene.draw(&mut Canvas::new(1, 1), 0.0, DAY);
+        scene.draw(&mut Canvas::new(1, 1), 0.0);
         let failure = scene.failure().unwrap();
         assert!(failure.contains("memory"), "{failure}");
     }
@@ -1171,19 +1126,9 @@ pub(crate) mod tests {
         script(&dir, "example.luau", example);
         let mut scene = only(&dir, &mut Library::default());
         let mut canvas = Canvas::new(40, 20);
-        let mood = Mood {
-            daylight: 1.0,
-            warmth: 0.5,
-        };
-        scene.draw(&mut canvas, 3.0, mood);
+        scene.draw(&mut canvas, 3.0);
         assert_eq!(scene.failure(), None);
         assert_eq!(scene.name(), "Dusk");
-        assert!(canvas.pixels.iter().all(|&pixel| pixel & 0xffffff != 0));
-        assert!(
-            canvas
-                .pixels
-                .iter()
-                .any(|&pixel| pixel & crate::wallpaper::canvas::LIT != 0)
-        );
+        assert!(canvas.pixels.iter().all(|&pixel| pixel != 0));
     }
 }

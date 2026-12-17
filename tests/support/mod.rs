@@ -4,7 +4,6 @@ use hometop::collectors::agents::model::AgentsSnapshot;
 use hometop::collectors::worktrees::Worktree;
 use hometop::keys::Key;
 use hometop::state::{CpuTemps, MenuPage, MenuState, State, Temps, visible_tools};
-use hometop::wallpaper::mood::MoodSetting;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -50,7 +49,6 @@ pub struct Patch {
     pub tab: Option<usize>,
     pub hidden: Option<HashMap<String, Vec<String>>>,
     pub scene: Option<String>,
-    pub mood: Option<MoodSetting>,
     pub menu: Option<MenuPatch>,
     pub now_offset_ms: Option<f64>,
     pub tweak: Option<String>,
@@ -147,9 +145,6 @@ pub fn apply_patch(state: &mut State, patch: &Patch) {
     }
     if let Some(scene) = &patch.scene {
         state.config.wallpaper.scene = scene.clone();
-    }
-    if let Some(mood) = patch.mood {
-        state.config.wallpaper.mood = mood;
     }
     if let Some(menu) = &patch.menu {
         state.menu = Some(MenuState {

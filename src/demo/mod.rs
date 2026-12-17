@@ -27,18 +27,20 @@ use crate::state::{
     Github, HISTORY_LENGTH, LimitsState, State, initial_state, record_agents, record_processes,
     record_system, record_temps, record_worktrees,
 };
-use crate::wallpaper::mood::MoodSetting;
 
 /// The made-up account the dashboard greets.
 pub const ACCOUNT: &str = "octo";
 pub const HOME: &str = "/Users/octo";
+
+/// The demo's wallpaper, whatever the owner's config picks.
+pub const SCENE: &str = "lava-forge";
 
 const TICK: Duration = Duration::from_secs(1);
 const AGENTS_EVERY: i64 = 2;
 const LIMITS_EVERY: i64 = 10;
 const WORKTREES_EVERY: i64 = 60;
 
-/// The dashboard as it opens in the demo: default settings with a night wallpaper, every tool
+/// The dashboard as it opens in the demo: default settings but the lava forge, every tool
 /// found, and two minutes of history already drawn. `name` is `HOMETOP_NAME`, which still names the owner.
 pub fn state(origin: f64, name: Option<String>) -> State {
     let owner = Owner {
@@ -46,7 +48,7 @@ pub fn state(origin: f64, name: Option<String>) -> State {
         account: ACCOUNT.to_string(),
     };
     let mut config = default_config();
-    config.wallpaper.mood = MoodSetting::Night;
+    config.wallpaper.scene = SCENE.to_string();
     let mut state = initial_state(origin, owner, config);
     state.detected = ToolId::ALL.to_vec();
     state.temps_readable = true;
@@ -211,10 +213,14 @@ mod tests {
     }
 
     #[test]
-    fn the_wallpaper_is_night() {
-        assert_eq!(
-            state(ORIGIN, None).config.wallpaper.mood,
-            MoodSetting::Night
+    fn the_demo_plays_a_built_in_reel_other_than_the_default() {
+        let scene = state(ORIGIN, None).config.wallpaper.scene;
+        assert_eq!(scene, SCENE);
+        assert_ne!(scene, default_config().wallpaper.scene);
+        assert!(
+            crate::wallpaper::reels::REELS
+                .iter()
+                .any(|reel| reel.id == scene)
         );
     }
 

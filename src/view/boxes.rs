@@ -141,6 +141,10 @@ pub trait BoxViews {
     fn title_gap(&self, _id: &str) -> bool {
         true
     }
+
+    /// Told the boxes a first layout had no room for, so the rest can size to the screen they
+    /// actually share.
+    fn size_without(&mut self, _dropped: &[&'static str]) {}
 }
 
 /// The columns between two boxes in a row.
@@ -161,6 +165,8 @@ struct RowPlan<'a> {
     max_rows: i32,
     start_rows: i32,
     grows: bool,
+    /// Gives way before the other rows when the screen is short.
+    yields: bool,
 }
 
 type Row = Vec<&'static str>;
@@ -247,12 +253,14 @@ fn plan_row(
         .map(|size| size.tallest())
         .max()
         .unwrap_or(i32::MIN);
+    let yields = row.iter().any(|id| spec.yields.contains(id));
     RowPlan {
         boxes,
         min_rows,
         max_rows: fixed.max(tallest),
         start_rows: fixed,
         grows,
+        yields,
     }
 }
 
@@ -275,11 +283,15 @@ fn too_narrow(
 fn heights_for(plans: &[RowPlan], available: i32) -> Vec<i32> {
     let mut heights: Vec<i32> = plans.iter().map(|plan| plan.start_rows).collect();
     let mut spare = available - heights.iter().sum::<i32>();
-    for (index, plan) in plans.iter().enumerate().rev() {
+    let yielding_first = (0..plans.len())
+        .rev()
+        .filter(|&index| plans[index].yields)
+        .chain((0..plans.len()).rev().filter(|&index| !plans[index].yields));
+    for index in yielding_first {
         if spare >= 0 {
             break;
         }
-        let give = (-spare).min(heights[index] - plan.min_rows);
+        let give = (-spare).min(heights[index] - plans[index].min_rows);
         heights[index] -= give;
         spare += give;
     }
@@ -384,6 +396,7 @@ fn beside_plan(left: &[RowPlan], side: BoxSize) -> RowPlan<'static> {
         max_rows: sum(|plan| plan.max_rows).max(side_max),
         start_rows: sum(|plan| plan.start_rows).max(side_start),
         grows: side.grows() || left.iter().any(|plan| plan.grows),
+        yields: false,
     }
 }
 
@@ -608,8 +621,9 @@ mod tests {
         }
     }
 
+    /// The Overview's rows without its process and servers row, which the cases here leave out.
     fn overview(area: Rect, hidden: &[&str], size: impl Fn(&str) -> BoxSize) -> Layout<'static> {
-        let hidden = hidden.iter().copied().collect();
+        let hidden = hidden.iter().copied().chain(["proc", "servers"]).collect();
         layout_boxes(area, &TABS[0], &hidden, |id, _| size(id))
     }
 
@@ -781,6 +795,18 @@ mod tests {
         assert_eq!(rect_of(&layout, "mac").map(|rect| rect.height), Some(10));
         let short = overview(Rect { height: 22, ..AREA }, &[], size);
         assert_eq!(rect_of(&short, "mac").map(|rect| rect.height), Some(7));
+    }
+
+    #[test]
+    fn a_yielding_box_gives_up_its_rows_before_the_rows_below_it() {
+        let size = |id: &str| match id {
+            "mac" => fixed(5, 30, 12),
+            "agents" | "tokens" => fixed(4, 30, 8),
+            other => overview_size(other),
+        };
+        let layout = overview(Rect { height: 25, ..AREA }, &[], size);
+        assert_eq!(rect_of(&layout, "mac").map(|rect| rect.height), Some(8));
+        assert_eq!(rect_of(&layout, "agents").map(|rect| rect.height), Some(8));
     }
 
     #[test]

@@ -49,7 +49,7 @@ fn meter_row(label: &'static str, share: f64, value: String) -> Row {
     }
 }
 
-fn memory_row(sample: &SystemSample) -> Row {
+fn memory_row(sample: &SystemSample, separator: &str) -> Row {
     let memory = &sample.memory;
     let share = if memory.total > 0.0 {
         memory.used / memory.total
@@ -60,7 +60,7 @@ fn memory_row(sample: &SystemSample) -> Row {
     let total = js_number_string(js_round(memory.total / GIB));
     Row {
         value_color: sample.pressure.and_then(pressure_color),
-        ..meter_row("mem", share, format!("{used} / {total}G"))
+        ..meter_row("mem", share, format!("{used}{separator}{total}G"))
     }
 }
 
@@ -85,6 +85,12 @@ fn network_row() -> Row {
 }
 
 fn all_rows(sample: &SystemSample) -> Vec<Row> {
+    let mut rows = meter_rows(sample, " / ");
+    rows.push(network_row());
+    rows
+}
+
+fn meter_rows(sample: &SystemSample, memory_separator: &str) -> Vec<Row> {
     let mut rows = vec![meter_row(
         "cpu",
         sample.cpu_total / 100.0,
@@ -95,9 +101,8 @@ fn all_rows(sample: &SystemSample) -> Vec<Row> {
             .gpu
             .map(|gpu| meter_row("gpu", gpu / 100.0, percent(gpu))),
     );
-    rows.push(memory_row(sample));
+    rows.push(memory_row(sample, memory_separator));
     rows.push(disk_row(sample));
-    rows.push(network_row());
     rows
 }
 
@@ -169,13 +174,21 @@ fn widest_value(rows: &[Row]) -> i32 {
         .fold(0, i32::max)
 }
 
-fn draw_network(buf: &mut Buffer, x: i32, y: i32, sample: &SystemSample, look: &Inks) {
-    let inbound = format!(" {}/s   ", compact_bytes(sample.net_in));
+/// `↓ 1.2M/s   ↑ 80K/s`, with `between` the arrows; gives the column after it.
+fn draw_network(
+    buf: &mut Buffer,
+    x: i32,
+    y: i32,
+    sample: &SystemSample,
+    between: &str,
+    look: &Inks,
+) -> i32 {
+    let inbound = format!(" {}/s{between}", compact_bytes(sample.net_in));
     let outbound = format!(" {}/s", compact_bytes(sample.net_out));
     let x = text(buf, x, y, "↓", &color_ink(BLUE), None);
     let x = text(buf, x, y, &inbound, &look.plain, None);
     let x = text(buf, x, y, "↑", &color_ink(PURPLE), None);
-    text(buf, x, y, &outbound, &look.plain, None);
+    text(buf, x, y, &outbound, &look.plain, None)
 }
 
 fn draw_row(
@@ -190,7 +203,7 @@ fn draw_row(
     text(buf, x, y, row.label, &look.muted, Some(line));
     let meter_x = x + LABEL_WIDTH;
     let Some(share) = row.share else {
-        draw_network(buf, meter_x, y, sample, look);
+        draw_network(buf, meter_x, y, sample, "   ", look);
         return;
     };
     let cells = Rect::new(meter_x as u16, line.y, meter_width as u16, 1);
@@ -204,6 +217,62 @@ fn draw_row(
         &value_ink,
         Some(line),
     );
+}
+
+/// The strip under a wide window: the meters side by side, a blank row, then the network with
+/// today's stats against the right edge.
+pub const STRIP_ROWS: i32 = 3;
+const STRIP_GAP: i32 = 3;
+const STRIP_MEMORY_SEPARATOR: &str = "/";
+
+/// Each meter's column in a strip `width` wide, or `None` when they don't fit side by side.
+fn strip_column(rows: &[Row], width: i32) -> Option<i32> {
+    let count = rows.len() as i32;
+    let column = (width - STRIP_GAP * (count - 1)) / count.max(1);
+    let least = LABEL_WIDTH + METER_LEAST + 1 + widest_value(rows);
+    (column >= least).then_some(column)
+}
+
+/// Whether the meters fit side by side in a strip `width` wide.
+pub fn strip_fits(state: &State, width: i32) -> bool {
+    state.system.as_ref().is_none_or(|sample| {
+        strip_column(&meter_rows(sample, STRIP_MEMORY_SEPARATOR), width).is_some()
+    })
+}
+
+pub fn draw_machine_strip(buf: &mut Buffer, rect: Rect, state: &State, look: &Inks) {
+    let (x, y) = (i32::from(rect.x), i32::from(rect.y));
+    let Some(sample) = &state.system else {
+        let note = "collecting system stats…";
+        text(buf, x, y, note, &look.faint, Some(rect));
+        return;
+    };
+    let rows = meter_rows(sample, STRIP_MEMORY_SEPARATOR);
+    let width = i32::from(rect.width);
+    let Some(column) = strip_column(&rows, width) else {
+        return;
+    };
+    let meter_width = column - LABEL_WIDTH - 1 - widest_value(&rows);
+    for (index, row) in rows.iter().enumerate() {
+        let line = Rect {
+            x: (x + index as i32 * (column + STRIP_GAP)) as u16,
+            width: column as u16,
+            height: 1,
+            ..rect
+        };
+        draw_row(buf, line, row, meter_width, sample, look);
+    }
+    let net_y = y + STRIP_ROWS - 1;
+    if net_y >= i32::from(rect.bottom()) {
+        return;
+    }
+    let after = text(buf, x, net_y, "net ", &look.muted, Some(rect));
+    let after = draw_network(buf, after, net_y, sample, "  ", look);
+    let stats = stats_line(state);
+    let stats_x = x + width - i32::from(width_of(&stats));
+    if !stats.is_empty() && stats_x >= after + STRIP_GAP {
+        text(buf, stats_x, net_y, &stats, &look.faint, Some(rect));
+    }
 }
 
 pub fn machine_title(sample: Option<&SystemSample>) -> Option<String> {
@@ -312,7 +381,9 @@ mod tests {
 
     #[test]
     fn meters_come_first_then_the_network_then_todays_stats_each_after_a_blank_row() {
-        let lines = App::open(fixture_state(), 200, 50).screen();
+        let mut app = App::open(fixture_state(), 200, 50);
+        app.press("5");
+        let lines = app.screen();
         let at: Vec<usize> = LABELS
             .iter()
             .map(|label| line_index(&lines, row_of(&lines, label)))
@@ -343,15 +414,26 @@ mod tests {
     }
 
     #[test]
-    fn meters_beside_the_window_fill_the_box_from_the_tokens_text_column() {
+    fn meters_side_by_side_share_the_width_of_the_box() {
         let squares = |columns: u16| {
-            let mut state = fixture_state();
-            state.config.wallpaper.scene = "lighthouse".to_string();
-            let lines = App::open(state, columns, 40).screen();
-            row_of(&lines, "cpu").matches('■').count()
+            let lines = App::open(fixture_state(), columns, 40).screen();
+            let row = row_of(&lines, "cpu");
+            assert!(row.contains(" gpu "), "{row}");
+            row.matches('■').count()
         };
-        assert_eq!(squares(120), 33);
-        assert_eq!(squares(160), 53);
+        assert_eq!(squares(120), 4 * 11);
+        assert_eq!(squares(200), 4 * 31);
+    }
+
+    #[test]
+    fn under_a_wide_window_todays_stats_end_the_network_row_on_the_right() {
+        let lines = App::open(fixture_state(), 120, 40).screen();
+        let net = row_of(&lines, "net");
+        assert!(net.starts_with(" │ net ↓ 1.2M/s  ↑ 80K/s "), "{net}");
+        assert!(
+            net.ends_with(" 2-day streak · 2.0M tokens today │"),
+            "{net}"
+        );
     }
 
     #[test]
@@ -372,7 +454,7 @@ mod tests {
             .expect("stats");
         let stats = stats.trim_end_matches('│').trim_end();
         assert!(stats.ends_with("2.0M tokens today · 46°C"), "{stats}");
-        for label in LABELS {
+        for label in ["cpu", "gpu", "mem", "disk"] {
             assert!(!row_of(&lines, label).contains("°C"), "{label}");
         }
     }

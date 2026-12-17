@@ -33,7 +33,7 @@ Colours and attributes are read through tui's cell API (`app.cell(x, y)`). Packe
 Each scenario starts from a fresh app. 0.1.0 keeps module-level state, such as the wallpaper's canvas, start time, ripples and still cache, and the pond singletons. The generator gives each scenario its own process. The steps, in order:
 
 1. `fixtureState()` (see `fixture-state.json`), then the scenario's `patch`:
-   - `tab`, `scene`, `fish` and `mood` are set as given.
+   - `tab`, `scene`, `fish` and `mood` are set as given. The Rust runner reads only `tab` and `scene`, since hometop no longer has a fish or a mood.
    - Each tab named in `hidden` gets its list replaced.
    - `menu` is set.
    - `nowOffsetMs` is added to `state.now`.
@@ -101,6 +101,7 @@ Everything above is a 0.1.0 record except what the Rust app writes itself:
 - `rust/scenarios.json`, the scenarios added after 0.1.0, which `support::scenarios()` appends to `scenarios.json`.
 - `rust/charts.json` and `rust/widgets.json`, which hold only the scenes whose drawing changed. A scene test reads its scene from the `rust/` file when that has it, else from the 0.1.0 file.
 - Any `screens/<name>.txt` and `snapshots/` file re-blessed later.
+- No scene pixels: the day and night paintings are gone, and the drawn wallpapers' frames are checked against the design handoff's `frames.json` files in `tests/fixtures/reels` instead. `src/wallpaper/reels` checks that every packed frame matches them cell by cell; with `HOMETOP_BLESS=1` it packs them again.
 
 `HOMETOP_BLESS=1 TZ=UTC cargo test` writes these from what the app draws instead of comparing. Blessing unchanged code leaves `git status` clean. Review the diff before committing a blessed file.
 

@@ -25,11 +25,15 @@ size.
 
 ### Overview
 
-`¹mac` (CPU, GPU, memory and disk meters, the network, today's streak and
-tokens, and temperatures, beside the wallpaper), `²agents` (the sessions that
-need you first, then each tool's limit meters), `³tokens` (tokens per day), and
+`¹mac` (the wallpaper across the box, with CPU, GPU, memory and disk meters
+side by side under it, then the network, today's streak and tokens, and
+temperatures), `²agents` (the sessions that need you first, then each tool's
+limit meters), `³tokens` (tokens per day, as tall as the agents box),
 `⁴github` (the contribution grid, with today, the week, streaks and the busiest
-day beside it when there's room). `⁵` hides the wallpaper.
+day beside it when there's room), `⁶proc` (the process list) and `⁷servers`
+(the dev servers listening and the git worktrees, with which agent started or
+works in each). `⁵` hides the wallpaper. A short terminal first crops the
+wallpaper and tightens the mac box, then gives up the process and servers row.
 
 ![The Overview tab](.github/assets/overview.png)
 
@@ -99,11 +103,11 @@ HOMETOP_NAME=dale npx hometop
 | `1`–`7` | Hide or show a box, the wallpaper included |
 | `m`, `Esc` | Open the menu |
 | `?`, `h` | Help |
-| `c` / `d` | Next wallpaper scene / mood |
+| `c` | Next wallpaper scene |
 | click the wallpaper | Next wallpaper scene |
-| `←` / `→` | Change the process sort (System tab) |
-| `↑` / `↓` | Select a process (System tab) |
-| `r` | Reverse the process order (System tab) |
+| `←` / `→` | Change the process sort (Overview and System tabs) |
+| `↑` / `↓` | Select a process (Overview and System tabs) |
+| `r` | Reverse the process order (Overview and System tabs) |
 | `↑` / `↓`, `j` / `k`, `Home` / `End` | Select an agent, server or worktree (Agents tab) |
 | `Enter` | Jump to the picked agent's terminal: its tmux or Rex pane, or its Terminal or iTerm2 tab (Agents tab) |
 | `f` / `c` | Open or copy the picked row's folder (Agents tab) |
@@ -117,41 +121,52 @@ Charts and contribution days show details when you hover them.
 The menu (`m`) has Options, Help and Quit. Options lets you untick AI tools you
 don't want to see: an unticked tool disappears from every tab and hometop stops
 checking its limits. You can also turn temperatures on or off, set how often
-system stats refresh (1, 2 or 5 seconds), and pick the wallpaper and its mood.
+system stats refresh (1, 2 or 5 seconds), pick the wallpaper, and turn its
+animation off.
 
 Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 `$XDG_CONFIG_HOME/hometop/config.json`).
 
 ## Wallpaper
 
-On the Overview, an animated pixel scene fills a window on the left of the mac
-box, beside the meters, with your greeting and the date over it. It fades into
-the box on its right edge. The meters start on the tokens box's column, and on
-a wider terminal the window widens to meet them, scaling the scene up and
-growing taller to keep its shape. On a terminal too narrow for both side by
-side, the window moves above the meters and spans the box, when the terminal is
-tall enough for it; otherwise it steps aside. Box 5 hides it. Pick it under
-Options → Wallpaper:
+On the Overview, an animated pixel-art scene fills a window across the mac
+box, above the meters, with your greeting and the date over it. Each letter
+sits on a darkened blend of the pixels behind it, so it stays readable. The
+window keeps the scenes' 87 × 20 pixel shape and grows with the box, 116 by 13
+at 120 columns, each pixel widened to fill it. On a shorter terminal it is
+cropped from the top, and when even a few rows won't fit it steps aside. On a
+terminal too narrow for the meters side by side, they stack under the window.
+Box 5 hides it. Pick it under Options → Wallpaper:
 
-- **Scene:** Koi pond, Orbit, Ringed giant, Red planet, Ice moon, Lava world,
-  Spore forest, Twin suns, Storm giant, None, or one of your own. Each has a
-  day and a night: a koi circling under the lily pads and a lantern drifting
-  over it, city lights on a planet's night side, a rover crawling past a mesa,
-  a geyser erupting on an ice moon, glowing mushrooms, a spiral galaxy rising
-  over twin-sun spires, and so on. A scene from an earlier version that is no
-  longer built in switches to the koi pond.
-- **Mood:** Auto shows day or night by your clock. Day and Night hold one.
+- **Scene:** one of ten drawn scenes, None, or one of your own:
+  - **Sandcastle** · beach crew: racing the tide · the crabs run the site
+  - **Zip** · night courier: rides the rain · the noodle sign never quite stays on
+  - **Orbit dock** · spacewalk crew: swinging the last wing into place · sunrise over the rim
+  - **Smoulder** · hoard keeper: fast asleep on the gold · please do not wake the dragon
+  - **Clockwork** · gear crew: oiling the big gears · the pendulum keeps time
+  - **Bathy** · deep diver: walks the trench floor · something else down here has a light
+  - **Kage** · ronin: keeps watch under the big moon · the scarf will not keep still
+  - **Lava forge** · foundry crew: casting beams straight from the flow · cracks pulse
+  - **Event horizon** · dish crew: building a dish to listen to the dark · the disk lights it
+  - **Big one** · assembly line: the small bots finish the big one · its eye flickers on
 
-The wallpaper pauses while the menu is open and slows to one frame a second
-after five minutes without input.
+  Each plays a short loop of frames and looks the same at every hour. A scene
+  from an earlier version that is no longer built in switches to the
+  sandcastle.
+- **Animate:** off, the scene holds its first frame and its window never
+  redraws on its own.
+
+The wallpaper redraws only when its picture changes, pauses while the menu is
+open, and slows to at most one frame a second after five minutes without
+input.
 
 ### Make your own
 
 A wallpaper is a [Luau](https://luau.org) script in
 `~/.config/hometop/wallpapers/` (or `$XDG_CONFIG_HOME/hometop/wallpapers/`),
-saved with the `.luau` extension. It paints the same 58 × 16 pixel canvas as
-the built-in scenes, scaled up with them in a wider window, and shows up under
-Scene the next time you open
+saved with the `.luau` extension. It paints a canvas up to 58 pixels wide, as
+tall as keeps the window's shape, widened to fill a wider window, and shows up
+under Scene the next time you open
 Options. Files with other extensions, `.js` included, are ignored.
 
 The script returns a table:
@@ -160,23 +175,20 @@ The script returns a table:
 return {
   name = "Dusk", -- optional: the name in Options
 
-  -- Called about eight times a second. Paint every pixel, in daylight colours:
-  -- hometop darkens them for night afterwards.
-  draw = function(canvas, seconds, mood)
+  -- Called about eight times a second. Paint every pixel.
+  draw = function(canvas, seconds)
     -- canvas.width, canvas.height: pixels; each terminal cell is two pixels tall
     -- canvas:set(x, y, 0xrrggbb), canvas:get(x, y), canvas:fill(0xrrggbb)
-    -- canvas:light(x, y, 0xrrggbb): a pixel that glows, so night leaves it bright
-    -- mood.daylight, mood.warmth: 0 to 1, for scenes that react to them
     local sway = math.sin(seconds * 0.5) * 0.05
     for y = 0, canvas.height - 1 do
       local t = y / canvas.height + sway
-      local red = math.floor(255 * math.min(1, 0.2 + 0.6 * t + 0.3 * mood.warmth))
+      local red = math.floor(255 * math.min(1, 0.35 + 0.6 * t))
       local blue = math.floor(255 * math.max(0, 0.8 - 0.5 * t))
       for x = 0, canvas.width - 1 do
         canvas:set(x, y, red * 0x10000 + 0x30 * 0x100 + blue)
       end
     end
-    canvas:light(canvas.width // 2, canvas.height // 4, 0xffe9a8) -- a star that stays bright at night
+    canvas:set(canvas.width // 2, canvas.height // 4, 0xffe9a8) -- a star
   end,
 }
 ```
@@ -196,13 +208,12 @@ To have an agent write one, give it this prompt:
 
 > Write a hometop wallpaper: one Luau script saved as
 > `~/.config/hometop/wallpapers/<name>.luau` that returns a table
-> `{ name = "...", draw = function(canvas, seconds, mood) ... end }`
+> `{ name = "...", draw = function(canvas, seconds) ... end }`
 > where `name` is optional. `canvas` has `width` and `height`
-> fields and the methods `canvas:set(x, y, color)`, `canvas:get(x, y)`,
-> `canvas:fill(color)` and `canvas:light(x, y, color)`; colours are `0xrrggbb`
-> numbers and pixels are square (a terminal cell is two pixels tall). `mood`
-> has `daylight` and `warmth`, each 0 to 1. Paint every pixel each
-> call, in daylight colours, and animate from `seconds`. Only `math`, `string`,
+> fields and the methods `canvas:set(x, y, color)`, `canvas:get(x, y)` and
+> `canvas:fill(color)`; colours are `0xrrggbb` numbers and pixels are square (a
+> terminal cell is two pixels tall). Paint every pixel each call and animate
+> from `seconds`. Only `math`, `string`,
 > `table` and `bit32` exist: no `io`, `os` or `require`. Keep each call under
 > 5 ms for the 58 × 16 canvas: no allocation in the pixel loops. The scene is:
 > <describe it>.
