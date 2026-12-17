@@ -1,7 +1,8 @@
 {
   "name": "hometop",
   "version": "0.10.0",
-  "description": "A terminal dashboard for macOS and Linux",
+  "description": "A home dashboard for your terminal: system stats, coding agents, AI plan limits, token cost and scriptable wallpapers. macOS and Linux.",
+  "keywords": ["terminal", "dashboard", "tui", "system-monitor", "claude-code", "codex", "ai-agents", "luau", "wallpaper"],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hyamero/hometop.git"

@@ -25,14 +25,14 @@ use crate::core::num::{js_round, to_int32};
 use crate::wallpaper::canvas::Canvas;
 use crate::wallpaper::scenes::Scene;
 
-const EXTENSION: &str = "luau";
+pub const EXTENSION: &str = "luau";
 /// What every script scene's id starts with.
 pub const CUSTOM_PREFIX: &str = "custom:";
-const SLOW_MS: f64 = 25.0;
-const STALL: Duration = Duration::from_millis(250);
-const JUDGED_FRAMES: usize = 30;
-const LOAD_LIMIT: Duration = Duration::from_secs(2);
-const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
+pub const SLOW_MS: f64 = 25.0;
+pub const STALL: Duration = Duration::from_millis(250);
+pub const JUDGED_FRAMES: usize = 30;
+pub const LOAD_LIMIT: Duration = Duration::from_secs(2);
+pub const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// How often the watchdog asks again once a script is past its deadline and still running.
 const NUDGE: Duration = Duration::from_millis(5);
 
@@ -40,7 +40,7 @@ const NUDGE: Duration = Duration::from_millis(5);
 type Version = (String, SystemTime);
 
 /// A script longer than this is left out rather than read.
-const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
+pub const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
 
 /// The scripts found so far, kept across scans. A file that has not changed hands back the scene
 /// already loaded, its VM, state and any failure included; a file that would not load is not run
@@ -63,14 +63,14 @@ impl Library {
         let mut loaded = HashMap::new();
         let mut unloadable = HashSet::new();
         let mut scenes: Vec<Box<dyn Scene>> = Vec::new();
-        for path in list_scripts(dir) {
-            let Some((file, version)) = open_script(&path) else {
+        for path in scripts(dir) {
+            let Ok((file, version)) = open_script(&path) else {
                 continue;
             };
             let scene = match self.loaded.remove(&version) {
                 Some(scene) => Some(scene),
                 None if self.unloadable.contains(&version) => None,
-                None => load_script(&path, file, &version, limit).map(Rc::new),
+                None => load_script(&path, file, &version, limit).ok().map(Rc::new),
             };
             match scene {
                 Some(scene) => {
@@ -88,8 +88,22 @@ impl Library {
     }
 }
 
-/// Sorted as JavaScript's `sort()` compares names: by UTF-16 code units.
-fn list_scripts(dir: &Path) -> Vec<PathBuf> {
+/// Loads the script at `path` as the scene list does, or says why it would be left out.
+pub fn load(path: &Path) -> Result<Box<dyn Scene>, String> {
+    let (file, version) = open_script(path)?;
+    let scene = load_script(path, file, &version, LOAD_LIMIT)?;
+    Ok(Box::new(Rc::new(scene)))
+}
+
+/// The scene id of the script at `path`: its file name without the extension, after `custom:`.
+pub fn script_id(path: &Path) -> String {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    format!("{CUSTOM_PREFIX}{stem}")
+}
+
+/// The `*.luau` files in `dir`, in the scene list's order: by name, as JavaScript's `sort()`
+/// compares them, by UTF-16 code units.
+pub fn scripts(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -111,33 +125,45 @@ fn list_scripts(dir: &Path) -> Vec<PathBuf> {
 
 /// The script at `path`, if it is a regular file, or a link to one. Opened without blocking, so a
 /// FIFO named like a script cannot hold up the scan.
-fn open_script(path: &Path) -> Option<(File, Version)> {
+fn open_script(path: &Path) -> Result<(File, Version), String> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(path)
-        .ok()?;
-    let meta = file.metadata().ok().filter(Metadata::is_file)?;
-    let stem = path.file_stem()?.to_string_lossy();
-    Some((
-        file,
-        (format!("{CUSTOM_PREFIX}{stem}"), meta.modified().ok()?),
-    ))
+        .map_err(|error| format!("can't open it: {error}"))?;
+    let meta = file
+        .metadata()
+        .ok()
+        .filter(Metadata::is_file)
+        .ok_or("it isn't a regular file")?;
+    let modified = meta
+        .modified()
+        .map_err(|error| format!("can't read when it changed: {error}"))?;
+    Ok((file, (script_id(path), modified)))
 }
 
-fn read_script(file: File) -> Option<Vec<u8>> {
+fn read_script(file: File) -> Result<Vec<u8>, String> {
     let mut source = Vec::new();
     file.take(MAX_SCRIPT_BYTES + 1)
         .read_to_end(&mut source)
-        .ok()?;
-    (source.len() as u64 <= MAX_SCRIPT_BYTES).then_some(source)
+        .map_err(|error| format!("can't read it: {error}"))?;
+    if source.len() as u64 > MAX_SCRIPT_BYTES {
+        return Err("it is over 1 MiB".to_string());
+    }
+    Ok(source)
 }
 
-fn load_script(path: &Path, file: File, version: &Version, limit: Duration) -> Option<CustomScene> {
+fn load_script(
+    path: &Path,
+    file: File,
+    version: &Version,
+    limit: Duration,
+) -> Result<CustomScene, String> {
     let source = read_script(file)?;
-    let (script, exports) = Script::load(&path.file_name()?.to_string_lossy(), &source, limit)?;
+    let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+    let (script, exports) = Script::load(&file_name, &source, limit)?;
     let stem = version.0.strip_prefix(CUSTOM_PREFIX).unwrap_or(&version.0);
-    Some(CustomScene {
+    Ok(CustomScene {
         id: version.0.clone(),
         name: exports.name.unwrap_or_else(|| stem.to_string()),
         loading: LOADINGS.fetch_add(1, Ordering::Relaxed),
@@ -321,33 +347,54 @@ fn pass_stops_through_catches(lua: &Lua, stopped: &Rc<Cell<bool>>) -> mlua::Resu
 }
 
 impl Script {
-    /// Runs the script's top level, stopped at `limit`. `None` when it fails, takes too long or
-    /// returns no table with a `draw` function.
-    fn load(file: &str, source: &[u8], limit: Duration) -> Option<(Script, Exports)> {
-        let (lua, runner) = sandbox().ok()?;
+    /// Runs the script's top level, stopped at `limit`. Says why when it fails, takes too long
+    /// or returns no table with a `draw` function.
+    fn load(file: &str, source: &[u8], limit: Duration) -> Result<(Script, Exports), String> {
+        let (lua, runner) = sandbox().map_err(|error| message(&error))?;
         let chunk = lua
             .load(source)
             .set_name(format!("@{file}"))
             .set_mode(ChunkMode::Text)
             .into_function()
-            .ok()?;
-        let Ran::Returned(Value::Table(table)) = runner.run(&chunk, (), Instant::now() + limit)
-        else {
-            return None;
+            .map_err(|error| message(&error))?;
+        let table = match runner.run(&chunk, (), Instant::now() + limit) {
+            Ran::Returned(Value::Table(table)) => table,
+            Ran::Returned(other) => {
+                let kind = match other {
+                    Value::Integer(_) | Value::Number(_) => "a number",
+                    Value::Nil => "nothing",
+                    other => other.type_name(),
+                };
+                return Err(format!(
+                    "it returns {kind}, not a table with a draw function"
+                ));
+            }
+            Ran::Stopped => {
+                return Err(format!(
+                    "it was still loading after {} s",
+                    limit.as_secs_f64()
+                ));
+            }
+            Ran::Failed(error) => return Err(message(&error)),
         };
-        let draw = table.raw_get::<Option<Function>>("draw").ok()??;
-        let name = match table.raw_get::<Value>("name").ok()? {
-            Value::String(name) if !name.as_bytes().is_empty() => Some(name.to_string_lossy()),
+        let draw = match table.raw_get::<Value>("draw") {
+            Ok(Value::Function(draw)) => draw,
+            _ => return Err("its table has no draw function".to_string()),
+        };
+        let name = match table.raw_get::<Value>("name") {
+            Ok(Value::String(name)) if !name.as_bytes().is_empty() => Some(name.to_string_lossy()),
             _ => None,
         };
-        let canvas = lua.create_userdata(ScriptCanvas(Canvas::new(0, 0))).ok()?;
+        let canvas = lua
+            .create_userdata(ScriptCanvas(Canvas::new(0, 0)))
+            .map_err(|error| message(&error))?;
         let script = Script {
             runner,
             draw,
             canvas,
             _lua: lua,
         };
-        Some((script, Exports { name }))
+        Ok((script, Exports { name }))
     }
 
     /// Lends `canvas` to the script for one call of `draw`, stopped at `deadline`.
