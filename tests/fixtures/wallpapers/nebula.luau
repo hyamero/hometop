@@ -119,14 +119,14 @@ local arms = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 local function drawStar(canvas, star, seconds)
   local glow = round((0.55 + 0.45 * sin(seconds * star.rate + star.phase)) * 3) / 3
   local under = canvas:get(star.x, star.y)
-  canvas:light(star.x, star.y, mix(under, star.tint, 0.35 + glow * 0.65))
+  canvas:set(star.x, star.y, mix(under, star.tint, 0.35 + glow * 0.65))
   if not star.big then
     return
   end
   local arm = mix(under, star.tint, glow * 0.45)
   for _, step in arms do
     local x, y = star.x + step[1], star.y + step[2]
-    canvas:light(x, y, mix(canvas:get(x, y), arm, 0.8))
+    canvas:set(x, y, mix(canvas:get(x, y), arm, 0.8))
   end
 end
 
@@ -146,7 +146,7 @@ local function drawMeteor(canvas, seconds)
     local fade = (1 - trail / 7) * (1 - share * 0.5)
     local px = headX + trail * 1.2
     local py = headY - trail * 0.42
-    canvas:light(px, py, mix(canvas:get(px, py), 0xffffff, fade))
+    canvas:set(px, py, mix(canvas:get(px, py), 0xffffff, fade))
   end
 end
 
@@ -165,7 +165,7 @@ return {
     for y = 0, height - 1 do
       local row = y * wide + offset + 1
       for x = 0, width - 1 do
-        canvas:light(x, y, sky[row + x])
+        canvas:set(x, y, sky[row + x])
       end
     end
     for _, star in layout.stars do

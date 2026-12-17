@@ -11,16 +11,15 @@ use crate::ui::draw::set_cell;
 use crate::ui::text::{text, width_of};
 use crate::view::header::long_clock_text;
 use crate::view::palette::{Inks, PANEL, WHITE, ink};
-use crate::wallpaper::canvas::{Canvas, grade};
+use crate::wallpaper::canvas::Canvas;
 use crate::wallpaper::catalog::{SceneInfo, find_scene};
-use crate::wallpaper::mood::{Mood, ease_mood, target_mood};
+use crate::wallpaper::reels;
 use crate::wallpaper::scenes::{Scene, Scenes};
-use crate::wallpaper::set;
 use crate::wallpaper::steady::Steady;
 
-/// The window's shape: the fine canvas, two pixels to a row.
-pub const WINDOW_COLUMNS: i32 = set::FINE.width as i32;
-pub const WINDOW_ROWS: i32 = set::FINE.height as i32 / 2;
+/// The window's shape: a reel's, two pixels to a row.
+pub const WINDOW_COLUMNS: i32 = reels::WIDTH as i32;
+pub const WINDOW_ROWS: i32 = reels::HEIGHT as i32 / 2;
 
 /// The rows a window `columns` wide takes to keep the fine canvas's shape.
 pub fn window_rows(columns: i32) -> i32 {
@@ -32,6 +31,10 @@ const SINK_SHARE: f64 = 6.0 / 32.0;
 const GREETING_INDENT: i32 = 2;
 const DATE: u32 = 0xa9b0c0;
 const UPPER_HALF: char = '\u{2580}';
+/// WCAG AA for body text: the least contrast a greeting letter keeps against the pixels behind it.
+const READABLE_CONTRAST: f64 = 4.5;
+const DARKEN_STEP: f64 = 0.92;
+const DARKEN_TRIES: usize = 30;
 
 const CALM_FPS: f64 = 8.0;
 const IDLE_FPS: f64 = 1.0;
@@ -47,10 +50,16 @@ pub fn is_idle(idle_ms: u64) -> bool {
 }
 
 /// Milliseconds to the next wallpaper tick, unrounded: the caller rounds up to whole milliseconds,
-/// as `setTimeout` does.
-pub fn delay_ms(idle_ms: u64) -> f64 {
+/// as `setTimeout` does. A scene that changes in steps says when its next one is due, `step_ms`;
+/// idle, nothing ticks faster than a second.
+pub fn delay_ms(idle_ms: u64, step_ms: Option<f64>) -> f64 {
     let fps = if is_idle(idle_ms) { IDLE_FPS } else { CALM_FPS };
-    1000.0 / fps
+    let frame = 1000.0 / fps;
+    match step_ms {
+        Some(step) if is_idle(idle_ms) => step.max(frame),
+        Some(step) => step,
+        None => frame,
+    }
 }
 
 /// Where the window is and whether the scene moves in it: an open menu freezes it on the last
@@ -76,43 +85,30 @@ pub enum Greeting<'a> {
 type Line = (String, u32, bool);
 
 /// What drawing the window did.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shown {
     /// The scene moves, so the loop keeps ticking.
     pub moving: bool,
+    /// Milliseconds until a scene that changes in steps takes its next.
+    pub step_ms: Option<f64>,
     /// The greeting and the date fit over it, so the header leaves them out.
     pub greeted: bool,
 }
 
 /// The wallpaper and everything it keeps between frames. The canvas and its steady colours are made
 /// again only when the window changes size.
+#[derive(Default)]
 pub struct WallpaperView {
     scenes: Scenes,
     canvas: Option<Canvas>,
     steady: Steady,
-    mood: Option<Mood>,
-    mood_at: f64,
     started_at: Option<f64>,
     lines: Option<[Line; 2]>,
 }
 
-impl Default for WallpaperView {
-    fn default() -> WallpaperView {
-        WallpaperView {
-            scenes: Scenes::new(),
-            canvas: None,
-            steady: Steady::default(),
-            mood: None,
-            mood_at: 0.0,
-            started_at: None,
-            lines: None,
-        }
-    }
-}
-
-/// How a window shows a scene: painted at the scenes' own width, or on the fine canvas when the
-/// window is that wide and the scene paints it, each pixel widened to fill the window, the picture
-/// kept against the window's bottom edge so a short window keeps the ground.
+/// How a window shows a scene: on a canvas as wide as the scene paints for the window, each pixel
+/// widened or narrowed to fill the window, the picture kept against the window's bottom edge so a
+/// short window keeps the ground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fit {
     /// The canvas the scene paints, in pixels.
@@ -124,13 +120,10 @@ struct Fit {
 }
 
 impl Fit {
-    fn new(rect: Rect, fine: bool) -> Fit {
+    fn new(rect: Rect, canvas_width: impl FnOnce(usize) -> usize) -> Fit {
         let columns = usize::from(rect.width).max(1);
         let rows = usize::from(rect.height) * 2;
-        let widest = set::detail_for(columns)
-            .filter(|_| fine)
-            .map_or(set::WIDTH, |detail| detail.width);
-        let width = columns.min(widest);
+        let width = canvas_width(columns).max(1);
         Fit {
             width,
             height: (rows * width).div_ceil(columns),
@@ -182,6 +175,44 @@ fn show(buf: &mut Buffer, rect: Rect, picture: &Picture) {
     }
 }
 
+/// WCAG relative luminance of `0xrrggbb`.
+fn luminance(color: u32) -> f64 {
+    let linear = |shift: u32| {
+        let channel = f64::from((color >> shift) & 255) / 255.0;
+        if channel <= 0.03928 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+}
+
+fn contrast(a: u32, b: u32) -> f64 {
+    let (light, dark) = {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b), a.min(b))
+    };
+    (light + 0.05) / (dark + 0.05)
+}
+
+/// `background` darkened a step at a time until `text` reads on it, or the tries run out.
+fn readable_behind(text: u32, background: u32) -> u32 {
+    let darker = |color: u32| {
+        let channel =
+            |shift: u32| ((f64::from((color >> shift) & 255) * DARKEN_STEP) as u32) << shift;
+        channel(16) | channel(8) | channel(0)
+    };
+    let mut color = background;
+    for _ in 0..DARKEN_TRIES {
+        if contrast(text, color) >= READABLE_CONTRAST {
+            break;
+        }
+        color = darker(color);
+    }
+    color
+}
+
 fn greeting_lines(state: &State, name: &str) -> [Line; 2] {
     [
         (greeting(state.now, name), WHITE, true),
@@ -190,7 +221,7 @@ fn greeting_lines(state: &State, name: &str) -> [Line; 2] {
 }
 
 /// The greeting and the long date over the scene, each letter on the blend of the two pixels
-/// behind it. False, drawing nothing, when they do not fit.
+/// behind it, darkened until it reads. False, drawing nothing, when they do not fit.
 fn draw_greeting(buf: &mut Buffer, rect: Rect, picture: &Picture, lines: &[Line; 2]) -> bool {
     let room = i32::from(rect.width) - GREETING_INDENT;
     let fits = lines
@@ -203,7 +234,8 @@ fn draw_greeting(buf: &mut Buffer, rect: Rect, picture: &Picture, lines: &[Line;
         let mut x = GREETING_INDENT;
         for letter in line.chars() {
             let (upper, lower) = cell_colors(picture, x as usize, row);
-            let style = ink(*color, mix(upper, lower, 0.5), *bold, false);
+            let behind = readable_behind(*color, mix(upper, lower, 0.5));
+            let style = ink(*color, behind, *bold, false);
             let at = (i32::from(rect.x) + x, i32::from(rect.y) + row as i32);
             x = text(
                 buf,
@@ -235,14 +267,7 @@ impl WallpaperView {
         if rect.width == 0 || rect.height == 0 {
             return Shown::default();
         }
-        let target = target_mood(state.config.wallpaper.mood, state.now);
-        let mood = match self.mood {
-            Some(mood) => ease_mood(mood, target, state.now - self.mood_at),
-            None => target,
-        };
-        self.mood = Some(mood);
-        self.mood_at = state.now;
-        let fit = Fit::new(rect, scene.paints_fine());
+        let fit = Fit::new(rect, |columns| scene.canvas_width(columns));
         let (width, height) = (fit.width, fit.height);
         let fits = self
             .canvas
@@ -267,8 +292,8 @@ impl WallpaperView {
             show(buf, rect, &picture);
             let greeted = greet(buf, &picture);
             return Shown {
-                moving: false,
                 greeted,
+                ..Shown::default()
             };
         }
         let canvas = match &mut self.canvas {
@@ -279,26 +304,31 @@ impl WallpaperView {
             }
         };
         let started_at = *self.started_at.get_or_insert(state.now);
-        let seconds = (state.now - started_at) / 1000.0;
-        scene.draw(canvas, seconds, mood);
+        let animate = state.config.wallpaper.animate;
+        let seconds = if animate {
+            (state.now - started_at) / 1000.0
+        } else {
+            0.0
+        };
+        scene.draw(canvas, seconds);
         if let Some(failure) = scene.failure() {
             show(buf, rect, &Picture { pixels: &[], fit });
             let (x, y) = (i32::from(rect.x), i32::from(rect.y));
             text(buf, x, y, failure, &look.faint, Some(rect));
             return Shown::default();
         }
-        if scene.graded() {
-            grade(canvas, mood);
-        }
-        scene.lights(canvas, seconds, mood);
-        let picture = Picture {
-            pixels: self.steady.settle(&canvas.pixels),
-            fit,
+        let pixels = if scene.steadied() {
+            self.steady.settle(&canvas.pixels)
+        } else {
+            &canvas.pixels
         };
+        let picture = Picture { pixels, fit };
         show(buf, rect, &picture);
         let greeted = greet(buf, &picture);
+        let moving = animate && !window.frozen;
         Shown {
-            moving: !window.frozen,
+            moving,
+            step_ms: scene.next_change_ms(seconds).filter(|_| moving),
             greeted,
         }
     }
@@ -312,7 +342,8 @@ mod tests {
     use crate::view::Action;
     use crate::view::testing::App;
     use crate::wallpaper::custom::Library;
-    use crate::wallpaper::mood::MoodSetting;
+    use crate::wallpaper::reels::REELS;
+    use crate::wallpaper::scenes::SCRIPT_WIDTH;
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -320,10 +351,9 @@ mod tests {
     const LEFT: u16 = 2;
     const TOP: u16 = 3;
 
-    fn open_scene(scene: &str, mood: MoodSetting) -> App {
+    fn open_scene(scene: &str) -> App {
         let mut state = fixture_state();
         state.config.wallpaper.scene = scene.to_string();
-        state.config.wallpaper.mood = mood;
         App::open(state, 120, 62)
     }
 
@@ -360,7 +390,7 @@ mod tests {
         fn name(&self) -> &str {
             self.name
         }
-        fn draw(&mut self, canvas: &mut Canvas, _seconds: f64, _mood: Mood) {
+        fn draw(&mut self, canvas: &mut Canvas, _seconds: f64) {
             self.draws.set(self.draws.get() + 1);
             canvas.fill(self.color);
         }
@@ -409,15 +439,12 @@ mod tests {
         fn name(&self) -> &str {
             "Places"
         }
-        fn draw(&mut self, canvas: &mut Canvas, _seconds: f64, _mood: Mood) {
+        fn draw(&mut self, canvas: &mut Canvas, _seconds: f64) {
             self.size.set((canvas.width, canvas.height));
             let width = canvas.width;
             for (index, pixel) in canvas.pixels.iter_mut().enumerate() {
                 *pixel = (((index % width) << 8) | (index / width)) as u32;
             }
-        }
-        fn graded(&self) -> bool {
-            false
         }
     }
 
@@ -444,9 +471,9 @@ mod tests {
     }
 
     #[test]
-    fn a_window_twice_the_scenes_size_paints_it_at_its_own_size_and_doubles_each_pixel() {
-        let (buf, size) = draw_places(2 * set::WIDTH as u16, set::HEIGHT as u16);
-        assert_eq!(size, (set::WIDTH, set::HEIGHT));
+    fn a_window_twice_a_scripts_size_paints_it_at_its_own_size_and_doubles_each_pixel() {
+        let (buf, size) = draw_places(2 * SCRIPT_WIDTH as u16, 16);
+        assert_eq!(size, (SCRIPT_WIDTH, 16));
         let place = |column: u32, row: u32| Some(column << 8 | row);
         for (x, y) in [(0, 0), (1, 0), (2, 1), (51, 5), (90, 7)] {
             let cell = &buf[(x, y)];
@@ -466,35 +493,35 @@ mod tests {
 
     #[test]
     fn a_wider_window_cut_short_paints_a_canvas_as_short_at_the_same_scale() {
-        let (buf, size) = draw_places(2 * set::WIDTH as u16, 4);
-        assert_eq!(size, (set::WIDTH, 4));
+        let (buf, size) = draw_places(2 * SCRIPT_WIDTH as u16, 4);
+        assert_eq!(size, (SCRIPT_WIDTH, 4));
         let rows: Vec<_> = (0..2).map(|y| rgb_of(buf[(0, y)].fg)).collect();
         assert_eq!(rows, [Some(0), Some(1)]);
     }
 
-    /// At 120 columns the window spans the mac box: twice the scenes' width, and as many rows as
-    /// keep the fine canvas's shape.
+    /// At 120 columns the window spans the mac box, as many rows as keep a reel's shape.
     const COLUMNS_AT_120: u16 = 116;
     const ROWS_AT_120: u16 = 13;
-    /// The colour built-in `scene` paints at pixel (`x`, `y`) of the window at 120 columns.
-    fn shown_at_120(scene: usize, night: bool, x: usize, y: usize) -> u32 {
-        let fit = Fit::new(Rect::new(0, 0, COLUMNS_AT_120, ROWS_AT_120), true);
-        set::paint_fine(scene, night, 0.0, set::FINE)[fit.source(x, y)]
+
+    fn reel_fit(rect: Rect) -> Fit {
+        Fit::new(rect, |_| reels::WIDTH)
+    }
+
+    /// The colour reel `id`'s first frame shows at pixel (`x`, `y`) of the window at 120 columns.
+    fn shown_at_120(id: &str, x: usize, y: usize) -> u32 {
+        let reel = REELS.iter().find(|reel| reel.id == id).expect("a reel");
+        let fit = reel_fit(Rect::new(0, 0, COLUMNS_AT_120, ROWS_AT_120));
+        reel.frames()[0][fit.source(x, y)]
     }
 
     #[test]
-    fn the_scene_fills_the_mac_window_with_its_fine_canvas_keeping_its_bottom() {
-        let app = open_scene("launch", MoodSetting::Day);
+    fn the_reel_fills_the_mac_window_keeping_its_bottom() {
+        let app = open_scene("zip");
         let bottom = TOP + ROWS_AT_120 - 1;
         let shown = TOP + 3;
         assert_eq!(symbol(&app, LEFT, shown), "▀");
-        assert_eq!(app.fg(LEFT, shown), Some(shown_at_120(4, false, 0, 6)));
-        assert_eq!(app.bg(LEFT, shown), Some(shown_at_120(4, false, 0, 7)));
-        assert_eq!(
-            app.fg(LEFT + 1, shown),
-            app.fg(LEFT, shown),
-            "a pixel a cell and a third wide"
-        );
+        assert_eq!(app.fg(LEFT, shown), Some(shown_at_120("zip", 0, 6)));
+        assert_eq!(app.bg(LEFT, shown), Some(shown_at_120("zip", 0, 7)));
         assert_eq!(
             app.bg(LEFT, bottom),
             Some(PANEL),
@@ -507,20 +534,16 @@ mod tests {
     }
 
     #[test]
-    fn a_scene_that_paints_finer_gets_the_finer_canvas_only_once_the_window_is_that_much_wider() {
+    fn a_reel_paints_its_own_size_in_any_window_and_a_window_its_size_shows_it_cell_for_cell() {
         let window = |columns: u16| Rect::new(0, 0, columns, window_rows(columns.into()) as u16);
-        let wide = Fit::new(window(COLUMNS_AT_120), true);
-        assert_eq!(
-            (wide.width, wide.height),
-            (set::FINE.width, set::FINE.height)
-        );
-        let finer = Fit::new(window(130), true);
-        assert_eq!((finer.width, finer.height), (130, 28));
-        assert_eq!(Fit::new(window(129), true).width, 87);
-        assert_eq!(Fit::new(window(87), true).width, 87);
-        assert_eq!(Fit::new(window(86), true).width, set::WIDTH);
-        let plain = Fit::new(window(COLUMNS_AT_120), false);
-        assert_eq!(plain.width, set::WIDTH);
+        let wide = reel_fit(window(COLUMNS_AT_120));
+        assert_eq!((wide.width, wide.height), (reels::WIDTH, reels::HEIGHT));
+        assert_eq!(reel_fit(window(130)).width, reels::WIDTH);
+        assert_eq!(reel_fit(window(60)).width, reels::WIDTH);
+        let exact = reel_fit(window(87));
+        assert_eq!((exact.rows, exact.height), (20, 20));
+        assert_eq!(exact.source(5, 0), 5);
+        assert_eq!(exact.source(86, 19), 19 * 87 + 86);
     }
 
     #[test]
@@ -535,11 +558,10 @@ mod tests {
             (0.0, 1.0),
             "a short window sinks over its share"
         );
-        let pixels = vec![0xffffff; set::WIDTH * set::HEIGHT];
-        let fit = Fit::new(
-            Rect::new(0, 0, set::WIDTH as u16, set::HEIGHT as u16 / 2),
-            false,
-        );
+        let pixels = vec![0xffffff; SCRIPT_WIDTH * 16];
+        let fit = Fit::new(Rect::new(0, 0, SCRIPT_WIDTH as u16, 8), |columns: usize| {
+            columns.min(SCRIPT_WIDTH)
+        });
         let picture = Picture {
             pixels: &pixels,
             fit,
@@ -553,7 +575,7 @@ mod tests {
 
     #[test]
     fn the_greeting_and_date_sit_over_the_scene_and_leave_the_header() {
-        let app = open_scene("launch", MoodSetting::Night);
+        let app = open_scene("kage");
         let screen = app.screen();
         let greeting = greeting(app.state.now, "octo");
         let line = &screen[usize::from(TOP) + 1];
@@ -563,20 +585,97 @@ mod tests {
         assert!(!screen[0].contains(&date), "the header leaves the date out");
         assert_eq!(app.fg(LEFT + 2, TOP + 1), Some(WHITE));
         assert_eq!(app.fg(LEFT + 2, TOP + 2), Some(DATE));
-        let behind = mix(
-            shown_at_120(4, true, 2, 2),
-            shown_at_120(4, true, 2, 3),
-            0.5,
+        let behind = mix(shown_at_120("kage", 2, 2), shown_at_120("kage", 2, 3), 0.5);
+        assert_eq!(
+            app.bg(LEFT + 2, TOP + 1),
+            Some(readable_behind(WHITE, behind))
         );
-        assert_eq!(app.bg(LEFT + 2, TOP + 1), Some(behind));
     }
 
     #[test]
-    fn night_follows_the_mood_setting() {
-        let day = open_scene("ringed", MoodSetting::Day);
-        let night = open_scene("ringed", MoodSetting::Night);
-        assert_eq!(night.fg(LEFT, TOP + 5), Some(shown_at_120(2, true, 0, 10)));
-        assert_ne!(window_colors(&day), window_colors(&night));
+    fn a_letter_darkens_what_is_behind_it_until_it_reads() {
+        assert_eq!(
+            readable_behind(WHITE, 0x101820),
+            0x101820,
+            "already readable"
+        );
+        let lightened = readable_behind(WHITE, 0xd0d0d0);
+        assert!(contrast(WHITE, lightened) >= READABLE_CONTRAST);
+        assert!(contrast(WHITE, mix(lightened, 0xffffff, 0.05)) < READABLE_CONTRAST + 0.6);
+        assert_eq!(
+            readable_behind(0x000000, 0x000000),
+            0x000000,
+            "gives up after 30 tries"
+        );
+        assert!((contrast(0xffffff, 0x000000) - 21.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_reels_greeting_reads_over_any_of_its_frames() {
+        for reel in &REELS {
+            let mut app = open_scene(reel.id);
+            let slot = f64::from(reel.slot_ms);
+            for _ in 0..reel.sequence.len() {
+                for (row, color) in [(1, WHITE), (2, DATE)] {
+                    let y = TOP + row;
+                    for x in LEFT + 2..LEFT + 30 {
+                        let (fg, bg) = (app.fg(x, y), app.bg(x, y));
+                        if fg == Some(color) {
+                            let bg = bg.expect("a background");
+                            assert!(
+                                contrast(color, bg) >= READABLE_CONTRAST,
+                                "{} at {x}, {y}",
+                                reel.id
+                            );
+                        }
+                    }
+                }
+                app.state.now += slot;
+                app.tick();
+            }
+        }
+    }
+
+    #[test]
+    fn a_reel_shows_the_same_art_at_any_hour() {
+        let noon = open_scene("smoulder");
+        let mut midnight = fixture_state();
+        midnight.config.wallpaper.scene = "smoulder".to_string();
+        midnight.now += 12.0 * 3_600_000.0;
+        let midnight = App::open(midnight, 120, 62);
+        let art = |app: &App| {
+            (TOP + 3..TOP + ROWS_AT_120)
+                .flat_map(|y| {
+                    (LEFT..LEFT + COLUMNS_AT_120).map(move |x| (app.fg(x, y), app.bg(x, y)))
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(art(&noon), art(&midnight));
+    }
+
+    #[test]
+    fn a_reel_ticks_only_when_its_frame_changes() {
+        let mut app = open_scene("kage");
+        assert_eq!(app.drawn.step_ms, Some(450.0));
+        app.state.now += 100.0;
+        app.tick();
+        assert_eq!(app.drawn.step_ms, Some(350.0));
+    }
+
+    #[test]
+    fn with_animation_off_the_window_holds_the_first_frame_and_stops_ticking() {
+        let mut state = fixture_state();
+        state.config.wallpaper.scene = "zip".to_string();
+        state.config.wallpaper.animate = false;
+        let mut app = App::open(state, 120, 62);
+        let first = window_colors(&app);
+        assert!(!app.drawn.animating);
+        assert_eq!(app.drawn.step_ms, None);
+        app.state.now += 450.0;
+        app.ui.invalidate_still();
+        app.tick();
+        assert_eq!(window_colors(&app), first);
+        assert_eq!(app.fg(LEFT, TOP + 3), Some(shown_at_120("zip", 0, 6)));
     }
 
     #[test]
@@ -588,7 +687,7 @@ mod tests {
 
     #[test]
     fn the_none_scene_shows_no_window() {
-        let app = open_scene("none", MoodSetting::Auto);
+        let app = open_scene("none");
         assert_ne!(symbol(&app, LEFT, TOP), "▀");
         assert!(!app.drawn.animating);
         assert!(!app.screen().last().unwrap().contains("wallpaper"));
@@ -603,7 +702,7 @@ mod tests {
         assert_ne!(symbol(&app, LEFT, TOP), "▀");
         app.press("5");
         assert_eq!(symbol(&app, LEFT, TOP), "▀");
-        assert_eq!(app.state.config.wallpaper.scene, "koi");
+        assert_eq!(app.state.config.wallpaper.scene, "sandcastle");
     }
 
     #[test]
@@ -641,12 +740,10 @@ mod tests {
     }
 
     #[test]
-    fn c_steps_the_scene_and_d_the_mood() {
+    fn c_steps_the_scene() {
         let mut app = App::open(fixture_state(), 120, 40);
         app.press("c");
-        assert_eq!(app.state.config.wallpaper.scene, "orbit");
-        app.press("d");
-        assert_eq!(app.state.config.wallpaper.mood, MoodSetting::Day);
+        assert_eq!(app.state.config.wallpaper.scene, "zip");
     }
 
     #[test]
@@ -657,7 +754,7 @@ mod tests {
             Some(Action::NextScene)
         );
         assert!(app.ui.click(LEFT + 20, TOP + 5, &mut app.state));
-        assert_eq!(app.state.config.wallpaper.scene, "orbit");
+        assert_eq!(app.state.config.wallpaper.scene, "zip");
     }
 
     #[test]
@@ -674,25 +771,21 @@ mod tests {
             .iter()
             .map(|info| info.id.as_str())
             .collect();
-        assert_eq!(ids.len(), set::SCENES.len() + 1);
+        assert_eq!(ids.len(), REELS.len() + 1);
         assert_eq!(ids.last(), Some(&"custom:lava"));
         set_custom(&mut app.state, &mut app.ui, Vec::new());
-        assert_eq!(app.state.scenes.len(), set::SCENES.len());
+        assert_eq!(app.state.scenes.len(), REELS.len());
     }
 
     #[test]
-    fn a_script_paints_the_window_graded_and_faded() {
+    fn a_script_paints_the_window_as_drawn_and_faded() {
         let app = open_script(script("custom:plain", "plain", 0x336699));
-        let mood = target_mood(MoodSetting::Auto, app.state.now);
-        let mut canvas = Canvas::new(1, 1);
-        canvas.fill(0x336699);
-        grade(&mut canvas, mood);
-        assert_eq!(app.fg(LEFT + 114, TOP), Some(canvas.pixels[0]));
+        assert_eq!(app.fg(LEFT + 114, TOP), Some(0x336699));
         let rows = 2 * ROWS_AT_120 as usize;
         let last = ROWS_AT_120 - 1;
         assert_eq!(
             app.fg(LEFT, TOP + last),
-            Some(mix(canvas.pixels[0], PANEL, sink(rows - 2, rows)))
+            Some(mix(0x336699, PANEL, sink(rows - 2, rows)))
         );
         assert_eq!(app.bg(LEFT, TOP + last), Some(PANEL));
     }
@@ -726,7 +819,6 @@ mod tests {
     fn open_luau(scene: &str) -> App {
         let mut state = fixture_state();
         state.config.wallpaper.scene = scene.to_string();
-        state.config.wallpaper.mood = MoodSetting::Day;
         let mut app = App::open(state, 120, 40);
         let scenes = Library::default().scan(&fixtures());
         app.ui.set_custom_scenes(&mut app.state, scenes);

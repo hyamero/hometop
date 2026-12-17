@@ -55,17 +55,19 @@ pub fn now_ms() -> f64 {
 }
 
 /// When the next wallpaper tick is due, measured from this one; `None` when no wallpaper moves or
-/// the menu is open. `setTimeout` waits whole milliseconds, so a delay rounds up.
+/// the menu is open. A wallpaper that changes in steps is due at its next, `step_ms` away.
+/// `setTimeout` waits whole milliseconds, so a delay rounds up.
 pub fn next_deadline(
     now: Instant,
     wallpaper_shown: bool,
     menu_open: bool,
     idle_ms: u64,
+    step_ms: Option<f64>,
 ) -> Option<Instant> {
     if !wallpaper_shown || menu_open {
         return None;
     }
-    let delay = delay_ms(idle_ms).ceil();
+    let delay = delay_ms(idle_ms, step_ms).ceil();
     Some(now + Duration::from_millis(delay as u64))
 }
 
@@ -257,19 +259,22 @@ impl Dashboard {
             self.dirty = true;
         }
         let menu = self.state.menu.is_some();
-        self.wallpaper_due = next_deadline(now, shown, menu, self.idle_ms(now));
+        let step = self.drawn.step_ms;
+        self.wallpaper_due = next_deadline(now, shown, menu, self.idle_ms(now), step);
     }
 
-    /// Draws the frame. A wallpaper that stopped moving stops the timer; one that starts arms it.
+    /// Draws the frame. A wallpaper that stopped moving stops the timer; one that starts arms it,
+    /// and one that changes in steps arms it for the step this frame says is next.
     pub fn draw(&mut self) {
         self.drawn = self.ui.draw(&mut self.buf, &mut self.state, self.pointer);
         self.dirty = false;
         if !self.drawn.animating {
             self.wallpaper_due = None;
-        } else if self.wallpaper_due.is_none() {
+        } else if self.wallpaper_due.is_none() || self.drawn.step_ms.is_some() {
             let now = Instant::now();
             let menu = self.state.menu.is_some();
-            self.wallpaper_due = next_deadline(now, true, menu, self.idle_ms(now));
+            let step = self.drawn.step_ms;
+            self.wallpaper_due = next_deadline(now, true, menu, self.idle_ms(now), step);
         }
     }
 }
@@ -718,21 +723,46 @@ mod tests {
     fn the_deadline_is_8fps_active_1fps_idle_and_none_without_a_wallpaper_or_behind_the_menu() {
         let now = Instant::now();
         let idle = 5 * MINUTE;
-        for (case, wallpaper, menu_open, idle_for, expected) in [
-            ("without a wallpaper", false, false, 0, None),
-            ("active", true, false, 0, Some(now + ms(125))),
+        for (case, wallpaper, menu_open, idle_for, step, expected) in [
+            ("without a wallpaper", false, false, 0, None, None),
+            ("active", true, false, 0, None, Some(now + ms(125))),
             (
                 "just under idle",
                 true,
                 false,
                 idle - 1,
+                None,
                 Some(now + ms(125)),
             ),
-            ("idle", true, false, idle, Some(now + ms(1000))),
-            ("while the menu is open", true, true, 0, None),
+            ("idle", true, false, idle, None, Some(now + ms(1000))),
+            ("while the menu is open", true, true, 0, None, None),
+            (
+                "at a reel's next step",
+                true,
+                false,
+                0,
+                Some(349.2),
+                Some(now + ms(350)),
+            ),
+            (
+                "a reel idle",
+                true,
+                false,
+                idle,
+                Some(450.0),
+                Some(now + ms(1000)),
+            ),
+            (
+                "a reel idle on a long hold",
+                true,
+                false,
+                idle,
+                Some(1600.0),
+                Some(now + ms(1600)),
+            ),
         ] {
             assert_eq!(
-                next_deadline(now, wallpaper, menu_open, idle_for),
+                next_deadline(now, wallpaper, menu_open, idle_for, step),
                 expected,
                 "{case}"
             );
@@ -1165,12 +1195,23 @@ mod tests {
         let due = dashboard
             .wallpaper_due()
             .expect("a moving wallpaper arms the timer");
+        let step = dashboard.drawn.step_ms.expect("the sandcastle steps");
         dashboard.tick(due - ms(1));
         assert_eq!(dashboard.wallpaper_due(), Some(due), "not due yet");
         dashboard.tick(due);
         assert!(dashboard.dirty);
-        assert_eq!(dashboard.wallpaper_due(), Some(due + ms(125)));
+        assert_eq!(
+            dashboard.wallpaper_due(),
+            Some(due + ms(step.ceil() as u64))
+        );
+        let before = Instant::now();
         dashboard.draw();
+        let fresh = dashboard.drawn.step_ms.expect("still stepping");
+        let rearmed = dashboard.wallpaper_due().expect("armed");
+        assert!(
+            rearmed >= before + ms(fresh.ceil() as u64),
+            "the frame it drew says when the next step is"
+        );
         dashboard.input(&key(KeyCode::Char('m'), KeyModifiers::NONE), due);
         dashboard.draw();
         assert!(!dashboard.drawn.animating, "the menu freezes the wallpaper");

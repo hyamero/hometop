@@ -19,7 +19,7 @@
  │    PID PROGRAM     │                                                                          │                    │
  │    409 WindowServer│ Wallpaper                                                                │                    │
  │  13613 Rex         │  Scene                   ◂ None ▸                                        │                    │
- │  56121 node        │  Mood                    ◂ Auto ▸                                        │                    │
+ │  56121 node        │  ✓ Animate                                                               │                    │
  │    565 coreaudiod  ╰──────────────────────── ↑↓ select   enter toggle   ←→ change   esc back ─╯                    │
  │    901 Google Chrome Hel… ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⢀    2.3G     6.2 │ │                                                         │
  │    902 Code Helper        ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀    500M     3.1 │ │                                                         │

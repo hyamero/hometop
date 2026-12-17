@@ -10,7 +10,7 @@ use crate::core::num::{js_sort_by, truthy};
 use crate::core::signal::{Signal, Target};
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
-use crate::menu::{menu_key, step_mood, stepped};
+use crate::menu::{menu_key, stepped};
 use crate::tabs::{AGENTS_BOX, TABS, TabId, TabSpec, box_ids};
 use crate::view::summaries::SummaryCache;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes};
@@ -1205,10 +1205,6 @@ fn plain_key(state: &mut State, key: &Key) -> bool {
     if typed && key.text == "c" {
         return next_scene(state);
     }
-    if typed && key.text == "d" {
-        step_mood(state, 1);
-        return true;
-    }
     if typed && let Some(letter) = tab_letter(&key.text) {
         return set_tab(state, letter as i64);
     }
@@ -1246,7 +1242,6 @@ pub fn shows_temps(state: &State) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wallpaper::mood::MoodSetting;
 
     fn press(state: &mut State, shortcut: &str) -> bool {
         handle_key(state, &Key::press(shortcut))
@@ -1389,23 +1384,20 @@ mod tests {
     fn c_steps_scenes_skipping_none_and_is_case_sensitive() {
         let mut state = fixture_state();
         assert!(press(&mut state, "c"));
-        assert_eq!(state.config.wallpaper.scene, "orbit");
+        assert_eq!(state.config.wallpaper.scene, "zip");
         assert!(!press(&mut state, "C"));
-        assert_eq!(state.config.wallpaper.scene, "orbit");
-        assert!(!press(&mut state, "D"));
-        assert_eq!(state.config.wallpaper.mood, MoodSetting::Auto);
-        state.config.wallpaper.scene = "hole".to_string();
+        assert_eq!(state.config.wallpaper.scene, "zip");
+        state.config.wallpaper.scene = "big-one".to_string();
         press(&mut state, "c");
-        assert_eq!(state.config.wallpaper.scene, "koi");
+        assert_eq!(state.config.wallpaper.scene, "sandcastle");
     }
 
     #[test]
-    fn ctrl_d_steps_mood() {
+    fn d_no_longer_steps_a_mood() {
         let mut state = fixture_state();
-        assert!(press(&mut state, "ctrl+d"));
-        assert_eq!(state.config.wallpaper.mood, MoodSetting::Day);
-        assert!(press(&mut state, "d"));
-        assert_eq!(state.config.wallpaper.mood, MoodSetting::Night);
+        let config = state.config.clone();
+        assert!(!press(&mut state, "d"));
+        assert_eq!(state.config, config);
     }
 
     #[test]

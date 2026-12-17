@@ -104,7 +104,7 @@ const HELP_ROWS: [(&str, &str); 16] = [
     ("⋯", "A box with no room right now"),
     ("m  esc", "Open or close this menu"),
     ("?  h", "Show this help"),
-    ("c  d", "Next wallpaper scene, mood"),
+    ("c", "Next wallpaper scene"),
     ("↑  ↓  j  k", "Select a process, agent or row"),
     ("enter", "Jump to the picked agent's terminal"),
     ("f  c", "Open or copy its folder (c on Agents)"),
@@ -429,7 +429,6 @@ mod tests {
     use crate::menu::option_rows;
     use crate::state::{MenuPage, fixture_state};
     use crate::view::testing::{App, column_of};
-    use crate::wallpaper::mood::MoodSetting;
 
     fn open(columns: u16, rows: u16) -> App {
         App::open(fixture_state(), columns, rows)
@@ -611,14 +610,17 @@ mod tests {
     }
 
     #[test]
-    fn the_options_list_the_wallpaper_scene_and_mood_and_redraw_them_when_stepped() {
+    fn the_options_list_the_wallpaper_scene_and_animation_and_redraw_them_when_changed() {
         let mut app = open(100, 40);
         app.press("m");
         app.press("o");
         let screen = app.text();
         assert!(screen.contains("Wallpaper"));
-        assert!(shows_row(&screen, "Scene", "◂ Koi pond ▸"), "{screen}");
-        assert!(shows_row(&screen, "Mood", "◂ Auto ▸"));
+        assert!(
+            shows_row(&screen, "Scene", "◂ Sandcastle · beach crew ▸"),
+            "{screen}"
+        );
+        assert!(screen.contains("✓ Animate"), "{screen}");
 
         let mut app = open(100, 40);
         open_row(&mut app, "Scene");
@@ -629,17 +631,17 @@ mod tests {
         assert!(app.text().contains("◂ None ▸"));
 
         let mut app = open(100, 40);
-        open_row(&mut app, "Mood");
-        app.press("right");
-        assert_eq!(app.state.config.wallpaper.mood, MoodSetting::Day);
-        assert!(shows_row(&app.text(), "Mood", "◂ Day ▸"));
+        open_row(&mut app, "✓ Animate");
+        app.press("enter");
+        assert!(!app.state.config.wallpaper.animate);
+        assert!(app.text().contains("☐ Animate"));
     }
 
     #[test]
     fn a_short_terminal_scrolls_the_options_to_keep_the_chosen_row_in_view() {
         let mut app = open(60, 16);
-        open_row(&mut app, "Mood");
-        assert!(shows_row(&app.text(), "Mood", "◂ Auto ▸"), "{}", app.text());
+        open_row(&mut app, "✓ Animate");
+        assert!(app.text().contains("✓ Animate"), "{}", app.text());
     }
 
     #[test]

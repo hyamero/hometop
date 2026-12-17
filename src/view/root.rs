@@ -46,10 +46,12 @@ const EMPTY_BOX: BoxSize = BoxSize {
 };
 
 /// What one draw leaves for the app loop.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drawn {
     /// The wallpaper moves, so the loop keeps ticking.
     pub animating: bool,
+    /// Milliseconds until a wallpaper that changes in steps takes its next.
+    pub step_ms: Option<f64>,
 }
 
 /// What the views keep between frames: the click targets and the tip of the last full frame, the
@@ -101,6 +103,7 @@ impl Ui {
             let shown = self.wallpaper.draw(buf, window, state, look);
             return Drawn {
                 animating: shown.moving,
+                step_ms: shown.step_ms,
             };
         }
         let screen = buf.area;
@@ -138,6 +141,7 @@ impl Ui {
             title_gap: false,
         };
         let layout = draw_boxes(&mut out, area, state, look);
+        let mut step_ms = None;
         let animating = out.window.is_some_and(|rect| {
             let window = Window {
                 rect,
@@ -147,6 +151,7 @@ impl Ui {
             out.clicks.on(rect, Action::NextScene);
             let shown = self.wallpaper.draw(out.buf, window, state, look);
             out.greeted |= shown.greeted;
+            step_ms = shown.step_ms;
             shown.moving
         });
         let (greeted, window) = (out.greeted, out.window);
@@ -169,7 +174,7 @@ impl Ui {
             Some(window) if animating && !self.hover.shown() => self.still.keep(buf, window),
             _ => self.still.invalidate(),
         }
-        Drawn { animating }
+        Drawn { animating, step_ms }
     }
 
     /// Whether a pointer at `at` changes what is drawn: a view under it follows the pointer.

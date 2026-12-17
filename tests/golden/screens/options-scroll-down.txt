@@ -12,7 +12,7 @@
  ││                                                                          ││
  ││ Wallpaper                                                                ││
  ││  Scene                   ◂ None ▸                                        ││
- ││  Mood                    ◂ Auto ▸                                        ││
+ ││  ✓ Animate                                                               ││
  ╰╰──────────────────────── ↑↓ select   enter toggle   ←→ change   esc back ─╯╯
  ¹mac  ²agents  ³tokens  ⁴github⋯  ⁶proc⋯  ⁷servers⋯     m menu  ? help  q quit
 636363*9 525252*2 636363*1 294a31*1 636363*8 393939*1 294a31*1 393939*7 294a31*1 393939*6 525252*11 393939*31 525252*1

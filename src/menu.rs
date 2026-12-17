@@ -3,7 +3,6 @@ use crate::core::types::ToolId;
 use crate::keys::{Key, matches_shortcut};
 use crate::state::{MenuPage, MenuState, State, shows_temps};
 use crate::wallpaper::catalog::scene_choices;
-use crate::wallpaper::mood::MoodSetting;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MainTarget {
@@ -46,7 +45,7 @@ pub enum OptionAction {
     ToggleTemps,
     Interval,
     Scene,
-    Mood,
+    ToggleAnimate,
 }
 
 #[derive(Clone, Debug)]
@@ -94,19 +93,6 @@ fn step_scene(state: &mut State, direction: i64) {
     state.config.wallpaper.scene = stepped(&ids, &state.config.wallpaper.scene, direction);
 }
 
-pub fn step_mood(state: &mut State, direction: i64) {
-    state.config.wallpaper.mood =
-        stepped(&MoodSetting::ALL, &state.config.wallpaper.mood, direction);
-}
-
-fn capitalize(value: &str) -> String {
-    let mut chars = value.chars();
-    chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
-}
-
 fn choice(value: &str) -> String {
     format!("◂ {value} ▸")
 }
@@ -117,7 +103,9 @@ pub fn apply(state: &mut State, action: OptionAction, direction: i64) {
         OptionAction::ToggleTemps => state.config.temps = Some(!shows_temps(state)),
         OptionAction::Interval => step_interval(state, direction),
         OptionAction::Scene => step_scene(state, direction),
-        OptionAction::Mood => step_mood(state, direction),
+        OptionAction::ToggleAnimate => {
+            state.config.wallpaper.animate = !state.config.wallpaper.animate;
+        }
     }
 }
 
@@ -147,10 +135,20 @@ pub fn option_rows(state: &State) -> Vec<OptionRow> {
             }
         })
         .collect();
-    let scene_name = scene_choices(&state.scenes)
+    let scene = scene_choices(&state.scenes)
         .into_iter()
-        .find(|scene| scene.id == state.config.wallpaper.scene)
-        .map_or_else(|| state.config.wallpaper.scene.clone(), |scene| scene.name);
+        .find(|scene| scene.id == state.config.wallpaper.scene);
+    let scene_name = scene.as_ref().map_or_else(
+        || state.config.wallpaper.scene.clone(),
+        |scene| scene.name.clone(),
+    );
+    let mut scene_description = paragraphs(&[
+        "The scene in the mac box's window.",
+        "It shows beside the meters on the Overview, with your greeting over it. Your own scripts in ~/.config/hometop/wallpapers appear here too.",
+    ]);
+    if let Some(scene) = scene.filter(|scene| !scene.caption.is_empty()) {
+        scene_description.push(format!("{} — {}", scene.name, scene.caption));
+    }
     rows.push(OptionRow {
         section: "System",
         label: format!("{} Show temperatures", tick_mark(shows_temps(state))),
@@ -177,23 +175,20 @@ pub fn option_rows(state: &State) -> Vec<OptionRow> {
         section: "Wallpaper",
         label: "Scene".to_string(),
         value: choice(&scene_name),
-        description: paragraphs(&[
-            "The scene in the mac box's window.",
-            "It shows beside the meters on the Overview, with your greeting over it. Your own scripts in ~/.config/hometop/wallpapers appear here too.",
-        ]),
+        description: scene_description,
         press: OptionAction::Scene,
         step: Some(OptionAction::Scene),
     });
     rows.push(OptionRow {
         section: "Wallpaper",
-        label: "Mood".to_string(),
-        value: choice(&capitalize(state.config.wallpaper.mood.as_str())),
+        label: format!("{} Animate", tick_mark(state.config.wallpaper.animate)),
+        value: String::new(),
         description: paragraphs(&[
-            "Day or night in the wallpaper.",
-            "Auto follows your clock. Day and night hold one or the other.",
+            "Let the scene move.",
+            "Off, it holds its first frame and the window never redraws on its own.",
         ]),
-        press: OptionAction::Mood,
-        step: Some(OptionAction::Mood),
+        press: OptionAction::ToggleAnimate,
+        step: None,
     });
     rows
 }
@@ -285,7 +280,6 @@ mod tests {
     use super::*;
     use crate::core::types::ToolId;
     use crate::state::{MenuPage, fixture_state, handle_key};
-    use crate::wallpaper::mood::MoodSetting;
 
     fn press(state: &mut State, keys: &[&str]) {
         for name in keys {
@@ -406,13 +400,35 @@ mod tests {
     }
 
     #[test]
-    fn the_options_list_the_wallpaper_scene_and_mood() {
+    fn the_options_list_the_wallpaper_scene_with_its_caption_and_animation() {
         let state = fixture_state();
-        assert_eq!(value_of(&state, "Scene"), "◂ Koi pond ▸");
-        assert_eq!(value_of(&state, "Mood"), "◂ Auto ▸");
-        let sections: Vec<&str> = option_rows(&state).iter().map(|row| row.section).collect();
+        assert_eq!(value_of(&state, "Scene"), "◂ Sandcastle · beach crew ▸");
+        let rows = option_rows(&state);
+        let scene = rows.iter().find(|row| row.label == "Scene").expect("scene");
+        assert_eq!(
+            scene.description.last().map(String::as_str),
+            Some("Sandcastle · beach crew — racing the tide · the crabs run the site")
+        );
+        let sections: Vec<&str> = rows.iter().map(|row| row.section).collect();
         assert_eq!(&sections[sections.len() - 2..], ["Wallpaper"; 2]);
-        assert!(option_rows(&state).iter().all(|row| row.label != "Fish"));
+        assert!(
+            rows.iter()
+                .all(|row| row.label != "Fish" && row.label != "Mood")
+        );
+    }
+
+    #[test]
+    fn the_animate_row_toggles_the_wallpapers_animation() {
+        let mut state = fixture_state();
+        open_row(&mut state, "✓ Animate");
+        press(&mut state, &["enter"]);
+        assert!(!state.config.wallpaper.animate);
+        assert_eq!(
+            option_rows(&state).last().map(|row| row.label.as_str()),
+            Some("☐ Animate")
+        );
+        press(&mut state, &["enter"]);
+        assert!(state.config.wallpaper.animate);
     }
 
     #[test]
@@ -420,36 +436,20 @@ mod tests {
         let mut state = fixture_state();
         open_row(&mut state, "Scene");
         press(&mut state, &["right"]);
-        assert_eq!(state.config.wallpaper.scene, "orbit");
+        assert_eq!(state.config.wallpaper.scene, "zip");
         press(&mut state, &["left", "left"]);
         assert_eq!(state.config.wallpaper.scene, "none");
         assert_eq!(value_of(&state, "Scene"), "◂ None ▸");
         press(&mut state, &["left"]);
-        assert_eq!(state.config.wallpaper.scene, "hole");
-    }
-
-    #[test]
-    fn the_mood_steps_auto_day_night() {
-        let mut state = fixture_state();
-        open_row(&mut state, "Mood");
-        let seen: Vec<MoodSetting> = (0..3)
-            .map(|_| {
-                press(&mut state, &["right"]);
-                state.config.wallpaper.mood
-            })
-            .collect();
-        assert_eq!(
-            seen,
-            [MoodSetting::Day, MoodSetting::Night, MoodSetting::Auto]
-        );
+        assert_eq!(state.config.wallpaper.scene, "big-one");
     }
 
     #[test]
     fn enter_on_a_step_row_steps_forward() {
         let mut state = fixture_state();
-        open_row(&mut state, "Mood");
+        open_row(&mut state, "Scene");
         press(&mut state, &["enter"]);
-        assert_eq!(state.config.wallpaper.mood, MoodSetting::Day);
+        assert_eq!(state.config.wallpaper.scene, "zip");
     }
 
     #[test]
@@ -483,12 +483,5 @@ mod tests {
         assert_eq!(stepped(&[1, 2, 3], &1, -1), 3);
         assert_eq!(stepped(&[1, 2, 3], &9, 1), 2);
         assert_eq!(stepped(&[] as &[i32], &9, 1), 9);
-    }
-
-    #[test]
-    fn step_mood_goes_around() {
-        let mut state = fixture_state();
-        step_mood(&mut state, -1);
-        assert_eq!(state.config.wallpaper.mood, MoodSetting::Night);
     }
 }

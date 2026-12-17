@@ -2,7 +2,6 @@
 
 use hometop::view::Ui;
 use hometop::wallpaper::canvas::Canvas;
-use hometop::wallpaper::mood::Mood;
 use hometop::wallpaper::scenes::Scene;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -48,7 +47,7 @@ impl Scene for Plain {
     fn name(&self) -> &str {
         "plain"
     }
-    fn draw(&mut self, canvas: &mut Canvas, seconds: f64, _mood: Mood) {
+    fn draw(&mut self, canvas: &mut Canvas, seconds: f64) {
         canvas.fill(0x336699 + (seconds * 10.0) as u32);
     }
 }
