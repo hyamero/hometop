@@ -206,6 +206,15 @@ mod tests {
         (poller, runs)
     }
 
+    /// Waits for the run under way to end, since a wake during a run is dropped.
+    fn wait_until_resting(poller: &Poller) {
+        let deadline = Instant::now() + PATIENCE;
+        while poller.shared.lock().running {
+            assert!(Instant::now() < deadline, "the run never ended");
+            thread::sleep(ms(1));
+        }
+    }
+
     #[test]
     fn runs_at_once_then_after_the_delay() {
         let (poller, runs) = counting(ms(30), None, false);
@@ -219,6 +228,7 @@ mod tests {
     fn wake_runs_now() {
         let (poller, runs) = counting(HOUR, None, false);
         runs.recv_timeout(PATIENCE).expect("first run");
+        wait_until_resting(&poller);
         let asked = Instant::now();
         poller.wake();
         let ran = runs.recv_timeout(PATIENCE).expect("woken run");
@@ -234,6 +244,7 @@ mod tests {
         poller.wake();
         release.send(()).expect("release");
         assert!(runs.recv_timeout(ms(200)).is_err(), "the wake was dropped");
+        wait_until_resting(&poller);
         poller.wake();
         runs.recv_timeout(PATIENCE)
             .expect("a wake after the run runs");
