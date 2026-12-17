@@ -481,9 +481,11 @@ const PROC_ROWS_LEAST: i32 = FRAME_ROWS + 1 + 10;
 const TOKENS_ROWS_LEAST: i32 = 6;
 
 /// As tall as the agents box beside it, or every row the tab has spare when the row below it is
-/// hidden.
-fn tokens_size(state: &State) -> BoxSize {
-    let below = shows_box(state, "proc") || shows_box(state, SERVERS_BOX);
+/// hidden or dropped for space.
+fn tokens_size(state: &State, dropped: &[&str]) -> BoxSize {
+    let below = ["proc", SERVERS_BOX]
+        .into_iter()
+        .any(|id| shows_box(state, id) && !dropped.contains(&id));
     BoxSize {
         min_rows: TOKENS_ROWS_LEAST,
         min_columns: 30,
@@ -502,6 +504,7 @@ pub struct Overview<'a> {
     state: &'a State,
     tools: Vec<ToolId>,
     look: &'a Inks,
+    dropped: Vec<&'static str>,
 }
 
 impl<'a> Overview<'a> {
@@ -510,6 +513,7 @@ impl<'a> Overview<'a> {
             state,
             tools: visible_tools(state),
             look,
+            dropped: Vec::new(),
         }
     }
 }
@@ -520,7 +524,7 @@ impl BoxViews for Overview<'_> {
         let size = match id {
             "mac" => mac_size(state, columns),
             "agents" => glance_size(state, &self.tools),
-            "tokens" => tokens_size(state),
+            "tokens" => tokens_size(state, &self.dropped),
             "proc" => BoxSize {
                 min_rows: PROC_ROWS_LEAST,
                 min_columns: 34,
@@ -569,6 +573,10 @@ impl BoxViews for Overview<'_> {
     fn title_gap(&self, id: &str) -> bool {
         id != "mac"
     }
+
+    fn size_without(&mut self, dropped: &[&'static str]) {
+        self.dropped = dropped.to_vec();
+    }
 }
 
 #[cfg(test)]
@@ -591,6 +599,18 @@ mod tests {
     fn followed_by(text: &str, from: &str, next: &str) -> bool {
         text.match_indices(from)
             .any(|(at, _)| text[at + from.len()..].trim_start().starts_with(next))
+    }
+
+    #[test]
+    fn with_the_process_row_dropped_for_space_the_boxes_above_take_its_rows() {
+        for rows in 24..70 {
+            let mut state = fixture_state();
+            state.config.wallpaper.scene = "none".to_string();
+            let screen = App::open(state, 120, rows).screen();
+            let body = &screen[..screen.len() - 1];
+            let blank = body.iter().rev().take_while(|line| line.trim().is_empty());
+            assert_eq!(blank.count(), 0, "{rows} rows:\n{}", screen.join("\n"));
+        }
     }
 
     #[test]

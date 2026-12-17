@@ -61,6 +61,11 @@ fn limits_gap(limits: i32) -> i32 {
     i32::from(limits > 0)
 }
 
+/// The session rows a short screen keeps, which the gap above the limits never takes.
+fn least_sessions(sessions: i32) -> i32 {
+    sessions.clamp(1, SESSIONS_LEAST)
+}
+
 /// As tall as its sessions and limits, so the tokens chart beside it stays short; it grows to
 /// list more sessions only when the tab has rows no other box wants.
 pub fn glance_size(state: &State, tools: &[ToolId]) -> BoxSize {
@@ -68,7 +73,7 @@ pub fn glance_size(state: &State, tools: &[ToolId]) -> BoxSize {
     let sessions = agent_order(state).len() as i32;
     let rows = |sessions: i32| FRAME_ROWS + sessions.max(1) + limits_gap(limits) + limits;
     BoxSize {
-        min_rows: FRAME_ROWS + sessions.clamp(1, SESSIONS_LEAST) + limits,
+        min_rows: FRAME_ROWS + least_sessions(sessions) + limits,
         min_columns: 30,
         rows: Rows::Fixed(rows(sessions.min(SESSIONS_MOST))),
         max_rows: Some(rows(sessions)),
@@ -279,7 +284,8 @@ pub fn draw_glance(
     let limits = limit_lines(state, tools);
     let rows = i32::from(inner.height);
     let limit_rows = (limits.len() as i32).min(rows - 1).max(0);
-    let gap = i32::from(limit_rows > 0 && rows - limit_rows > 1);
+    let session_rows = least_sessions(agent_order(state).len() as i32);
+    let gap = i32::from(limit_rows > 0 && rows - limit_rows > session_rows);
     let sessions = Rect {
         height: (rows - limit_rows - gap).max(0) as u16,
         ..inner
@@ -490,5 +496,20 @@ mod tests {
         let screen = overview(with_agents(SIX), 80, 24).text();
         assert!(screen.contains("²agents"), "{screen}");
         assert!(screen.contains("hometop"), "{screen}");
+    }
+
+    #[test]
+    fn however_short_the_screen_the_box_lists_its_least_sessions() {
+        for rows in 20..60 {
+            let screen = overview(with_agents(SIX), 120, rows).text();
+            if screen.contains("┤²agents├") {
+                let counted = usize::from(screen.contains("more on the Agents tab"));
+                let session_rows = session_lines(&screen) + counted;
+                assert!(
+                    session_rows >= SESSIONS_LEAST as usize,
+                    "{rows} rows:\n{screen}"
+                );
+            }
+        }
     }
 }

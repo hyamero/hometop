@@ -238,10 +238,11 @@ fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 
     }
 }
 
-fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
-    let views = tab_boxes(state, look);
-    let spec = tab_spec(state);
-    let hidden = hidden_boxes(state);
+fn lay_out(
+    area: Rect,
+    state: &State,
+    views: &Option<Box<dyn BoxViews + '_>>,
+) -> (Layout<'static>, bool) {
     let sizer = |id: &str, columns: i32| {
         views
             .as_ref()
@@ -249,7 +250,19 @@ fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layo
             .unwrap_or(EMPTY_BOX)
     };
     let gapped = |id: &str| views.as_ref().is_some_and(|views| views.title_gap(id));
-    let (layout, title_gaps) = layout_with_title_gaps(area, spec, &hidden, sizer, gapped);
+    layout_with_title_gaps(area, tab_spec(state), &hidden_boxes(state), sizer, gapped)
+}
+
+fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
+    let mut views = tab_boxes(state, look);
+    let first = lay_out(area, state, &views);
+    let (layout, title_gaps) = match views.as_mut() {
+        Some(boxes) if !first.0.dropped.is_empty() => {
+            boxes.size_without(&first.0.dropped);
+            lay_out(area, state, &views)
+        }
+        _ => first,
+    };
     let ids = box_ids(state.tab);
     for placed in &layout.placed {
         let number = ids

@@ -272,11 +272,15 @@ impl WallpaperView {
                 .as_ref()
                 .is_some_and(|lines| draw_greeting(buf, rect, picture, lines))
         };
-        if window.frozen && fits {
-            let picture = Picture {
-                pixels: self.steady.shown(),
-                fit,
+        if window.frozen
+            && let Some(canvas) = self.canvas.as_ref().filter(|_| fits)
+        {
+            let pixels = if scene.steadied() {
+                self.steady.shown()
+            } else {
+                &canvas.pixels
             };
+            let picture = Picture { pixels, fit };
             show(buf, rect, &picture);
             let greeted = greet(buf, &picture);
             return Shown {
@@ -291,7 +295,11 @@ impl WallpaperView {
                 slot.insert(Canvas::new(width, height))
             }
         };
-        let started_at = *self.started_at.get_or_insert(state.now);
+        let started_at = *self.started_at.insert(
+            self.started_at
+                .filter(|&at| at <= state.now)
+                .unwrap_or(state.now),
+        );
         let animate = state.config.wallpaper.animate;
         let seconds = if animate {
             (state.now - started_at) / 1000.0
@@ -456,6 +464,26 @@ mod tests {
         };
         view.draw(&mut buf, window, &state, crate::view::palette::inks());
         (buf, size.get())
+    }
+
+    #[test]
+    fn a_frozen_reel_keeps_showing_its_last_frame_behind_the_menu() {
+        let mut view = WallpaperView::default();
+        let mut state = fixture_state();
+        state.config.wallpaper.scene = "zip".to_string();
+        let rect = Rect::new(0, 0, COLUMNS_AT_120, ROWS_AT_120);
+        let draw = |view: &mut WallpaperView, frozen: bool| {
+            let mut buf = Buffer::empty(rect);
+            let window = Window {
+                rect,
+                frozen,
+                greeting: Greeting::None,
+            };
+            view.draw(&mut buf, window, &state, crate::view::palette::inks());
+            buf
+        };
+        let live = draw(&mut view, false);
+        assert_eq!(draw(&mut view, true), live);
     }
 
     #[test]
@@ -636,6 +664,14 @@ mod tests {
         app.state.now += 100.0;
         app.tick();
         assert_eq!(app.drawn.step_ms, Some(350.0));
+    }
+
+    #[test]
+    fn a_clock_set_back_restarts_the_reel_instead_of_stalling_it() {
+        let mut app = open_scene("kage");
+        app.state.now -= 3_600_000.0;
+        app.tick();
+        assert_eq!(app.drawn.step_ms, Some(450.0));
     }
 
     #[test]

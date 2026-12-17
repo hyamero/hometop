@@ -99,7 +99,7 @@ pub fn default_config() -> Config {
 
 /// Scenes taken out of the built-in set: the 0.1 scenes, those the planet set replaced, then the
 /// day and night paintings the drawn reels replaced. Their users move to the default scene.
-const RETIRED_SCENES: [&str; 27] = [
+const RETIRED_SCENES: [&str; 29] = [
     "nebula",
     "ridgeline",
     "meadow",
@@ -123,8 +123,10 @@ const RETIRED_SCENES: [&str; 27] = [
     "ringed",
     "red",
     "launch",
+    "ice",
     "lava",
     "spore",
+    "twin",
     "storm",
     "hole",
 ];
@@ -435,7 +437,8 @@ mod tests {
             (
                 "a day and night painting",
                 &[
-                    "koi", "orbit", "ringed", "red", "launch", "lava", "spore", "storm", "hole",
+                    "koi", "orbit", "ringed", "red", "launch", "ice", "lava", "spore", "twin",
+                    "storm", "hole",
                 ][..],
                 Some("sandcastle"),
             ),

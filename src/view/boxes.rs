@@ -141,6 +141,10 @@ pub trait BoxViews {
     fn title_gap(&self, _id: &str) -> bool {
         true
     }
+
+    /// Told the boxes a first layout had no room for, so the rest can size to the screen they
+    /// actually share.
+    fn size_without(&mut self, _dropped: &[&'static str]) {}
 }
 
 /// The columns between two boxes in a row.
