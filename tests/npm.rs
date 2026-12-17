@@ -106,12 +106,23 @@ fn launcher_runs_the_binary() {
             "{package}"
         );
         let readme = fs::read_to_string(dist.join(package).join("README.md")).unwrap();
+        let relative = [
+            "](.github/",
+            "\".github/",
+            "](docs/",
+            "](CONTRIBUTING.md)",
+            "](LICENSE)",
+        ];
         assert!(
-            !readme.contains("](.github/")
+            relative.iter().all(|link| !readme.contains(link))
                 && readme.contains(
                     "](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/"
-                ),
-            "{package} README keeps repo-relative images"
+                )
+                && readme.contains(
+                    "srcset=\"https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/"
+                )
+                && readme.contains("](https://github.com/hyamero/hometop/blob/main/docs/wallpapers.md)"),
+            "{package} README keeps repo-relative images or links"
         );
     }
     let mut tarball_args = vec!["install".to_owned()];

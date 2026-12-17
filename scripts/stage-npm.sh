@@ -35,11 +35,14 @@ for pair in "$@"; do
 done
 cp -R "$root/npm/hometop" "$out/hometop"
 
+raw=https://raw.githubusercontent.com/hyamero/hometop/main
+blob=https://github.com/hyamero/hometop/blob/main
 for dir in "$out"/*; do
   for file in LICENSE NOTICE THIRD_PARTY_NOTICES; do
     cp "$root/$file" "$dir/$file"
   done
-  # npmjs.com can't resolve repo-relative images, so point them at main.
-  sed 's#](\.github/assets/#](https://raw.githubusercontent.com/hyamero/hometop/main/.github/assets/#g' \
+  # npmjs.com can't resolve repo-relative images or links, so point them at main.
+  sed -E -e "s#(\]\(|\")\.github/assets/#\1$raw/.github/assets/#g" \
+    -e "s#\]\(([A-Za-z][A-Za-z/_.-]*\.md|LICENSE)\)#]($blob/\1)#g" \
     "$root/README.md" >"$dir/README.md"
 done

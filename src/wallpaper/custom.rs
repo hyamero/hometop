@@ -1165,10 +1165,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_readme_example_loads_and_paints_every_pixel() {
-        let readme = include_str!("../../README.md");
-        let start = readme.find("```lua\n").expect("lua example") + "```lua\n".len();
-        let example = &readme[start..start + readme[start..].find("```").expect("end")];
+    fn the_documented_example_loads_and_paints_every_pixel() {
+        let docs = include_str!("../../docs/wallpapers.md");
+        let start = docs.find("```lua\n").expect("lua example") + "```lua\n".len();
+        let example = &docs[start..start + docs[start..].find("```").expect("end")];
         let dir = crate::core::test_dir("wallpaper");
         script(&dir, "example.luau", example);
         let mut scene = only(&dir, &mut Library::default());
