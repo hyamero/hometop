@@ -32,8 +32,9 @@ limit meters), `³tokens` (tokens per day, as tall as the agents box),
 `⁴github` (the contribution grid, with today, the week, streaks and the busiest
 day beside it when there's room), `⁶proc` (the process list) and `⁷servers`
 (the dev servers listening and the git worktrees, with which agent started or
-works in each). `⁵` hides the wallpaper. A short terminal first crops the
-wallpaper and tightens the mac box, then gives up the process and servers row.
+works in each). `⁵` hides the wallpaper. A short terminal first gives up the
+process and servers row to keep the wallpaper whole, then lists fewer agent
+sessions, and only then crops the wallpaper.
 
 ![The Overview tab](.github/assets/overview.png)
 

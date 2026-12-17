@@ -20,7 +20,7 @@ use crate::view::agents::glance::{draw_glance, glance_size};
 use crate::view::agents::workspace::{draw_workspace, workspace_size};
 use crate::view::ai::draw_token_chart;
 use crate::view::banner::{BANNER_ROWS, draw_banner};
-use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
+use crate::view::boxes::{BoxSize, BoxViews, Layout, Rows, Surface};
 use crate::view::chart::ChartStyle;
 use crate::view::frame::{BoxTitle, Segment};
 use crate::view::machine::{
@@ -480,12 +480,18 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
 const PROC_ROWS_LEAST: i32 = FRAME_ROWS + 1 + 10;
 const TOKENS_ROWS_LEAST: i32 = 6;
 
+const ROW_BELOW: [&str; 2] = ["proc", SERVERS_BOX];
+
+fn row_below_shows(state: &State, dropped: &[&str]) -> bool {
+    ROW_BELOW
+        .into_iter()
+        .any(|id| shows_box(state, id) && !dropped.contains(&id))
+}
+
 /// As tall as the agents box beside it, or every row the tab has spare when the row below it is
 /// hidden or dropped for space.
 fn tokens_size(state: &State, dropped: &[&str]) -> BoxSize {
-    let below = ["proc", SERVERS_BOX]
-        .into_iter()
-        .any(|id| shows_box(state, id) && !dropped.contains(&id));
+    let below = row_below_shows(state, dropped);
     BoxSize {
         min_rows: TOKENS_ROWS_LEAST,
         min_columns: 30,
@@ -523,7 +529,17 @@ impl BoxViews for Overview<'_> {
         let state = self.state;
         let size = match id {
             "mac" => mac_size(state, columns),
-            "agents" => glance_size(state, &self.tools),
+            "agents" => {
+                let size = glance_size(state, &self.tools);
+                if row_below_shows(state, &self.dropped) {
+                    size
+                } else {
+                    BoxSize {
+                        rows: Rows::Fixed(size.min_rows),
+                        ..size
+                    }
+                }
+            }
             "tokens" => tokens_size(state, &self.dropped),
             "proc" => BoxSize {
                 min_rows: PROC_ROWS_LEAST,
@@ -577,6 +593,22 @@ impl BoxViews for Overview<'_> {
     fn size_without(&mut self, dropped: &[&'static str]) {
         self.dropped = dropped.to_vec();
     }
+
+    /// The wallpaper outranks the process and servers row: a screen too short for both gives up
+    /// the row.
+    fn uncrop(&self, layout: &Layout) -> &'static [&'static str] {
+        let placed = |id: &str| layout.placed.iter().find(|placed| placed.id == id);
+        let cropped = placed("mac").is_some_and(|mac| {
+            let size = mac_size(self.state, i32::from(mac.rect.width));
+            matches!(size.rows, Rows::Fixed(rows) if i32::from(mac.rect.height) < rows)
+        });
+        let below = ROW_BELOW.into_iter().any(|id| placed(id).is_some());
+        if cropped && shows_wallpaper(self.state) && below {
+            &ROW_BELOW
+        } else {
+            &[]
+        }
+    }
 }
 
 #[cfg(test)]
@@ -610,6 +642,28 @@ mod tests {
             let body = &screen[..screen.len() - 1];
             let blank = body.iter().rev().take_while(|line| line.trim().is_empty());
             assert_eq!(blank.count(), 0, "{rows} rows:\n{}", screen.join("\n"));
+        }
+    }
+
+    fn wallpaper_rows(screen: &[String]) -> usize {
+        screen
+            .iter()
+            .filter(|line| line.matches('▀').count() > 40)
+            .count()
+    }
+
+    #[test]
+    fn the_process_row_shows_only_beside_the_whole_wallpaper() {
+        let whole = wallpaper_rows(&App::open(fixture_state(), 120, 80).screen());
+        for rows in 30..80 {
+            let screen = App::open(fixture_state(), 120, rows).screen();
+            let proc = screen.iter().any(|line| line.contains("┤⁶proc├"));
+            let shown = wallpaper_rows(&screen);
+            assert!(
+                shown == whole || (!proc && rows < 40),
+                "{rows} rows, {shown} of {whole} wallpaper rows:\n{}",
+                screen.join("\n")
+            );
         }
     }
 
@@ -722,7 +776,7 @@ mod tests {
             title.contains("┤932 this year · longest streak 2 · busiest 27 Dec├"),
             "{title}"
         );
-        let mon = &lines[top + 3];
+        let mon = &lines[position(&lines, top, |line| line.contains(" mon "))];
         assert!(!mon.contains("today"), "{mon}");
         let label = column_of(mon, mon.find("mon").expect("mon"));
         let left = label - 2;

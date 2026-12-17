@@ -33,14 +33,14 @@ pub const ACCOUNT: &str = "octo";
 pub const HOME: &str = "/Users/octo";
 
 /// The demo's wallpaper, whatever the owner's config picks.
-pub const SCENE: &str = "lava-forge";
+pub const SCENE: &str = "orbit-dock";
 
 const TICK: Duration = Duration::from_secs(1);
 const AGENTS_EVERY: i64 = 2;
 const LIMITS_EVERY: i64 = 10;
 const WORKTREES_EVERY: i64 = 60;
 
-/// The dashboard as it opens in the demo: default settings but the lava forge, every tool
+/// The dashboard as it opens in the demo: default settings but the orbit dock, every tool
 /// found, and two minutes of history already drawn. `name` is `HOMETOP_NAME`, which still names the owner.
 pub fn state(origin: f64, name: Option<String>) -> State {
     let owner = Owner {

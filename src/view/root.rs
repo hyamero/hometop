@@ -1,5 +1,7 @@
 //! The whole screen: the header, the current tab's boxes, the hint bar, and the tip.
 
+use std::collections::HashSet;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -241,6 +243,7 @@ fn tab_boxes<'a>(state: &'a State, look: &'a Inks) -> Option<Box<dyn BoxViews + 
 fn lay_out(
     area: Rect,
     state: &State,
+    hidden: &HashSet<&str>,
     views: &Option<Box<dyn BoxViews + '_>>,
 ) -> (Layout<'static>, bool) {
     let sizer = |id: &str, columns: i32| {
@@ -250,19 +253,27 @@ fn lay_out(
             .unwrap_or(EMPTY_BOX)
     };
     let gapped = |id: &str| views.as_ref().is_some_and(|views| views.title_gap(id));
-    layout_with_title_gaps(area, tab_spec(state), &hidden_boxes(state), sizer, gapped)
+    layout_with_title_gaps(area, tab_spec(state), hidden, sizer, gapped)
 }
 
 fn draw_boxes(out: &mut Surface, area: Rect, state: &State, look: &Inks) -> Layout<'static> {
     let mut views = tab_boxes(state, look);
-    let first = lay_out(area, state, &views);
-    let (layout, title_gaps) = match views.as_mut() {
-        Some(boxes) if !first.0.dropped.is_empty() => {
-            boxes.size_without(&first.0.dropped);
-            lay_out(area, state, &views)
+    let mut hidden = hidden_boxes(state);
+    let first = lay_out(area, state, &hidden, &views);
+    let uncrop = views
+        .as_ref()
+        .map_or(&[][..], |boxes| boxes.uncrop(&first.0));
+    let mut dropped = first.0.dropped.clone();
+    dropped.extend(uncrop);
+    let (mut layout, title_gaps) = match views.as_mut() {
+        Some(boxes) if !dropped.is_empty() => {
+            boxes.size_without(&dropped);
+            hidden.extend(uncrop);
+            lay_out(area, state, &hidden, &views)
         }
         _ => first,
     };
+    layout.dropped.extend(uncrop);
     let ids = box_ids(state.tab);
     for placed in &layout.placed {
         let number = ids
