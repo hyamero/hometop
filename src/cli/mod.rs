@@ -197,6 +197,21 @@ pub fn run(command: Command, env: &Env, out: &mut dyn Write) -> Result<(), Strin
         Command::WallpaperSet(id) => wallpaper::set(env, &id, out),
         Command::WallpaperGuide => wallpaper::guide(env, out),
     }
+    .map_err(|error| printable(&error))
+}
+
+/// `text` with every control character but the line break shown as U+FFFD, so a script's name
+/// or error can't send the terminal escape sequences.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 fn write_failed(error: std::io::Error) -> String {
@@ -221,6 +236,14 @@ mod tests {
 
     fn error(line: &str) -> String {
         parsed(line).expect_err(line)
+    }
+
+    #[test]
+    fn control_characters_never_reach_the_terminal() {
+        assert_eq!(
+            printable("a\x1b]0;x\x07b\nc\u{9b}"),
+            "a\u{fffd}]0;x\u{fffd}b\nc\u{fffd}"
+        );
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use super::{DEFAULT_COLUMNS, Preview, write_failed};
+use super::{DEFAULT_COLUMNS, Preview, printable, write_failed};
 use crate::config::{config_path, load_config, save_config, wallpapers_dir};
 use crate::core::paths::Env;
 use crate::core::png;
@@ -103,7 +103,7 @@ pub fn list(env: &Env, json: bool, out: &mut dyn Write) -> Result<(), String> {
         let text = serde_json::to_string_pretty(&entries).map_err(|error| error.to_string())?;
         return writeln!(out, "{text}").map_err(write_failed);
     }
-    out.write_all(list_text(&entries).as_bytes())
+    out.write_all(printable(&list_text(&entries)).as_bytes())
         .map_err(write_failed)
 }
 
@@ -266,7 +266,9 @@ pub fn check(env: &Env, target: &str, out: &mut dyn Write) -> Result<(), String>
     }
     let dir = wallpapers_dir(env);
     let path = script_path(&dir, target);
-    let report = |out: &mut dyn Write, line: String| writeln!(out, "{line}").map_err(write_failed);
+    let report = |out: &mut dyn Write, line: String| {
+        writeln!(out, "{}", printable(&line)).map_err(write_failed)
+    };
     report(out, format!("checking {}", path.display()))?;
     let started = Instant::now();
     let mut scene = load_script(&path)?;
@@ -401,8 +403,7 @@ pub fn preview(env: &Env, preview: &Preview, out: &mut dyn Write) -> Result<(), 
     let image = scaled(&window, scale);
     std::fs::write(file, png::encode(window.columns * scale, &image))
         .map_err(|error| format!("can't write {}: {error}", file.display()))?;
-    writeln!(
-        out,
+    let wrote = format!(
         "wrote {}: {}×{} pixels, {} at {} s, its {}×{} canvas as a {}-column window shows it",
         file.display(),
         window.columns * scale,
@@ -412,8 +413,8 @@ pub fn preview(env: &Env, preview: &Preview, out: &mut dyn Write) -> Result<(), 
         canvas.width,
         canvas.height,
         window.columns
-    )
-    .map_err(write_failed)
+    );
+    writeln!(out, "{}", printable(&wrote)).map_err(write_failed)
 }
 
 /// The window as a truecolor terminal shows it: an upper half block per cell, its top pixel the
@@ -475,15 +476,15 @@ pub fn set(env: &Env, id: &str, out: &mut dyn Write) -> Result<(), String> {
     let mut config = load_config(&path);
     let was = std::mem::replace(&mut config.wallpaper.scene, id.clone());
     if was == id {
-        return writeln!(out, "the wallpaper is already {id}").map_err(write_failed);
+        let already = format!("the wallpaper is already {id}");
+        return writeln!(out, "{}", printable(&already)).map_err(write_failed);
     }
     save_config(&path, &config)
         .map_err(|error| format!("can't save {}: {error}", path.display()))?;
-    writeln!(
-        out,
+    let changed = format!(
         "wallpaper: {was} → {id}\nhometop shows it the next time it starts; an open one keeps its own pick until then"
-    )
-    .map_err(write_failed)
+    );
+    writeln!(out, "{}", printable(&changed)).map_err(write_failed)
 }
 
 #[cfg(test)]
@@ -686,6 +687,28 @@ mod tests {
             .unwrap();
         assert!(bad["error"].is_string());
         assert_eq!(entries.last().unwrap()["id"], "none");
+    }
+
+    #[test]
+    fn a_scripts_name_and_error_cannot_send_escape_sequences() {
+        let env = env();
+        write_script(
+            &env,
+            "sly",
+            "return { name = '\\27]0;owned\\7', draw = function() error('\\27[2J') end }\n",
+        );
+        let (printed, checked) = output(|out| check(&env, "sly", out));
+        let error = super::super::run(
+            super::super::Command::WallpaperCheck("sly".into()),
+            &env,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(checked.is_err());
+        assert!(!printed.contains('\x1b'), "{printed:?}");
+        assert!(!error.contains('\x1b'), "{error:?}");
+        let (printed, _) = output(|out| list(&env, false, out));
+        assert!(!printed.contains('\x1b'), "{printed:?}");
     }
 
     #[test]
