@@ -28,7 +28,8 @@ shows up in hometop under Options → Wallpaper → Scene with the id
    prints the frame as truecolor half blocks. `--width` sets the window's
    width in terminal columns (116, a 120-column terminal, by default).
 5. `hometop wallpaper set custom:<name>` makes it the wallpaper. hometop picks
-   it up the next time it starts.
+   it up the next time it starts. Tell the user to restart an open hometop:
+   changing an option there saves its own pick over yours.
 
 Don't tell the user it's done until `check` passes and you've looked at a preview.
 `hometop wallpaper list` shows every wallpaper and why a script won't load.

@@ -351,11 +351,12 @@ pub fn check(env: &Env, target: &str, out: &mut dyn Write) -> Result<(), String>
             ),
         )?;
     }
-    let installed = path.parent().is_some_and(|parent| same_dir(parent, &dir));
-    let next = if installed {
+    let next = if installed(&path, &dir) {
         format!("`hometop wallpaper set {id}` shows it")
     } else {
-        format!("copy it into {} to use it", dir.display())
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let home = dir.join(format!("{name}.{EXTENSION}"));
+        format!("save it as {} to use it", home.display())
     };
     report(
         out,
@@ -363,11 +364,12 @@ pub fn check(env: &Env, target: &str, out: &mut dyn Write) -> Result<(), String>
     )
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
-    }
+/// Whether hometop picks the script up: a `.luau` file right in the wallpapers folder.
+fn installed(path: &Path, dir: &Path) -> bool {
+    let folder = |path: &Path| Some(path.canonicalize().ok()?.parent()?.to_path_buf());
+    path.extension()
+        .is_some_and(|extension| extension == EXTENSION)
+        && folder(path).is_some_and(|folder| Some(folder) == dir.canonicalize().ok())
 }
 
 pub fn preview(env: &Env, preview: &Preview, out: &mut dyn Write) -> Result<(), String> {
@@ -455,6 +457,23 @@ fn scaled(window: &WindowPixels, scale: usize) -> Vec<u32> {
     image
 }
 
+/// `load_config` falls back to the defaults for a file it can't use, and saving those would wipe
+/// every other setting, so `set` stops instead.
+fn refuse_unreadable_config(path: &Path) -> Result<(), String> {
+    let text = match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("can't read {}: {error}", path.display())),
+    };
+    match crate::core::json::parse_json(&text) {
+        Some(serde_json::Value::Object(_)) => Ok(()),
+        _ => Err(format!(
+            "{} isn't a JSON object, so saving would reset your other settings; fix or remove it first",
+            path.display()
+        )),
+    }
+}
+
 pub fn set(env: &Env, id: &str, out: &mut dyn Write) -> Result<(), String> {
     let id = if id == NO_SCENE_ID || is_builtin(id) {
         id.to_string()
@@ -473,6 +492,7 @@ pub fn set(env: &Env, id: &str, out: &mut dyn Write) -> Result<(), String> {
         custom::script_id(&path)
     };
     let path = config_path(env);
+    refuse_unreadable_config(&path)?;
     let mut config = load_config(&path);
     let was = std::mem::replace(&mut config.wallpaper.scene, id.clone());
     if was == id {
@@ -482,7 +502,7 @@ pub fn set(env: &Env, id: &str, out: &mut dyn Write) -> Result<(), String> {
     save_config(&path, &config)
         .map_err(|error| format!("can't save {}: {error}", path.display()))?;
     let changed = format!(
-        "wallpaper: {was} → {id}\nhometop shows it the next time it starts; an open one keeps its own pick until then"
+        "wallpaper: {was} → {id}\nhometop shows it the next time it starts. Restart an open one first: changing an option there saves its own pick over this one"
     );
     writeln!(out, "{}", printable(&changed)).map_err(write_failed)
 }
@@ -709,6 +729,39 @@ mod tests {
         assert!(!error.contains('\x1b'), "{error:?}");
         let (printed, _) = output(|out| list(&env, false, out));
         assert!(!printed.contains('\x1b'), "{printed:?}");
+    }
+
+    #[test]
+    fn check_sends_a_script_hometop_would_ignore_to_where_it_would_show() {
+        let env = env();
+        let installed = write_script(
+            &env,
+            "dusk",
+            "return { draw = function(c) c:fill(1) end }\n",
+        );
+        let lua = installed.with_extension("lua");
+        std::fs::rename(&installed, &lua).expect("rename");
+        let target = lua.display().to_string();
+        let (printed, checked) = output(|out| check(&env, &target, out));
+        assert_eq!(checked, Ok(()), "{printed}");
+        let home = wallpapers_dir(&env).join("dusk.luau");
+        assert!(
+            printed.contains(&format!("save it as {} to use it", home.display())),
+            "{printed}"
+        );
+        assert!(!printed.contains("wallpaper set"), "{printed}");
+    }
+
+    #[test]
+    fn set_leaves_a_config_it_cant_read_alone() {
+        let env = env();
+        let path = config_path(&env);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("dir");
+        let broken = "{\"hidden\": {\"overview\": [\"github\"]},}\n";
+        std::fs::write(&path, broken).expect("write");
+        let (_, result) = output(|out| set(&env, "kage", out));
+        assert!(result.unwrap_err().contains("fix or remove it first"));
+        assert_eq!(std::fs::read_to_string(&path).expect("kept"), broken);
     }
 
     #[test]
