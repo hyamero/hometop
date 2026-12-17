@@ -1,0 +1,39 @@
+name: Bug report
+description: Something hometop draws, reads or does is wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. A screenshot helps; `hometop --demo` shows the same screens without your data.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `npx hometop`
+        2. Press `a`
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `hometop -v`.
+      placeholder: "0.11.1"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS and terminal
+      placeholder: macOS 26 on Apple silicon, Ghostty, 120×40
+    validations:
+      required: true
+  - type: input
+    id: tools
+    attributes:
+      label: AI tools involved
+      description: Claude Code, Codex, OpenCode, Gemini CLI or Copilot, if the bug is about one.

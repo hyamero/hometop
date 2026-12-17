@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/hyamero/hometop/security/advisories/new
+    about: Report it privately, not in a public issue.
+  - name: Make a wallpaper
+    url: https://github.com/hyamero/hometop/blob/main/docs/wallpapers.md
+    about: The scenes, the Luau script API and its limits.
