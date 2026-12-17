@@ -1,17 +1,53 @@
 //! The koi pond drawn at the fine canvases' own resolution: the same bed, koi, pads and life as
-//! the 58 × 16 pond, each shape traced per fine pixel instead of per scene pixel. The koi keep
-//! their body and a translucent forked tail, without side fins.
+//! the 58 × 16 pond, each shape traced per fine pixel instead of per scene pixel. The koi is one
+//! smooth tapered body with translucent paired fins and a forked tail.
 
 use super::*;
-use crate::core::jsmath::{atan2, hypot};
+use crate::core::jsmath::{atan2, cos, hypot};
 
-/// How far a koi's tail reaches behind its last body disc, and how wide it fans.
-const TAIL_BACK: f64 = 0.5;
-const TAIL_REACH: f64 = 2.5;
-const TAIL_SPREAD: f64 = 2.2;
-/// How far the koi swim higher than in the 58 × 16 pond, so the fine canvas's crop and the
-/// window's bottom fade don't hide them at the low end of their loops.
-const RISE: f64 = 0.8;
+/// How wide the koi is at each spine disc on the fine canvases: slimmer than the 58 × 16 discs,
+/// so it reads long and tapered rather than round.
+const WIDTHS: [f64; 10] = [1.2, 1.55, 1.7, 1.65, 1.5, 1.3, 1.08, 0.85, 0.62, 0.45];
+/// How far the tail reaches behind the last disc, and how wide it fans.
+const TAIL_BACK: f64 = 0.3;
+const TAIL_REACH: f64 = 2.3;
+const TAIL_SPREAD: f64 = 1.5;
+/// The paired fins: where along the spine they grow, how long and wide they are, and how far
+/// they splay out from the body.
+const FINS: [Fin; 2] = [
+    Fin {
+        at: 1.7,
+        long: 2.1,
+        wide: 0.8,
+        splay: 0.95,
+    },
+    Fin {
+        at: 4.6,
+        long: 1.1,
+        wide: 0.45,
+        splay: 0.7,
+    },
+];
+/// How far the koi swims higher than in the 58 × 16 pond, and how much flatter its loop is, so
+/// the fine canvas's crop and the window's bottom fade don't hide it at either end.
+const RISE: f64 = 0.3;
+const FLATTER: f64 = 0.72;
+/// The way the light falls on the koi: from the upper left and above.
+const LIGHT: [f64; 3] = [-0.45, -0.5, 0.74];
+
+struct Fin {
+    at: f64,
+    long: f64,
+    wide: f64,
+    splay: f64,
+}
+
+/// Where a point lies on the body: how far along the spine from the head, in discs, and its
+/// offset from the spine as a share of the body's width there.
+struct OnBody {
+    along: f64,
+    offset: [f64; 2],
+}
 
 struct Fish {
     parts: Vec<Part>,
@@ -21,7 +57,9 @@ struct Fish {
     back: [f64; 2],
     across: [f64; 2],
     spread: f64,
-    /// A box round the body, its shadow and its tail: left, top, right, bottom.
+    /// Each paired fin's root and the way it points, one per side.
+    fins: Vec<([f64; 2], [f64; 2], &'static Fin)>,
+    /// A box round the body, its fins, shadow and tail: left, top, right, bottom.
     bounds: [f64; 4],
 }
 
@@ -29,35 +67,54 @@ impl Fish {
     fn new(swim: &Loop, pattern: &'static Pattern, nth: f64, t: f64) -> Fish {
         let raised = Loop {
             centre: [swim.centre[0], swim.centre[1] - RISE],
+            radii: [swim.radii[0], swim.radii[1] * FLATTER],
             ..*swim
         };
         let parts = spine(&raised, nth, t);
         let last = &parts[parts.len() - 1];
         let back = [-last.ax, -last.ay];
+        let mut fins = Vec::with_capacity(FINS.len() * 2);
+        for (n, fin) in FINS.iter().enumerate() {
+            let i = fin.at.floor() as usize;
+            let (a, b, h) = (&parts[i], &parts[i + 1], fin.at.fract());
+            let root = [a.x + (b.x - a.x) * h, a.y + (b.y - a.y) * h];
+            let (ax, ay) = (a.ax + (b.ax - a.ax) * h, a.ay + (b.ay - a.ay) * h);
+            let width = WIDTHS[i] + (WIDTHS[i + 1] - WIDTHS[i]) * h;
+            for side in [-1.0, 1.0] {
+                let beat = 0.3 * sin(t * 4.0 + nth + side + n as f64);
+                let angle = -side * (fin.splay + beat);
+                let (c, s) = (cos(angle), sin(angle));
+                let way = [-ax * c + ay * s, -ax * s - ay * c];
+                let out = [-ay * side, ax * side];
+                fins.push((
+                    [
+                        root[0] + out[0] * width * 0.7,
+                        root[1] + out[1] * width * 0.7,
+                    ],
+                    way,
+                    fin,
+                ));
+            }
+        }
         let reach = TAIL_BACK + TAIL_REACH + TAIL_SPREAD + 0.7;
         let bounds = parts.iter().fold(
             [f64::MAX, f64::MAX, f64::MIN, f64::MIN],
-            |[l, t, r, b], p| {
-                [
-                    l.min(p.x - p.r),
-                    t.min(p.y - p.r),
-                    r.max(p.x + p.r + 1.5),
-                    b.max(p.y + p.r + 1.5),
-                ]
-            },
+            |[l, t, r, b], p| [l.min(p.x), t.min(p.y), r.max(p.x), b.max(p.y)],
         );
+        let margin = 2.0 + FINS[0].long;
         let bounds = [
-            bounds[0].min(last.x - reach),
-            bounds[1].min(last.y - reach),
-            bounds[2].max(last.x + reach),
-            bounds[3].max(last.y + reach),
+            (bounds[0] - margin).min(last.x - reach),
+            (bounds[1] - margin).min(last.y - reach),
+            (bounds[2] + margin + 1.5).max(last.x + reach),
+            (bounds[3] + margin + 1.5).max(last.y + reach),
         ];
         Fish {
             bounds,
             tail: [last.x + back[0] * TAIL_BACK, last.y + back[1] * TAIL_BACK],
             across: [-back[1], back[0]],
             back,
-            spread: TAIL_SPREAD + sin(t * 6.0 + nth) * 0.7,
+            spread: TAIL_SPREAD + sin(t * 6.0 + nth) * 0.6,
+            fins,
             parts,
             pattern,
         }
@@ -68,6 +125,33 @@ impl Fish {
         (l..=r).contains(&x) && (t..=b).contains(&y)
     }
 
+    /// Where (`x`, `y`) lies on the body, if it does: the body is swept along the spine from
+    /// disc to disc, its width easing between them, so it bends without gaps or lumps.
+    fn on_body(&self, x: f64, y: f64) -> Option<OnBody> {
+        let mut best: Option<(f64, OnBody)> = None;
+        for (i, pair) in self.parts.windows(2).enumerate() {
+            let (a, b) = (&pair[0], &pair[1]);
+            let (sx, sy) = (b.x - a.x, b.y - a.y);
+            let length = sx * sx + sy * sy;
+            let h = if length == 0.0 {
+                0.0
+            } else {
+                clamp(((x - a.x) * sx + (y - a.y) * sy) / length)
+            };
+            let (cx, cy) = (a.x + sx * h, a.y + sy * h);
+            let width = WIDTHS[i] + (WIDTHS[i + 1] - WIDTHS[i]) * h;
+            let depth = width - hypot(x - cx, y - cy);
+            if depth >= 0.0 && best.as_ref().is_none_or(|(d, _)| depth / width > *d) {
+                let on = OnBody {
+                    along: i as f64 + h,
+                    offset: [(x - cx) / width, (y - cy) / width],
+                };
+                best = Some((depth / width, on));
+            }
+        }
+        best.map(|(_, on)| on)
+    }
+
     /// Whether (`x`, `y`) lies in the tail: a fan widening behind the body, forked at its end.
     fn in_tail(&self, x: f64, y: f64) -> bool {
         let (dx, dy) = (x - self.tail[0], y - self.tail[1]);
@@ -76,45 +160,55 @@ impl Fish {
         if !(0.0..=TAIL_REACH).contains(&along) {
             return false;
         }
-        let width = self.spread.abs() * along / TAIL_REACH;
-        let fork = along > TAIL_REACH * 0.85 && out < width * 0.25;
+        let k = along / TAIL_REACH;
+        let width = 0.4 + self.spread.abs() * k;
+        let fork = k > 0.8 && out < width * (k - 0.8) * 2.5;
         out <= width && !fork
     }
 
-    /// The body's colour at (`x`, `y`): its pattern from the frontmost disc there, shaded like a
-    /// tube across the spine, lit from the upper left and darker towards the outline.
+    /// Whether (`x`, `y`) lies in a paired fin: a rounded paddle, narrow at its root.
+    fn in_fin(&self, x: f64, y: f64) -> bool {
+        self.fins.iter().any(|&(root, way, fin)| {
+            let (dx, dy) = (x - root[0], y - root[1]);
+            let along = (dx * way[0] + dy * way[1]) / fin.long;
+            let out = (-dx * way[1] + dy * way[0]).abs();
+            (0.0..=1.0).contains(&along)
+                && out <= fin.wide * (along.sqrt() * (1.0 - along.powi(4))).max(0.0)
+        })
+    }
+
+    /// The body's colour at (`x`, `y`): its pattern by how far along the spine it lies, with
+    /// gently wavering edges, shaded like a tube lit from the upper left.
     fn body(&self, at: Sample, x: f64, y: f64) -> Option<Rgb> {
-        let inside = |p: &Part| (x - p.x).powi(2) + (y - p.y).powi(2) <= p.r * p.r;
-        let (i, _) = self.parts.iter().enumerate().find(|(_, p)| inside(p))?;
+        let OnBody { along, offset } = self.on_body(x, y)?;
+        let [ox, oy] = offset;
+        let rim = hypot(ox, oy).min(1.0);
+        let oz = (1.0 - rim * rim).sqrt();
+        let lit = ox * LIGHT[0] + oy * LIGHT[1] + oz * LIGHT[2];
+        let patch = (along + 0.35 * sin((ox - oy) * 2.6 + along * 1.7))
+            .round()
+            .max(0.0) as usize;
         let col = self
             .pattern
             .spots
             .iter()
-            .find(|(spot, _)| *spot == i)
+            .find(|(spot, _)| *spot == patch)
             .map_or(self.pattern.base, |&(_, c)| c);
-        let core = self
-            .parts
-            .iter()
-            .map(|p| (p.r - hypot(x - p.x, y - p.y), p))
-            .max_by(|a, b| a.0.total_cmp(&b.0))?
-            .1;
-        let across = ((x - core.x) * -core.ay + (y - core.y) * core.ax) / core.r;
-        let facing = -core.ay * -0.7 + core.ax * -0.7;
-        let lit = across * facing.signum();
         let mut c = hex(col);
-        c = mix(c, "#ffffff", 0.18 * clamp((lit - 0.1) / 0.5));
-        c = mix(c, "#101418", 0.22 * clamp((-lit - 0.2) / 0.6));
-        c = mix(c, "#2a1c14", 0.2 * clamp((across.abs() - 0.78) / 0.22));
-        if at.speck(130.0 + i as f64) < 0.06 && across.abs() < 0.7 {
+        c = mix(c, "#ffffff", 0.22 * clamp((lit - 0.8) / 0.2));
+        c = mix(c, "#101418", 0.3 * clamp((0.5 - lit) / 0.5));
+        c = mix(c, "#2a1c14", 0.25 * clamp((rim - 0.86) / 0.14));
+        if (2.0..5.5).contains(&along) && rim < 0.14 {
+            c = mix(c, self.pattern.fin, 0.3);
+        }
+        if at.speck(130.0) < 0.05 && rim < 0.7 {
             c = mix(c, "#ffffff", 0.12);
         }
         Some(c)
     }
 
     fn in_shadow(&self, x: f64, y: f64) -> bool {
-        self.parts
-            .iter()
-            .any(|p| (x - p.x - 1.5).powi(2) + (y - p.y - 1.5).powi(2) <= p.r * p.r)
+        self.on_body(x - 1.5, y - 1.5).is_some()
     }
 }
 
@@ -185,8 +279,8 @@ impl Frame {
             col = mix(col, if night { "#030809" } else { "#152c2e" }, 0.35);
         }
         for fish in near() {
-            if fish.in_tail(x, y) {
-                col = mix(col, self.tone(fish.pattern.fin), 0.45);
+            if fish.in_tail(x, y) || fish.in_fin(x, y) {
+                col = mix(col, self.tone(mix(fish.pattern.fin, "#ffffff", 0.4)), 0.55);
             }
             if let Some(c) = fish.body(at, x, y) {
                 col = self.tone(c);

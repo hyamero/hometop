@@ -185,7 +185,8 @@ pub fn paint_fine(scene: usize, night: bool, seconds: f64, detail: Detail) -> Ve
 /// `pixel` is the scene pixel it rounds to, which the old sprites snap to. `cell` places it on the
 /// 87 × 24 canvas the newer scenes are drawn on, and `snap` is the cell it rounds to, which their
 /// sprites snap to. `grain` is the pixel of the canvas being painted, which dither, specks and
-/// stars follow, so a finer canvas gets finer grain rather than larger.
+/// stars follow, so a finer canvas gets finer grain rather than larger. `step` is how wide that
+/// pixel is in cells, which soft edges blur over.
 #[derive(Clone, Copy)]
 struct Sample {
     x: f64,
@@ -195,6 +196,7 @@ struct Sample {
     snap: [f64; 2],
     grain: [f64; 2],
     stars: f64,
+    step: f64,
 }
 
 impl Sample {
@@ -210,6 +212,7 @@ impl Sample {
             snap: cell,
             grain: cell,
             stars: 1.0,
+            step: FINE_SCALE,
         }
     }
 
@@ -229,6 +232,7 @@ impl Sample {
             snap: cell.map(js_round),
             grain: [i, j],
             stars: detail.stars,
+            step: FINE_SCALE / detail.scale,
         }
     }
 

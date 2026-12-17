@@ -22,13 +22,6 @@ const KOHAKU: Pattern = Pattern {
     fin: "#dcd6cc",
 };
 
-/// An ogon: orange, lighter on the head.
-const OGON: Pattern = Pattern {
-    base: "#f39a2b",
-    spots: &[(0, "#f8b850"), (1, "#f6a83a")],
-    fin: "#f2b46a",
-};
-
 const RADII: [f64; 10] = [1.9, 2.4, 2.6, 2.5, 2.2, 1.8, 1.4, 1.0, 0.7, 0.5];
 
 #[derive(Clone, Copy)]
@@ -39,28 +32,16 @@ struct Loop {
     start: f64,
 }
 
-/// The koi, painted in order: a kohaku on a wide loop through the pond, and an ogon circling the
-/// other way on a small loop low on the left.
-const SCHOOL: [(Loop, &Pattern); 2] = [
-    (
-        Loop {
-            centre: [35.0, 9.6],
-            radii: [13.0, 5.2],
-            speed: 0.1,
-            start: 0.0,
-        },
-        &KOHAKU,
-    ),
-    (
-        Loop {
-            centre: [12.0, 12.6],
-            radii: [6.0, 1.2],
-            speed: -0.14,
-            start: 1.0,
-        },
-        &OGON,
-    ),
-];
+/// The koi: a kohaku on a wide loop through the pond.
+const SCHOOL: [(Loop, &Pattern); 1] = [(
+    Loop {
+        centre: [35.0, 9.6],
+        radii: [13.0, 5.2],
+        speed: 0.1,
+        start: 0.0,
+    },
+    &KOHAKU,
+)];
 
 const PADS: [[f64; 3]; 4] = [
     [5.0, 9.0, 1.8],

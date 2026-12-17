@@ -20,69 +20,115 @@ const CLEARING: f64 = 12.0;
 const CLEARED_IN: f64 = 8.0;
 const TOWER: f64 = X + 6.0;
 
-/// The part of the rocket standing on row `base` that covers the cell, if any.
-fn rocket(fx: f64, fy: f64, base: f64) -> Option<&'static str> {
-    let top = base - CORE + 1.0;
-    let k = fy - top;
-    if fy > base || k < 0.0 {
-        return None;
-    }
-    let half_nose = if k < 4.0 {
-        [0.5, 1.0, 1.5, 2.0][k as usize]
-    } else {
-        2.0
-    };
-    let across = fx + 0.5 - X;
-    if across.abs() <= half_nose && fy <= base - 1.0 {
-        let side = if across < -1.0 {
-            0
-        } else if across > 1.0 {
-            2
-        } else {
-            1
-        };
-        if k == 8.0 {
-            return Some("band");
-        }
-        if fy >= base - 2.0 {
-            return Some(if side == 2 { "engS" } else { "eng" });
-        }
-        return Some(["lit", "mid", "shade"][side]);
-    }
-    for bx in [X - 4.0, X + 2.0] {
-        if fx != bx && fx != bx + 1.0 {
-            continue;
-        }
-        let booster_top = base - BOOSTER;
-        if fy < booster_top || fy > base {
-            continue;
-        }
-        if fy == booster_top {
-            let tip = bx + if bx < X { 1.0 } else { 0.0 };
-            return (fx == tip).then_some("tip");
-        }
-        if fy == base {
-            return Some("nozzle");
-        }
-        return Some(if fx == bx { "boost" } else { "boostS" });
-    }
-    None
+/// The rocket's shape in cells: the core's half-width and nose, the boosters' offset, half-width
+/// and nose, and the engine bells under them.
+const CORE_HALF: f64 = 1.5;
+const CORE_NOSE: f64 = 4.5;
+const BOOSTER_AT: f64 = 2.35;
+const BOOSTER_HALF: f64 = 0.85;
+const BOOSTER_NOSE: f64 = 2.2;
+const BELL: f64 = 0.9;
+
+#[derive(Clone, Copy)]
+enum Part {
+    Core,
+    Booster,
+    Band,
+    Cap,
+    Engines,
+    Bell,
 }
 
-fn rocket_ink(part: &str, night: bool) -> &'static str {
-    let (day, dark) = match part {
-        "lit" => ("#f4f3ee", "#a8a8b0"),
-        "mid" => ("#e2e0da", "#8a8a92"),
-        "shade" => ("#a8a6a0", "#4a4a52"),
-        "band" => ("#26272c", "#141418"),
-        "eng" => ("#55565c", "#2a2a30"),
-        "engS" => ("#3a3b40", "#1c1c20"),
-        "boost" => ("#dcd8ce", "#8a8880"),
-        "boostS" => ("#a8a49a", "#4a4842"),
-        "tip" => ("#3a3a40", "#1c1c20"),
-        _ => ("#2a2a2e", "#141418"),
+impl Part {
+    /// Its colour on the lit side and in shade, by day and by night.
+    fn ink(self, night: bool) -> [&'static str; 2] {
+        match (self, night) {
+            (Part::Core, false) => ["#f6f5f0", "#9c9a94"],
+            (Part::Core, true) => ["#b4b4bc", "#3a3a42"],
+            (Part::Booster, false) => ["#e6e2d8", "#8e8a80"],
+            (Part::Booster, true) => ["#a4a29a", "#36342e"],
+            (Part::Band, false) => ["#34353a", "#141418"],
+            (Part::Band, true) => ["#1c1c20", "#0c0c0e"],
+            (Part::Cap, false) => ["#5a5a60", "#222226"],
+            (Part::Cap, true) => ["#2c2c30", "#101012"],
+            (Part::Engines, false) => ["#76777c", "#34353a"],
+            (Part::Engines, true) => ["#3a3a40", "#18181c"],
+            (Part::Bell, false) => ["#6a6460", "#24221f"],
+            (Part::Bell, true) => ["#2e2c2a", "#0e0e0e"],
+        }
+    }
+}
+
+/// The engine bells: their centres and how wide their mouths open.
+const BELLS: [(f64, f64); 3] = [(X, 0.75), (X - BOOSTER_AT, 0.55), (X + BOOSTER_AT, 0.55)];
+
+/// The part of a rocket whose engine section ends at `bottom` covering (`px`, `py`), and how far
+/// across that part the point lies, from -1 at its left edge to 1 at its right.
+fn rocket(px: f64, py: f64, bottom: f64) -> Option<(Part, f64)> {
+    let h = bottom - py;
+    if h < 0.0 {
+        let below = -h / BELL;
+        return BELLS.iter().find_map(|&(cx, mouth)| {
+            let half = mouth * (0.45 + 0.55 * below);
+            let u = (px - cx) / half;
+            (below <= 1.0 && u.abs() <= 1.0).then_some((Part::Bell, u))
+        });
+    }
+    for cx in [X - BOOSTER_AT, X + BOOSTER_AT] {
+        let k = (BOOSTER - h) / BOOSTER_NOSE;
+        let half = BOOSTER_HALF * clamp(k);
+        let u = (px - cx) / half.max(1e-6);
+        if h <= BOOSTER && u.abs() <= 1.0 {
+            let part = if k < 1.0 {
+                Part::Cap
+            } else if h < 0.9 {
+                Part::Engines
+            } else if (BOOSTER - 3.0..BOOSTER - 2.6).contains(&h) {
+                Part::Band
+            } else {
+                Part::Booster
+            };
+            return Some((part, u));
+        }
+    }
+    let k = clamp((CORE - h) / CORE_NOSE);
+    let half = CORE_HALF * (1.0 - (1.0 - k).powi(2)).sqrt();
+    let u = (px - X) / half.max(1e-6);
+    if h > CORE || u.abs() > 1.0 {
+        return None;
+    }
+    let band = CORE * 0.52;
+    let part = if h < 1.1 {
+        Part::Engines
+    } else if (band..band + 0.5).contains(&h) {
+        Part::Band
+    } else {
+        Part::Core
     };
-    if night { dark } else { day }
+    Some((part, u))
+}
+
+/// A burning engine's plume at (`px`, `py`), if the point is in it: white at the nozzle, through
+/// yellow to orange at its tip, tapering as it goes.
+fn flame(px: f64, py: f64, bottom: f64, lift: f64, t: f64) -> Option<Rgb> {
+    let exit = bottom + BELL;
+    BELLS.iter().find_map(|&(cx, mouth)| {
+        let j = py - exit;
+        let flicker = hsh((t * 10.0).floor(), f64::from(to_int32(cx * 2.0)), 5.0);
+        let long = if cx == X { 5.0 } else { 3.5 } + (5.0f64).min(lift * 0.4) + flicker;
+        let k = j / long;
+        let half = mouth * (1.0 + 0.5 * k) * (1.0 - k * k).max(0.0).sqrt();
+        let across = (px - cx).abs() / half.max(1e-6);
+        if !(0.0..1.0).contains(&k) || across > 1.0 {
+            return None;
+        }
+        let heat = (1.0 - k) * (1.0 - 0.45 * across * across);
+        Some(if heat > 0.55 {
+            mix("#ffd26a", "#fffbe8", clamp((heat - 0.55) / 0.3))
+        } else {
+            mix("#ff7a28", "#ffd26a", clamp((heat - 0.15) / 0.4))
+        })
+    })
 }
 
 pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
@@ -95,8 +141,9 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
     } else {
         0.0
     };
-    let sunk = js_round((1.0 - clamp(phase / RISE)).powi(3) * (CORE + 1.0));
-    let base = PAD - 1.0 - js_round(lift) + sunk;
+    let sunk = (1.0 - clamp(phase / RISE)).powi(3) * (CORE + BELL + 1.0);
+    let to_pixel = |v: f64| (v / at.step).round() * at.step;
+    let bottom = PAD - BELL - to_pixel(lift) + to_pixel(sunk);
     let burn = since > -2.5;
     let engines = if since > 0.0 {
         clamp(1.0 - lift / 24.0)
@@ -104,32 +151,32 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         0.0
     };
 
-    if let Some(part) = rocket(sx, sy, base).filter(|_| sy < PAD) {
-        let mut c = hex(rocket_ink(part, night));
+    let (px, py) = (fx + 0.5, fy + 0.5);
+    let above_pad = py < PAD;
+    if let Some((part, u)) = rocket(px, py, bottom).filter(|_| above_pad) {
+        let [lit, shade] = part.ink(night);
+        let mut c = mix(
+            shade,
+            lit,
+            clamp(0.62 - 0.7 * u) * (1.0 - u * u).sqrt().sqrt(),
+        );
         if night {
             c = mix(c, "#ffffff", 0.1 * clamp(1.0 - (fx - 52.0).abs() / 14.0));
         }
         if night && since > 0.0 {
-            c = mix(c, "#ffb050", 0.3 * clamp(1.0 - (base - sy) / 12.0));
+            c = mix(
+                c,
+                "#ffb050",
+                0.3 * clamp(1.0 - (bottom - py) / 12.0) * engines,
+            );
         }
         return c;
     }
-    if since > 0.0 {
-        for (fx0, len) in [(X - 0.5, 5.0), (X - 2.5, 3.0), (X + 2.5, 3.0)] {
-            let fj = sy - base - 1.0;
-            let flicker = js_round(hsh((t * 10.0).floor(), f64::from(to_int32(fx0)), 5.0));
-            let long = len + (5.0f64).min(lift * 0.4) + flicker;
-            if fj >= 0.0 && fj < long && (sx + 0.5 - fx0 - 0.5).abs() <= 1.1 - fj / long {
-                let k = fj / long;
-                return hex(if k < 0.3 {
-                    "#fffbe8"
-                } else if k < 0.65 {
-                    "#ffd26a"
-                } else {
-                    "#ff8a30"
-                });
-            }
-        }
+    if since > 0.0
+        && above_pad
+        && let Some(c) = flame(px, py, bottom, lift, t)
+    {
+        return c;
     }
     let mut cloud = 0.0;
     if burn {
@@ -166,7 +213,7 @@ pub(super) fn pixel(at: Sample, night: bool, t: f64) -> Rgb {
         });
     }
     for arm in [5.0, 11.0] {
-        if sy == arm && sx > X + 2.0 && sx < TOWER && lift < 1.0 && sunk == 0.0 {
+        if sy == arm && sx > X + 2.0 && sx < TOWER && lift < 1.0 && sunk <= 0.0 {
             return hex(if night { "#22242a" } else { "#6a6e76" });
         }
     }
