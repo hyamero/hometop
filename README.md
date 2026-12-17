@@ -94,6 +94,28 @@ your username when `gh` isn't signed in. To use another name:
 HOMETOP_NAME=dale npx hometop
 ```
 
+## Command line
+
+`hometop` with no arguments opens the dashboard. Everything else prints and
+exits, works without a terminal (piped, in scripts, from an agent), and exits
+non-zero when it fails:
+
+| Command | What it does |
+| --- | --- |
+| `hometop --demo` | Open the dashboard on made-up data |
+| `hometop -v`, `--version` | Print the version |
+| `hometop -h`, `--help` | List the commands |
+| `hometop config path` | Print where settings are saved |
+| `hometop wallpaper list [--json]` | List the wallpapers, built in and your own, and which one shows |
+| `hometop wallpaper dir` | Print the folder your own wallpapers go in |
+| `hometop wallpaper new <name>` | Start a wallpaper script from a working template |
+| `hometop wallpaper check <name\|path>` | Run a script as hometop does and fail if hometop would stop it |
+| `hometop wallpaper preview <id\|name\|path>` | Draw a frame in the terminal; `--png FILE` writes an image, `--at SECONDS` picks the moment, `--width COLUMNS` the window's width |
+| `hometop wallpaper set <id>` | Make it the wallpaper |
+| `hometop wallpaper guide` | Print the full brief for writing a wallpaper, for you or your agent |
+
+A mistyped command exits with status 2 and points at `hometop --help`.
+
 ## Keys
 
 | Key | Action |
@@ -164,10 +186,19 @@ input.
 
 A wallpaper is a [Luau](https://luau.org) script in
 `~/.config/hometop/wallpapers/` (or `$XDG_CONFIG_HOME/hometop/wallpapers/`),
-saved with the `.luau` extension. It paints a canvas up to 58 pixels wide, as
-tall as keeps the window's shape, widened to fill a wider window, and shows up
-under Scene the next time you open
-Options. Files with other extensions, `.js` included, are ignored.
+saved with the `.luau` extension. That folder is yours, outside the install,
+so updating hometop never touches your wallpapers. A script there shows up
+under Scene the next time you open Options, with the id `custom:<name>`.
+Files with other extensions, `.js` included, are ignored.
+
+The quickest way in is the command line:
+
+```sh
+hometop wallpaper new dusk        # writes a working starter script and prints its path
+hometop wallpaper check dusk      # runs it in hometop's sandbox and times it
+hometop wallpaper preview dusk    # draws a frame here; add --png dusk.png for an image
+hometop wallpaper set custom:dusk # makes it the wallpaper
+```
 
 The script returns a table:
 
@@ -194,29 +225,33 @@ return {
 ```
 
 Only `draw` is required. `name` defaults to the file name without its
-extension. Colours are numbers like `0xff6a3d`, pixels are square, and
-`seconds` counts up from when the wallpaper started.
+extension. The canvas is up to 58 pixels wide (58 × 13 in a 120-column
+terminal), as tall as keeps the window's shape, and widened to fill a wider
+window. Colours are numbers like `0xff6a3d`, pixels are square, and `seconds`
+counts up from when the wallpaper started.
 
 Scripts run in a sandbox: `math`, `string`, `table` and `bit32` are there, but
 no `io`, `os` or `require`, so a script can't read files or run programs.
 A wallpaper that errors, takes more than 25 ms a frame on average, or 250 ms in
 a single frame is turned off until you edit the file, and its window says why. A
 script that hasn't finished loading after 2 seconds is skipped, as is one over
-1 MiB.
+1 MiB. `hometop wallpaper check` applies the same limits, so a script that
+passes it runs.
 
-To have an agent write one, give it this prompt:
+#### Have an agent write one
 
-> Write a hometop wallpaper: one Luau script saved as
-> `~/.config/hometop/wallpapers/<name>.luau` that returns a table
-> `{ name = "...", draw = function(canvas, seconds) ... end }`
-> where `name` is optional. `canvas` has `width` and `height`
-> fields and the methods `canvas:set(x, y, color)`, `canvas:get(x, y)` and
-> `canvas:fill(color)`; colours are `0xrrggbb` numbers and pixels are square (a
-> terminal cell is two pixels tall). Paint every pixel each call and animate
-> from `seconds`. Only `math`, `string`,
-> `table` and `bit32` exist: no `io`, `os` or `require`. Keep each call under
-> 5 ms for the 58 × 16 canvas: no allocation in the pixel loops. The scene is:
-> <describe it>.
+Tell your coding agent:
+
+> Run `hometop wallpaper guide` and follow it to make me a hometop wallpaper
+> of <describe the scene>.
+
+The guide has everything it needs: the API, the sandbox and its limits, where
+the file goes, and the loop of `new`, `check` and `preview --png`, so an agent
+that can read images looks at what it drew before it says it's done. In short:
+one Luau script at `~/.config/hometop/wallpapers/<name>.luau` returning
+`{ name = "...", draw = function(canvas, seconds) ... end }`, painting every
+pixel each call with `canvas:set(x, y, 0xrrggbb)`, under 5 ms a frame, checked
+with `hometop wallpaper check <name>`.
 
 ## Temperatures
 
@@ -240,6 +275,8 @@ changes.
 Its own cache lives in `~/.cache/hometop`.
 
 ## Development
+
+Agents working on hometop itself: see [`AGENTS.md`](AGENTS.md).
 
 ```sh
 cargo build && target/debug/hometop   # run from source
