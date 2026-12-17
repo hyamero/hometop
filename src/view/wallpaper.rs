@@ -1,5 +1,5 @@
-//! The wallpaper: a scene in half-block pixels in the mac box's window, sinking into the panel at
-//! its bottom, with the greeting and the date over it.
+//! The wallpaper: a scene in half-block pixels in the mac box's window, with the greeting and the
+//! date over it.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -10,7 +10,7 @@ use crate::state::State;
 use crate::ui::draw::set_cell;
 use crate::ui::text::{text, width_of};
 use crate::view::header::long_clock_text;
-use crate::view::palette::{Inks, PANEL, WHITE, ink};
+use crate::view::palette::{Inks, WHITE, ink};
 use crate::wallpaper::canvas::Canvas;
 use crate::wallpaper::catalog::{SceneInfo, find_scene};
 use crate::wallpaper::reels;
@@ -26,8 +26,6 @@ pub fn window_rows(columns: i32) -> i32 {
     WINDOW_ROWS * columns / WINDOW_COLUMNS
 }
 
-/// The share of the window's height, from the bottom, over which the scene sinks into the panel.
-const SINK_SHARE: f64 = 6.0 / 32.0;
 const GREETING_INDENT: i32 = 2;
 const DATE: u32 = 0xa9b0c0;
 const UPPER_HALF: char = '\u{2580}';
@@ -146,21 +144,11 @@ struct Picture<'a> {
     fit: Fit,
 }
 
-/// How far pixel row `y` of a window `rows` pixels tall has sunk into the panel: none above the
-/// last few rows, all of it on the last, eased so no band shows.
-fn sink(y: usize, rows: usize) -> f64 {
-    let sinking = rows as f64 * SINK_SHARE;
-    let k = ((y as f64 - (rows as f64 - 1.0 - sinking)) / sinking).clamp(0.0, 1.0);
-    k * k * (3.0 - 2.0 * k)
-}
-
 /// The window's colours for cell (`x`, `y`): the upper pixel, then the lower.
 fn cell_colors(picture: &Picture, x: usize, y: usize) -> (u32, u32) {
-    let rows = picture.fit.rows;
     let pixel = |row: usize| {
         let at = picture.fit.source(x, row);
-        let color = picture.pixels.get(at).copied().unwrap_or(0);
-        mix(color, PANEL, sink(row, rows))
+        picture.pixels.get(at).copied().unwrap_or(0)
     };
     (pixel(y * 2), pixel(y * 2 + 1))
 }
@@ -524,8 +512,8 @@ mod tests {
         assert_eq!(app.bg(LEFT, shown), Some(shown_at_120("zip", 0, 7)));
         assert_eq!(
             app.bg(LEFT, bottom),
-            Some(PANEL),
-            "the bottom sinks into the panel"
+            Some(shown_at_120("zip", 0, 2 * usize::from(ROWS_AT_120) - 1)),
+            "the bottom shows the scene, unfaded"
         );
         assert_eq!(symbol(&app, LEFT - 1, TOP), "│");
         let under = &app.screen()[usize::from(bottom) + 1];
@@ -547,17 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn the_window_sinks_into_the_panel_over_its_last_six_of_thirty_two_pixel_rows() {
-        let rows = 32;
-        assert_eq!(sink(24, rows), 0.0);
-        assert_eq!(sink(25, rows), 0.0);
-        assert!((sink(28, rows) - 0.5).abs() < 0.05);
-        assert_eq!(sink(31, rows), 1.0);
-        assert_eq!(
-            (sink(5, 8), sink(7, 8)),
-            (0.0, 1.0),
-            "a short window sinks over its share"
-        );
+    fn the_window_shows_every_pixel_row_as_drawn_down_to_its_last() {
         let pixels = vec![0xffffff; SCRIPT_WIDTH * 16];
         let fit = Fit::new(Rect::new(0, 0, SCRIPT_WIDTH as u16, 8), |columns: usize| {
             columns.min(SCRIPT_WIDTH)
@@ -566,11 +544,9 @@ mod tests {
             pixels: &pixels,
             fit,
         };
-        assert_eq!(cell_colors(&picture, 57, 0), (0xffffff, 0xffffff));
-        let (upper, lower) = cell_colors(&picture, 0, 6);
-        assert_eq!(upper, mix(0xffffff, PANEL, sink(12, 16)));
-        assert_eq!(lower, mix(0xffffff, PANEL, sink(13, 16)));
-        assert_eq!(cell_colors(&picture, 20, 7).1, PANEL);
+        for row in 0..8 {
+            assert_eq!(cell_colors(&picture, 0, row), (0xffffff, 0xffffff));
+        }
     }
 
     #[test]
@@ -778,16 +754,12 @@ mod tests {
     }
 
     #[test]
-    fn a_script_paints_the_window_as_drawn_and_faded() {
+    fn a_script_paints_the_window_as_drawn() {
         let app = open_script(script("custom:plain", "plain", 0x336699));
         assert_eq!(app.fg(LEFT + 114, TOP), Some(0x336699));
-        let rows = 2 * ROWS_AT_120 as usize;
         let last = ROWS_AT_120 - 1;
-        assert_eq!(
-            app.fg(LEFT, TOP + last),
-            Some(mix(0x336699, PANEL, sink(rows - 2, rows)))
-        );
-        assert_eq!(app.bg(LEFT, TOP + last), Some(PANEL));
+        assert_eq!(app.fg(LEFT, TOP + last), Some(0x336699));
+        assert_eq!(app.bg(LEFT, TOP + last), Some(0x336699));
     }
 
     #[test]

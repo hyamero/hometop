@@ -132,7 +132,6 @@ Settings and hidden boxes are saved to `~/.config/hometop/config.json` (or
 On the Overview, an animated pixel-art scene fills a window across the mac
 box, above the meters, with your greeting and the date over it. Each letter
 sits on a darkened blend of the pixels behind it, so it stays readable. The
-scene's bottom sinks into the box, so the meters sit on it with no edge. The
 window keeps the scenes' 87 × 20 pixel shape and grows with the box, 116 by 13
 at 120 columns, each pixel widened to fill it. On a shorter terminal it is
 cropped from the top, and when even a few rows won't fit it steps aside. On a
