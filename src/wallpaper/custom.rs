@@ -1155,7 +1155,7 @@ pub(crate) mod tests {
             "hog.luau",
             "local kept = {}
             return { draw = function()
-                while true do table.insert(kept, string.rep('x', 1000000) .. #kept) end
+                while true do table.insert(kept, string.rep('x', 32 * 1024 * 1024) .. #kept) end
             end }\n",
         );
         let mut scene = only(&dir, &mut Library::default());
