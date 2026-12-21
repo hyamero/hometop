@@ -119,6 +119,8 @@ mod linux_parse;
 pub use linux::ProcessLister;
 #[cfg(windows)]
 mod windows;
+#[cfg(any(windows, test))]
+mod windows_parse;
 #[cfg(windows)]
 pub use windows::ProcessLister;
 

@@ -123,21 +123,36 @@ fn filetime_ticks(time: &FILETIME) -> u64 {
     u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
 }
 
-/// When the process started, in epoch ms; 0 when it can't be read.
-fn start_ms(process: HANDLE) -> f64 {
+/// A process's start time and the CPU it has used, as FILETIME ticks (100 ns).
+pub(crate) struct ProcessTimes {
+    pub(crate) start: u64,
+    pub(crate) cpu: u64,
+}
+
+/// The process's times; `None` when they can't be read.
+pub(crate) fn process_times(process: HANDLE) -> Option<ProcessTimes> {
     let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
     // SAFETY: four valid FILETIMEs to fill.
     let read =
         unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) };
-    if read == 0 {
-        0.0
-    } else {
-        filetime_ms(filetime_ticks(&created))
-    }
+    (read != 0).then(|| ProcessTimes {
+        start: filetime_ticks(&created),
+        cpu: filetime_ticks(&kernel) + filetime_ticks(&user),
+    })
+}
+
+/// When the process started, in epoch ms; 0 when it can't be read.
+fn start_ms(process: HANDLE) -> f64 {
+    process_times(process).map_or(0.0, |times| filetime_ms(times.start))
 }
 
 /// The process's user, as `uid_of_sid` of its token's user SID.
 fn user_id(process: HANDLE) -> Option<u32> {
+    user_sid(process).map(|sid| uid_of_sid(&sid))
+}
+
+/// The bytes of the user SID in the process's token.
+pub(crate) fn user_sid(process: HANDLE) -> Option<Vec<u8>> {
     let mut token: HANDLE = std::ptr::null_mut();
     // SAFETY: `token` receives a handle that `owned` then closes.
     if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
@@ -176,7 +191,7 @@ fn user_id(process: HANDLE) -> Option<u32> {
     let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
     // SAFETY: the SID is valid while `buffer` lives, and is `GetLengthSid` bytes long.
     let bytes = unsafe { std::slice::from_raw_parts(sid.cast::<u8>(), GetLengthSid(sid) as usize) };
-    Some(uid_of_sid(bytes))
+    Some(bytes.to_vec())
 }
 
 /// Whether the process has the same 64-bit PEB layout as hometop: a 32-bit (WOW64) one doesn't.
@@ -257,10 +272,16 @@ fn read_parameter(pid: u32, field: fn(&ProcessParameters) -> UNICODE_STRING) -> 
     read_remote_units(process, &field(&parameters))
 }
 
+/// The command line in the process's PEB, as it was given.
+pub(crate) fn command_line_text(pid: u32) -> Option<String> {
+    read_parameter(pid, |parameters| parameters.command_line)
+        .map(|units| String::from_utf16_lossy(&units))
+}
+
 /// The process's arguments, split from the command line in its PEB.
 pub(crate) fn command_line(pid: u32) -> Vec<String> {
-    read_parameter(pid, |parameters| parameters.command_line)
-        .map(|units| split_command_line(&String::from_utf16_lossy(&units)))
+    command_line_text(pid)
+        .map(|line| split_command_line(&line))
         .unwrap_or_default()
 }
 
