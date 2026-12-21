@@ -37,7 +37,7 @@ use crate::state::{
     initial_state, record_agents, record_processes, record_stop, record_system, record_temps,
     record_worktrees, select_agent, worktree_seeds,
 };
-use crate::ui::render::{Renderer, color_depth};
+use crate::ui::render::{ColorDepth, Renderer, color_depth};
 use crate::view::wallpaper::{delay_ms, is_idle};
 use crate::view::{Drawn, Ui};
 use crate::wallpaper::custom::Library;
@@ -646,12 +646,25 @@ fn demo_parts(env: &Env) -> Parts {
     }
 }
 
+/// Windows consoles (Windows Terminal, and conhost since Windows 10 1703) show 24-bit colour but
+/// set neither `COLORTERM` nor `TERM`.
+const UNNAMED_DEPTH: ColorDepth = if cfg!(windows) {
+    ColorDepth::True
+} else {
+    ColorDepth::Ansi16
+};
+
 /// Runs the dashboard until it quits, with the terminal taken over and given back; returns the
 /// status to exit with.
 pub fn run(source: Source) -> io::Result<u8> {
     let env = current_env();
     let no_color = env_var(&env, "NO_COLOR").is_some_and(|value| !value.is_empty());
-    let depth = color_depth(env_var(&env, "COLORTERM"), env_var(&env, "TERM"), no_color);
+    let depth = color_depth(
+        env_var(&env, "COLORTERM"),
+        env_var(&env, "TERM"),
+        no_color,
+        UNNAMED_DEPTH,
+    );
     let parts = match source {
         Source::Live => live_parts(env),
         Source::Demo => demo_parts(&env),
@@ -849,7 +862,7 @@ mod tests {
             settings: Some(dir.join("config.json")),
             wallpapers: None,
             dashboard: open(fixture_state()),
-            renderer: Renderer::new(crate::ui::render::ColorDepth::None),
+            renderer: Renderer::new(ColorDepth::None),
             out: BufWriter::new(io::stdout()),
             library: Library::default(),
             collectors: None,
@@ -1024,7 +1037,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let app = App {
             dashboard: open(parts.state),
-            renderer: Renderer::new(crate::ui::render::ColorDepth::None),
+            renderer: Renderer::new(ColorDepth::None),
             out: BufWriter::new(io::stdout()),
             library: Library::default(),
             collectors: None,

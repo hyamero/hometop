@@ -51,8 +51,14 @@ pub enum ColorDepth {
     None,
 }
 
-/// tui's `colorDepthOf`. `no_color` is whether `NO_COLOR` is set and not empty.
-pub fn color_depth(colorterm: Option<&str>, term: Option<&str>, no_color: bool) -> ColorDepth {
+/// tui's `colorDepthOf`. `no_color` is whether `NO_COLOR` is set and not empty; `default` is the
+/// depth when neither `COLORTERM` nor `TERM` names one.
+pub fn color_depth(
+    colorterm: Option<&str>,
+    term: Option<&str>,
+    no_color: bool,
+    default: ColorDepth,
+) -> ColorDepth {
     if no_color {
         ColorDepth::None
     } else if matches!(colorterm, Some("truecolor" | "24bit")) {
@@ -60,7 +66,7 @@ pub fn color_depth(colorterm: Option<&str>, term: Option<&str>, no_color: bool) 
     } else if term.is_some_and(|term| term.contains("256color")) {
         ColorDepth::Ansi256
     } else {
-        ColorDepth::Ansi16
+        default
     }
 }
 
@@ -405,9 +411,27 @@ mod tests {
         ];
         for (colorterm, term, no_color, depth) in cases {
             assert_eq!(
-                color_depth(colorterm, term, no_color),
+                color_depth(colorterm, term, no_color, ColorDepth::Ansi16),
                 depth,
                 "{colorterm:?} {term:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_applies_only_when_no_variable_names_a_depth() {
+        let cases = [
+            (None, None, false, ColorDepth::True),
+            (None, Some("xterm"), false, ColorDepth::True),
+            (None, Some("xterm-256color"), false, ColorDepth::Ansi256),
+            (Some("truecolor"), None, false, ColorDepth::True),
+            (None, None, true, ColorDepth::None),
+        ];
+        for (colorterm, term, no_color, depth) in cases {
+            assert_eq!(
+                color_depth(colorterm, term, no_color, ColorDepth::True),
+                depth,
+                "{colorterm:?} {term:?} {no_color}"
             );
         }
     }
