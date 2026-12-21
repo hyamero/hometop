@@ -7,6 +7,7 @@ use crate::collectors::worktrees::Worktree;
 use crate::config::{Config, default_config};
 use crate::core::greeting::Owner;
 use crate::core::num::{js_sort_by, truthy};
+use crate::core::platform::path_starts_with;
 use crate::core::signal::{Signal, Target};
 use crate::core::types::{Limits, RollupEntry, ToolId};
 use crate::keys::{Key, matches_shortcut};
@@ -16,7 +17,7 @@ use crate::view::summaries::SummaryCache;
 use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes};
 use serde::{Deserialize, Deserializer};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -677,11 +678,7 @@ pub enum Use {
 /// The sessions and servers whose folder is inside `worktree`. Sessions of unticked tools count
 /// too: hiding a tool's rows must not make a worktree it works in look free to remove.
 pub fn uses(state: &State, worktree: &Worktree) -> Vec<Use> {
-    let inside = |cwd: &str| {
-        let cwd = std::path::Path::new(cwd);
-        !worktree.path.is_empty()
-            && (cwd.starts_with(&worktree.path) || cwd.starts_with(&worktree.real_path))
-    };
+    let inside = |cwd: &str| !worktree.path.is_empty() && is_inside(Path::new(cwd), worktree);
     let sessions = state
         .agents
         .snapshot
@@ -704,16 +701,18 @@ pub fn uses(state: &State, worktree: &Worktree) -> Vec<Use> {
     agents.chain(servers).collect()
 }
 
+fn is_inside(cwd: &Path, worktree: &Worktree) -> bool {
+    path_starts_with(cwd, Path::new(&worktree.path))
+        || path_starts_with(cwd, Path::new(&worktree.real_path))
+}
+
 /// The worktree `cwd` is inside: the deepest, as a worktree may sit inside another's folder.
 pub fn worktree_of<'a>(state: &'a State, cwd: &str) -> Option<&'a Worktree> {
-    let cwd = std::path::Path::new(cwd);
+    let cwd = Path::new(cwd);
     state
         .worktrees
         .iter()
-        .filter(|worktree| {
-            !worktree.path.is_empty()
-                && (cwd.starts_with(&worktree.path) || cwd.starts_with(&worktree.real_path))
-        })
+        .filter(|worktree| !worktree.path.is_empty() && is_inside(cwd, worktree))
         .max_by_key(|worktree| worktree.path.len())
 }
 
@@ -1699,6 +1698,23 @@ mod tests {
             && server.branch.is_none()));
         let state = with_servers(servers);
         assert_eq!(uses(&state, &worktree(r"C:\wt\a", None, false)), []);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_worktree_is_in_use_whatever_the_case_of_the_agents_folder() {
+        let mut state = fixture_state();
+        let mut claude = session("claude:a", ToolId::Claude, AgentState::Working, 1.0);
+        claude.cwd = r"c:\users\me\wt\feat\src".to_string();
+        record_agents(&mut state, snapshot(vec![claude]));
+        let feat = worktree(r"C:\Users\me\wt\feat", None, false);
+        assert_eq!(uses(&state, &feat).len(), 1);
+        state.worktrees = vec![feat.clone()];
+        assert_eq!(
+            worktree_of(&state, "c:/users/me/wt/feat").map(|found| &found.path),
+            Some(&feat.path)
+        );
+        assert!(worktree_of(&state, r"C:\Users\me\wt\feature").is_none());
     }
 
     #[test]

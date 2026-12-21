@@ -63,6 +63,19 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Whether `path` is `base` or inside it, as `Path::starts_with` is, but on Windows in any case
+/// and with either separator.
+pub fn path_starts_with(path: &Path, base: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        windows::path_starts_with(&path.to_string_lossy(), &base.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        path.starts_with(base)
+    }
+}
+
 /// The program a path names, as its process is named on this OS.
 pub fn program_name(path: &str) -> &str {
     program_name_on(cfg!(windows), path)
@@ -246,10 +259,20 @@ mod windows {
         named || with_backslashes(&exe.to_string_lossy()).starts_with(&with_backslashes(&install))
     }
 
+    fn folder(path: &str) -> String {
+        with_backslashes(path).trim_end_matches('\\').to_string()
+    }
+
     /// Two paths that name one folder, whatever the case, separators or trailing separator.
     pub fn same_path(a: &str, b: &str) -> bool {
-        let normal = |path: &str| with_backslashes(path).trim_end_matches('\\').to_string();
-        normal(a) == normal(b)
+        folder(a) == folder(b)
+    }
+
+    /// Whether `path` is `base` or inside it, whatever the case, separators or trailing separator.
+    pub fn path_starts_with(path: &str, base: &str) -> bool {
+        folder(path)
+            .strip_prefix(&folder(base))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
     }
 }
 
@@ -608,6 +631,34 @@ mod tests {
         assert!(!super::windows::same_path(
             r"C:\Users\me\proj",
             r"D:\Users\me\proj"
+        ));
+    }
+
+    #[test]
+    fn a_windows_path_is_inside_a_folder_whatever_the_case_or_separators() {
+        let inside = super::windows::path_starts_with;
+        assert!(inside(r"c:\users\me\wt\feat\src", r"C:\Users\me\wt\feat"));
+        assert!(inside("c:/users/me/wt/feat", r"C:\Users\me\wt\feat\"));
+        assert!(inside(r"C:\", r"c:\"));
+        assert!(!inside(r"C:\Users\me\wt\feature", r"C:\Users\me\wt\feat"));
+        assert!(!inside(r"C:\Users\me", r"C:\Users\me\wt"));
+        assert!(!inside(r"D:\Users\me\wt", r"C:\Users\me"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_path_is_inside_a_folder_only_in_its_exact_case() {
+        assert!(super::path_starts_with(
+            Path::new("/wt/feat/src"),
+            Path::new("/wt/feat")
+        ));
+        assert!(!super::path_starts_with(
+            Path::new("/wt/Feat/src"),
+            Path::new("/wt/feat")
+        ));
+        assert!(!super::path_starts_with(
+            Path::new("/wt/feature"),
+            Path::new("/wt/feat")
         ));
     }
 
