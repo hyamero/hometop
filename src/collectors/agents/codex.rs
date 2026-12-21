@@ -37,7 +37,8 @@ const ROLLOUT_START_SLACK_MS: f64 = 2_000.0;
 pub struct CodexTracker {
     tracked: HashMap<PathBuf, Tracked>,
     index: Option<SessionIndex>,
-    metas: HashMap<PathBuf, RolloutMeta>,
+    /// Each rollout's `session_meta`, or `None` for a file that has none.
+    metas: HashMap<PathBuf, Option<RolloutMeta>>,
 }
 
 impl CodexTracker {
@@ -94,12 +95,10 @@ impl CodexTracker {
         paths
             .into_iter()
             .filter_map(|path| {
-                if let Some(meta) = self.metas.get(&path) {
-                    return Some(meta.clone());
-                }
-                let meta = read_meta(path.clone())?;
-                self.metas.insert(path, meta.clone());
-                Some(meta)
+                self.metas
+                    .entry(path)
+                    .or_insert_with_key(|path| read_meta(path.clone()))
+                    .clone()
             })
             .collect()
     }
@@ -142,9 +141,10 @@ fn read_meta(path: PathBuf) -> Option<RolloutMeta> {
     })
 }
 
-/// For Codex processes holding no rollout open (Windows lists no open files), each takes the
-/// newest unclaimed rollout in its folder that started with it or after; the latest-started
-/// process chooses first, so processes sharing a folder take its rollouts in start order.
+/// For Codex processes whose open files can't be listed, each takes the newest unclaimed rollout
+/// in its folder that started with it or after. The latest-started process chooses first, so
+/// processes sharing a folder take its rollouts in start order: a native binary takes the rollout
+/// from the wrapper that started it, and a Codex child started mid-session leaves it to its parent.
 fn by_folder<'a>(
     running: &[(&'a ProcInfo, PathBuf)],
     rollouts: &[RolloutMeta],
@@ -179,13 +179,12 @@ fn is_codex(proc: &ProcInfo) -> bool {
     proc.name == "codex"
 }
 
-/// Codex processes holding no rollout, with their folders; a wrapper that started another
-/// Codex process leaves the session to it.
+/// Codex processes whose open files can't be listed (Windows lists none), with their folders.
 type Unmatched<'a> = Vec<(&'a ProcInfo, PathBuf)>;
 
-/// Each open rollout and the Codex process that runs its session, and the Codex processes
-/// holding none. The npm wrapper and the native binary it starts can both hold the rollout, so
-/// the holder with no holder below it wins.
+/// Each open rollout and the Codex process that runs its session, and the Codex processes whose
+/// open files can't be listed. The npm wrapper and the native binary it starts can both hold the
+/// rollout, so the holder with no holder below it wins.
 fn rollout_holders<'a>(
     procs: &dyn ProcessTable,
     list: &'a [ProcInfo],
@@ -194,13 +193,12 @@ fn rollout_holders<'a>(
     let mut holders: Vec<(PathBuf, Vec<&ProcInfo>)> = Vec::new();
     let mut unmatched = Vec::new();
     for proc in list.iter().filter(|proc| is_codex(proc)) {
-        let Some(path) = open_rollout(procs, proc.pid, roots) else {
-            let starts_codex = list
-                .iter()
-                .any(|child| child.ppid == proc.pid && is_codex(child));
-            if let Some(cwd) = procs.cwd(proc.pid).filter(|_| !starts_codex) {
-                unmatched.push((proc, cwd));
-            }
+        let files = procs.open_files(proc.pid);
+        if files.is_empty() {
+            unmatched.extend(procs.cwd(proc.pid).map(|cwd| (proc, cwd)));
+            continue;
+        }
+        let Some(path) = open_rollout(files, roots) else {
             continue;
         };
         match holders.iter_mut().find(|(known, _)| *known == path) {
@@ -229,8 +227,8 @@ fn rollout_holders<'a>(
     (held, unmatched)
 }
 
-fn open_rollout(procs: &dyn ProcessTable, pid: u32, roots: &[PathBuf]) -> Option<PathBuf> {
-    procs.open_files(pid).into_iter().find(|path| {
+fn open_rollout(files: Vec<PathBuf>, roots: &[PathBuf]) -> Option<PathBuf> {
+    files.into_iter().find(|path| {
         path.extension()
             .is_some_and(|extension| extension == "jsonl")
             && roots.iter().any(|root| path.starts_with(root))
@@ -1399,5 +1397,104 @@ mod tests {
         };
         let sessions = tracker.sessions(&home.env, &procs, &list, COMPLETED_AT + 61_000.0);
         assert_eq!(only(sessions).pid, CODEX);
+    }
+
+    /// A rollout in the folder Codex files under the local day of `now`, with its cwd set to `cwd`.
+    fn dated_rollout(home: &Home, now: f64, cwd: &str) -> PathBuf {
+        let folder = home
+            .codex
+            .join("sessions")
+            .join(crate::core::time::local_day(now).replace('-', "/"));
+        fs::create_dir_all(&folder).unwrap();
+        let rollout = folder.join(format!("rollout-2026-12-11T12-39-15-{}.jsonl", id(3)));
+        let text = fs::read_to_string(fixture("complete.jsonl"))
+            .unwrap()
+            .replace(
+                r#""cwd":"/p/api-gateway""#,
+                &format!(r#""cwd":{}"#, json!(cwd)),
+            );
+        fs::write(&rollout, text).unwrap();
+        rollout
+    }
+
+    #[test]
+    fn a_codex_with_readable_open_files_gets_no_folder_match() {
+        let home = Home::new("codex-open-files");
+        dated_rollout(&home, COMPLETED_AT, "/p/api-gateway");
+        let list = vec![proc(400, 1, "codex", PROC_START)];
+        let procs = FakeProcesses {
+            procs: list.clone(),
+            files: HashMap::from([(400, vec![home.env.home.join("elsewhere.jsonl")])]),
+            cwds: HashMap::from([(400, PathBuf::from("/p/api-gateway"))]),
+            ..FakeProcesses::default()
+        };
+        let mut tracker = CodexTracker::default();
+        assert!(
+            tracker
+                .sessions(&home.env, &procs, &list, COMPLETED_AT)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn without_open_files_a_codex_keeps_its_rollout_while_it_runs_a_codex_child() {
+        let home = Home::new("codex-child-folder");
+        dated_rollout(&home, COMPLETED_AT, "/p/api-gateway");
+        let list = vec![
+            proc(CODEX, 1, "codex", PROC_START + 400.0),
+            proc(302, CODEX, "codex", COMPLETED_AT),
+        ];
+        let cwd = PathBuf::from("/p/api-gateway");
+        let procs = FakeProcesses {
+            procs: list.clone(),
+            cwds: HashMap::from([(CODEX, cwd.clone()), (302, cwd)]),
+            ..FakeProcesses::default()
+        };
+        let mut tracker = CodexTracker::default();
+        let session = only(tracker.sessions(&home.env, &procs, &list, COMPLETED_AT + 1_000.0));
+        assert_eq!(session.pid, CODEX);
+    }
+
+    #[test]
+    fn without_open_files_the_native_codex_wins_over_a_codex_named_wrapper() {
+        let home = Home::new("codex-wrapper-folder");
+        dated_rollout(&home, COMPLETED_AT, "/p/api-gateway");
+        let (list, _) = codex(Path::new("unused"));
+        let cwd = PathBuf::from("/p/api-gateway");
+        let procs = FakeProcesses {
+            procs: list.clone(),
+            cwds: HashMap::from([(WRAPPER, cwd.clone()), (CODEX, cwd)]),
+            ..FakeProcesses::default()
+        };
+        let mut tracker = CodexTracker::default();
+        let session = only(tracker.sessions(&home.env, &procs, &list, COMPLETED_AT));
+        assert_eq!(session.pid, CODEX);
+    }
+
+    #[test]
+    fn a_jsonl_that_is_no_rollout_is_read_once() {
+        let home = Home::new("codex-meta-cache");
+        let rollout = dated_rollout(&home, COMPLETED_AT, "/p/api-gateway");
+        let notes = rollout.with_file_name("notes.jsonl");
+        fs::write(&notes, "not json\n").unwrap();
+        let mut tracker = CodexTracker::default();
+        let sessions = home.codex.join("sessions");
+        assert_eq!(tracker.rollout_metas(&sessions, COMPLETED_AT).len(), 1);
+        fs::write(
+            &notes,
+            format!(
+                "{}\n",
+                fs::read_to_string(&rollout)
+                    .unwrap()
+                    .lines()
+                    .next()
+                    .unwrap()
+            ),
+        )
+        .unwrap();
+        assert_eq!(tracker.rollout_metas(&sessions, COMPLETED_AT).len(), 1);
+        fs::remove_file(&notes).unwrap();
+        tracker.rollout_metas(&sessions, COMPLETED_AT);
+        assert!(!tracker.metas.contains_key(&notes));
     }
 }
