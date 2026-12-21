@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -5,7 +6,8 @@ use super::common::project_name;
 use super::git;
 use super::model::{AgentSession, DevServer, LaunchedBy, StopTarget};
 use crate::core::platform::{
-    SYSTEM_PREFIXES, is_desktop_app, is_docker, is_shell_name, is_terminal_name,
+    is_desktop_app, is_docker, is_shell_name, is_system, is_terminal_name, is_wsl, program_name,
+    program_name_on,
 };
 use crate::core::procinfo::{Bind, ProcInfo, ProcessTable, own_ids};
 use crate::core::types::ToolId;
@@ -92,11 +94,12 @@ pub fn scan(
             stop: StopTarget::Never,
         };
 
-        if is_docker(&exe) {
+        if let Some((runner, name)) = forwarder(&exe) {
             servers.extend(listeners.into_iter().map(|listener| DevServer {
-                name: "docker".into(),
+                name: name.into(),
                 ports: vec![listener.port],
                 bind: listener.bind,
+                launched_by: runner.clone(),
                 ..base.clone()
             }));
             continue;
@@ -125,7 +128,7 @@ pub fn scan(
         };
         servers.push(DevServer {
             name: server_name(&exe, &args),
-            args,
+            args: shown_args_on(cfg!(windows), args),
             ports,
             bind,
             launched_by,
@@ -151,20 +154,24 @@ fn launch_key(proc: &ProcInfo) -> (u32, i64) {
     (proc.pid, proc.start_ms as i64)
 }
 
+/// Docker's and WSL's port forwarders, listed by who runs them and stopped only there.
+pub fn forwarder(exe: &Path) -> Option<(LaunchedBy, &'static str)> {
+    if is_docker(exe) {
+        Some((LaunchedBy::Docker, "docker"))
+    } else if is_wsl(exe) {
+        Some((LaunchedBy::Wsl, "wsl"))
+    } else {
+        None
+    }
+}
+
 fn is_agent_cli(exe: &Path, home: &Path) -> bool {
-    let named = exe
-        .file_name()
-        .is_some_and(|name| AGENT_CLIS.iter().any(|cli| name == *cli));
-    named || exe.starts_with(home.join(".local/share/claude/versions"))
+    AGENT_CLIS.contains(&program_name(&exe.to_string_lossy()))
+        || exe.starts_with(home.join(".local/share/claude/versions"))
 }
 
 fn is_hidden(exe: &Path, home: &Path) -> bool {
-    let text = exe.to_string_lossy();
-    SYSTEM_PREFIXES
-        .iter()
-        .any(|prefix| text.starts_with(prefix))
-        || is_app(exe, home)
-        || is_agent_cli(exe, home)
+    is_system(exe) || is_app(exe, home) || is_agent_cli(exe, home)
 }
 
 fn is_app(exe: &Path, home: &Path) -> bool {
@@ -309,7 +316,10 @@ fn stop_in(
     let Some(&target) = table.by_pid.get(&server) else {
         return process(ELSEWHERE);
     };
-    if procs.path(server).is_some_and(|exe| is_docker(&exe)) {
+    if procs
+        .path(server)
+        .is_some_and(|exe| forwarder(&exe).is_some())
+    {
         return StopTarget::Never;
     }
     let pgid = target.pgid;
@@ -365,7 +375,12 @@ fn stop_in(
 
 /// A short, recognisable name: the tool a runtime runs (`next dev`, `vite`) or the program.
 pub fn server_name(exe: &Path, args: &[String]) -> String {
-    let (name, after) = program(exe, args);
+    server_name_on(cfg!(windows), exe, args)
+}
+
+fn server_name_on(windows: bool, exe: &Path, args: &[String]) -> String {
+    let args = slashed_on(windows, args);
+    let (name, after) = program(windows, exe, &args);
     let subcommand = args
         .get(1..)
         .unwrap_or_default()
@@ -378,12 +393,37 @@ pub fn server_name(exe: &Path, args: &[String]) -> String {
     printable(&full).into_owned()
 }
 
+/// The command as shown: on Windows the program's path reads as its name (`node devserver.js`),
+/// as a command run from `PATH` reads on Unix.
+fn shown_args_on(windows: bool, mut args: Vec<String>) -> Vec<String> {
+    if let Some(first) = args.first_mut().filter(|_| windows) {
+        *first = program_name_on(true, first).to_string();
+    }
+    args
+}
+
+/// Windows' `\` read as `/`, so a script's path splits as it does on Unix.
+fn slashed_on(windows: bool, args: &[String]) -> Cow<'_, [String]> {
+    if windows {
+        Cow::Owned(args.iter().map(|arg| arg.replace('\\', "/")).collect())
+    } else {
+        Cow::Borrowed(args)
+    }
+}
+
 /// An agent CLI run by a runtime, such as `node …/node_modules/@openai/codex/bin/codex.js`, or
 /// one that titled itself after the agent.
 fn runs_agent_cli(exe: &Path, args: &[String]) -> bool {
+    runs_agent_cli_on(cfg!(windows), exe, args)
+}
+
+fn runs_agent_cli_on(windows: bool, exe: &Path, args: &[String]) -> bool {
+    let args = slashed_on(windows, args);
     let is_agent = |name: &str| AGENT_CLIS.contains(&name) || AGENT_PACKAGES.contains(&name);
-    let title = args.first().map(|first| script_name(first));
-    is_agent(&program(exe, args).0)
+    let title = args
+        .first()
+        .map(|first| program_name_on(windows, &script_name(first)).to_string());
+    is_agent(&program(windows, exe, &args).0)
         || title.is_some_and(|title| is_agent(&title))
         || args
             .iter()
@@ -392,10 +432,8 @@ fn runs_agent_cli(exe: &Path, args: &[String]) -> bool {
 }
 
 /// What `exe` runs, and the index in `args[1..]` just after the part that names it.
-fn program(exe: &Path, args: &[String]) -> (String, usize) {
-    let file = exe
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+fn program(windows: bool, exe: &Path, args: &[String]) -> (String, usize) {
+    let file = program_name_on(windows, &exe.to_string_lossy()).to_string();
     let rest = args.get(1..).unwrap_or_default();
     let is_python = file.to_ascii_lowercase().starts_with("python");
     if !is_python && !RUNTIMES.contains(&file.as_str()) {

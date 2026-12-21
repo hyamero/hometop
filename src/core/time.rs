@@ -10,6 +10,9 @@ const MS_PER_DAY: f64 = 86_400_000.0;
 const MINUTE: f64 = 60_000.0;
 const HOUR: f64 = 60.0 * MINUTE;
 const MAX_TIME: f64 = 8.64e15;
+/// FILETIME's 100 ns ticks from 1601-01-01 to the Unix epoch.
+const FILETIME_UNIX_EPOCH: u64 = 116_444_736_000_000_000;
+const FILETIME_TICKS_PER_MS: f64 = 10_000.0;
 
 pub const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 pub const MONTHS: [&str; 12] = [
@@ -91,6 +94,16 @@ pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+/// A Windows FILETIME (100 ns ticks since 1601) as epoch ms; one at or before 1970 reads 0, an
+/// unknown start as on Linux.
+pub fn filetime_ms(ticks: u64) -> f64 {
+    ticks
+        .checked_sub(FILETIME_UNIX_EPOCH)
+        .map_or(0.0, |since_epoch| {
+            since_epoch as f64 / FILETIME_TICKS_PER_MS
+        })
 }
 
 fn local_in(zone: &dyn Zone, ms: f64) -> Option<Local> {

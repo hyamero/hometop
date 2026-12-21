@@ -1080,3 +1080,170 @@ fn an_agents_server_stays_listed_while_its_session_misses_a_run() {
         }
     );
 }
+
+fn words(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| arg.to_string()).collect()
+}
+
+#[test]
+fn windows_names_a_runtime_by_its_script_and_a_program_without_exe() {
+    let node = Path::new(r"C:\Program Files\nodejs\node.exe");
+    let name = |exe: &Path, args: &[&str]| server_name_on(true, exe, &words(args));
+    assert_eq!(
+        name(node, &[r"C:\Program Files\nodejs\node.exe", "devserver.js"]),
+        "devserver.js"
+    );
+    assert_eq!(
+        name(
+            node,
+            &["node", r"C:\x\node_modules\next\dist\bin\next", "dev"]
+        ),
+        "next dev"
+    );
+    assert_eq!(
+        name(Path::new(r"C:\tools\hugo.exe"), &["hugo", "server"]),
+        "hugo server"
+    );
+    assert_eq!(
+        name(
+            Path::new(r"C:\Python313\python.exe"),
+            &["python", "-m", "http.server"]
+        ),
+        "http.server"
+    );
+}
+
+#[test]
+fn windows_shows_a_servers_program_by_name_but_unix_keeps_it() {
+    let full = words(&[r"C:\Program Files\nodejs\node.exe", "devserver.js"]);
+    assert_eq!(shown_args_on(true, full.clone()), ["node", "devserver.js"]);
+    assert_eq!(
+        shown_args_on(true, words(&["Spotify.exe", "--autostart"])),
+        ["Spotify", "--autostart"]
+    );
+    assert_eq!(shown_args_on(false, full.clone()), full);
+    assert_eq!(shown_args_on(true, Vec::new()), Vec::<String>::new());
+}
+
+#[test]
+fn windows_agent_clis_run_by_node_or_native_are_agents() {
+    let node = Path::new(r"C:\Program Files\nodejs\node.exe");
+    let npm = r"C:\Users\me\AppData\Roaming\npm\node_modules";
+    for script in [
+        format!(r"{npm}\@openai\codex\bin\codex.js"),
+        format!(r"{npm}\@google\gemini-cli\dist\index.js"),
+        format!(r"{npm}\opencode-ai\bin\opencode"),
+    ] {
+        assert!(
+            runs_agent_cli_on(true, node, &words(&["node", &script])),
+            "{script}"
+        );
+        assert!(
+            !runs_agent_cli_on(false, node, &words(&["node", &script])),
+            "{script}"
+        );
+    }
+    let claude = Path::new(r"C:\Users\me\.local\bin\claude.exe");
+    assert!(runs_agent_cli_on(
+        true,
+        claude,
+        &words(&["rg", "--ant-search-server"])
+    ));
+    assert!(!runs_agent_cli_on(
+        true,
+        node,
+        &words(&[r"C:\Program Files\nodejs\node.exe", "devserver.js"])
+    ));
+}
+
+/// A process as the Windows process table lists it: named without `.exe`, with its full path.
+#[cfg(windows)]
+fn add_windows(fake: &mut FakeProcesses, pid: u32, ppid: u32, exe: &str, args: &[&str]) {
+    fake.procs.push(ProcInfo {
+        pid,
+        ppid,
+        pgid: pid,
+        uid: 501,
+        name: crate::core::platform::program_name(exe).to_string(),
+        start_ms: pid as f64 * 10.0,
+    });
+    fake.paths.insert(pid, PathBuf::from(exe));
+    fake.args.insert(pid, words(args));
+}
+
+/// What the live AI tab showed on a Windows PC: apps, Docker and WSL beside one dev server.
+#[cfg(windows)]
+#[test]
+fn windows_apps_docker_and_wsl_are_told_from_a_dev_server() {
+    let dir = test_dir("servers-windows-smoke");
+    let discord = dir.join(r"AppData\Local\Discord\app-1.0.9275");
+    fs::create_dir_all(discord.join("resources")).unwrap();
+    fs::write(discord.join("icudtl.dat"), "").unwrap();
+    fs::write(discord.join(r"resources\app.asar"), "").unwrap();
+    let discord = discord.join("Discord.exe");
+    let discord = discord.to_str().unwrap();
+    let raycast = r"C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\Raycast.exe";
+    let spotify = r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.314.3042.0_x64__zpdnekdrzrea0\Spotify.exe";
+    let docker = r"C:\Program Files\Docker\Docker\resources\com.docker.backend.exe";
+    let wsl = r"C:\Program Files\WSL\wslrelay.exe";
+    let node = r"C:\Program Files\nodejs\node.exe";
+
+    let mut fake = FakeProcesses::default();
+    add_windows(
+        &mut fake,
+        31352,
+        1,
+        r"C:\Users\me\.cargo\bin\rex.exe",
+        &["rex"],
+    );
+    add_windows(&mut fake, 100, 1, discord, &[discord]);
+    add_windows(&mut fake, 101, 1, raycast, &[raycast]);
+    add_windows(&mut fake, 102, 1, spotify, &["Spotify.exe", "--autostart"]);
+    add_windows(&mut fake, 103, 1, docker, &[docker]);
+    add_windows(&mut fake, 104, 1, wsl, &[wsl, "--vm-id", "x"]);
+    add_windows(&mut fake, 105, 31352, node, &[node, "devserver.js"]);
+    for pid in 100..=103 {
+        listen(&mut fake, pid, &[6000 + pid as u16]);
+    }
+    listen(&mut fake, 104, &[22, 11434]);
+    listen(&mut fake, 105, &[3000]);
+
+    let servers = scan_once(&fake, &[]);
+    let rows: Vec<(&str, &[u16], &LaunchedBy)> = servers
+        .iter()
+        .map(|server| (server.name.as_str(), &server.ports[..], &server.launched_by))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("docker", &[6103][..], &LaunchedBy::Docker),
+            ("wsl", &[22][..], &LaunchedBy::Wsl),
+            ("wsl", &[11434][..], &LaunchedBy::Wsl),
+            ("devserver.js", &[3000][..], &LaunchedBy::Terminal),
+        ]
+    );
+    assert_eq!(servers[3].args, ["node", "devserver.js"]);
+    for server in &servers[..3] {
+        assert_eq!(server.stop, StopTarget::Never, "{}", server.name);
+    }
+    assert_eq!(stop(&fake, 104, &[]), StopTarget::Never);
+    assert_ne!(servers[3].stop, StopTarget::Never);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_claude_and_its_search_helper_are_not_servers() {
+    let claude = r"C:\Users\me\.local\bin\claude.exe";
+    let mut fake = FakeProcesses::default();
+    add_windows(&mut fake, 22676, 1, claude, &[claude, "--", "<prompt>"]);
+    add_windows(
+        &mut fake,
+        13636,
+        22676,
+        claude,
+        &["rg", "--ant-search-server"],
+    );
+    listen(&mut fake, 22676, &[51000]);
+    listen(&mut fake, 13636, &[51001]);
+    assert!(scan_once(&fake, &[]).is_empty());
+}

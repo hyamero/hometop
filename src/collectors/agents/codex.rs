@@ -6,8 +6,10 @@ use super::model::{
     APPROVAL_GRACE_MS, AgentSession, IN_PROCESS_APPROVAL_GRACE_MS, Outcome, ToolCall,
 };
 use super::tail::LogTail;
-use crate::core::paths::Env;
+use crate::core::paths::{Env, canonical};
+use crate::core::platform::same_path;
 use crate::core::procinfo::{ProcInfo, ProcessTable};
+use crate::core::time::{day_offset, local_day};
 use crate::core::types::{TokenCounts, ToolId};
 use crate::prices::price_for;
 use crate::providers::FileState;
@@ -15,6 +17,7 @@ use crate::providers::codex::{codex_home, parse_codex_line};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 /// Calls that run a command in a child process; any other call runs inside Codex.
@@ -25,12 +28,16 @@ const SHELL_TOOLS: [&str; 5] = [
     "exec_command",
     "apply_patch",
 ];
+/// A rollout's `session_meta` is written just after Codex starts; clocks and the process table's
+/// rounding may put it a little before.
+const ROLLOUT_START_SLACK_MS: f64 = 2_000.0;
 
 /// Follows the Codex sessions that are running through the rollout each process holds open.
 #[derive(Default)]
 pub struct CodexTracker {
     tracked: HashMap<PathBuf, Tracked>,
     index: Option<SessionIndex>,
+    metas: HashMap<PathBuf, RolloutMeta>,
 }
 
 impl CodexTracker {
@@ -43,13 +50,22 @@ impl CodexTracker {
     ) -> Vec<AgentSession> {
         let home = codex_home(env);
         let roots = rollout_roots(&home.join("sessions"));
+        let (mut found, unmatched) = rollout_holders(procs, list, &roots);
+        if !unmatched.is_empty() {
+            let metas = self.rollout_metas(&home.join("sessions"), now);
+            let free: Vec<RolloutMeta> = metas
+                .into_iter()
+                .filter(|meta| !found.iter().any(|(path, _)| *path == meta.path))
+                .collect();
+            found.extend(by_folder(&unmatched, &free));
+        }
         let index = self
             .index
             .get_or_insert_with(|| SessionIndex::new(home.join("session_index.jsonl")));
         index.refresh();
         let mut sessions = Vec::new();
         let mut seen = HashSet::new();
-        for (path, proc) in rollout_holders(procs, list, &roots) {
+        for (path, proc) in found {
             seen.insert(path.clone());
             let tracked = self
                 .tracked
@@ -61,16 +77,101 @@ impl CodexTracker {
         self.tracked.retain(|path, _| seen.contains(path));
         sessions
     }
+
+    /// The `session_meta` of each rollout in today's and yesterday's folders, read once per file.
+    fn rollout_metas(&mut self, sessions: &Path, now: f64) -> Vec<RolloutMeta> {
+        let paths: Vec<PathBuf> = day_folders(sessions, &local_day(now))
+            .iter()
+            .filter_map(|folder| fs::read_dir(folder).ok())
+            .flatten()
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "jsonl")
+            })
+            .collect();
+        self.metas.retain(|path, _| paths.contains(path));
+        paths
+            .into_iter()
+            .filter_map(|path| {
+                if let Some(meta) = self.metas.get(&path) {
+                    return Some(meta.clone());
+                }
+                let meta = read_meta(path.clone())?;
+                self.metas.insert(path, meta.clone());
+                Some(meta)
+            })
+            .collect()
+    }
+}
+
+/// `sessions/YYYY/MM/DD/` for the local day `today` (`YYYY-MM-DD`) and the day before: Codex
+/// files each rollout under the local day it started.
+fn day_folders(sessions: &Path, today: &str) -> [PathBuf; 2] {
+    let folder = |day: &str| {
+        day.split('-')
+            .fold(sessions.to_path_buf(), |folder, part| folder.join(part))
+    };
+    [folder(today), folder(&day_offset(today, -1))]
+}
+
+/// A rollout's folder and start, from its first line.
+#[derive(Clone)]
+pub(crate) struct RolloutMeta {
+    path: PathBuf,
+    cwd: String,
+    started_ms: f64,
+}
+
+fn read_meta(path: PathBuf) -> Option<RolloutMeta> {
+    let mut first = String::new();
+    BufReader::new(fs::File::open(&path).ok()?)
+        .read_line(&mut first)
+        .ok()?;
+    if !matches!(kind(&first)?, Kind::SessionMeta) {
+        return None;
+    }
+    let line: Line = serde_json::from_str(&first).ok()?;
+    let payload = line.payload?;
+    let started_ms = finite_time(payload.timestamp.as_deref())
+        .or_else(|| finite_time(line.timestamp.as_deref()))?;
+    Some(RolloutMeta {
+        path,
+        cwd: payload.cwd?,
+        started_ms,
+    })
+}
+
+/// For Codex processes holding no rollout open (Windows lists no open files), each takes the
+/// newest unclaimed rollout in its folder that started with it or after; the latest-started
+/// process chooses first, so processes sharing a folder take its rollouts in start order.
+fn by_folder<'a>(
+    running: &[(&'a ProcInfo, PathBuf)],
+    rollouts: &[RolloutMeta],
+) -> Vec<(PathBuf, &'a ProcInfo)> {
+    let mut latest_first: Vec<&(&ProcInfo, PathBuf)> = running.iter().collect();
+    latest_first.sort_by(|(a, _), (b, _)| b.start_ms.total_cmp(&a.start_ms));
+    let mut taken: HashSet<&Path> = HashSet::new();
+    let mut found = Vec::new();
+    for (proc, cwd) in latest_first {
+        let newest = rollouts
+            .iter()
+            .filter(|meta| !taken.contains(meta.path.as_path()))
+            .filter(|meta| same_path(Path::new(&meta.cwd), cwd))
+            .filter(|meta| meta.started_ms >= proc.start_ms - ROLLOUT_START_SLACK_MS)
+            .max_by(|a, b| a.started_ms.total_cmp(&b.started_ms));
+        if let Some(meta) = newest {
+            taken.insert(&meta.path);
+            found.push((meta.path.clone(), *proc));
+        }
+    }
+    found
 }
 
 /// libproc reports an open file by its resolved path, so a symlinked home is matched both ways.
 fn rollout_roots(sessions: &Path) -> Vec<PathBuf> {
     let mut roots = vec![sessions.to_path_buf()];
-    roots.extend(
-        fs::canonicalize(sessions)
-            .ok()
-            .filter(|real| real != sessions),
-    );
+    roots.extend(canonical(sessions).ok().filter(|real| real != sessions));
     roots
 }
 
@@ -78,16 +179,28 @@ fn is_codex(proc: &ProcInfo) -> bool {
     proc.name == "codex"
 }
 
-/// Each open rollout and the Codex process that runs its session. The npm wrapper and the native
-/// binary it starts can both hold the rollout, so the holder with no holder below it wins.
+/// Codex processes holding no rollout, with their folders; a wrapper that started another
+/// Codex process leaves the session to it.
+type Unmatched<'a> = Vec<(&'a ProcInfo, PathBuf)>;
+
+/// Each open rollout and the Codex process that runs its session, and the Codex processes
+/// holding none. The npm wrapper and the native binary it starts can both hold the rollout, so
+/// the holder with no holder below it wins.
 fn rollout_holders<'a>(
     procs: &dyn ProcessTable,
     list: &'a [ProcInfo],
     roots: &[PathBuf],
-) -> Vec<(PathBuf, &'a ProcInfo)> {
+) -> (Vec<(PathBuf, &'a ProcInfo)>, Unmatched<'a>) {
     let mut holders: Vec<(PathBuf, Vec<&ProcInfo>)> = Vec::new();
+    let mut unmatched = Vec::new();
     for proc in list.iter().filter(|proc| is_codex(proc)) {
         let Some(path) = open_rollout(procs, proc.pid, roots) else {
+            let starts_codex = list
+                .iter()
+                .any(|child| child.ppid == proc.pid && is_codex(child));
+            if let Some(cwd) = procs.cwd(proc.pid).filter(|_| !starts_codex) {
+                unmatched.push((proc, cwd));
+            }
             continue;
         };
         match holders.iter_mut().find(|(known, _)| *known == path) {
@@ -103,7 +216,7 @@ fn rollout_holders<'a>(
         .take(list.len())
         .any(|above| above.pid == proc.pid)
     };
-    holders
+    let held = holders
         .into_iter()
         .filter_map(|(path, pids)| {
             let deepest = pids
@@ -112,7 +225,8 @@ fn rollout_holders<'a>(
                 .find(|proc| !pids.iter().any(|other| is_above(proc, other)))?;
             Some((path, deepest))
         })
-        .collect()
+        .collect();
+    (held, unmatched)
 }
 
 fn open_rollout(procs: &dyn ProcessTable, pid: u32, roots: &[PathBuf]) -> Option<PathBuf> {
@@ -786,7 +900,7 @@ mod tests {
     #[test]
     fn a_rollout_open_by_its_resolved_path_is_matched() {
         let home = Home::new("codex-resolved");
-        let resolved = fs::canonicalize(home.rollout("complete")).unwrap();
+        let resolved = canonical(&home.rollout("complete")).unwrap();
         assert!(!resolved.starts_with(&home.codex));
         let session = only(read(&home, &codex(&resolved), COMPLETED_AT));
         assert_eq!(session.id, format!("codex:{}", id(3)));
@@ -1141,5 +1255,149 @@ mod tests {
             ..home.env.clone()
         };
         assert_eq!(codex_home(&empty), home.env.home.join(".codex"));
+    }
+
+    fn meta(name: &str, cwd: &str, started_ms: f64) -> RolloutMeta {
+        RolloutMeta {
+            path: PathBuf::from(name),
+            cwd: cwd.to_string(),
+            started_ms,
+        }
+    }
+
+    fn matched(running: &[(&ProcInfo, PathBuf)], rollouts: &[RolloutMeta]) -> Vec<(String, u32)> {
+        let mut found: Vec<(String, u32)> = by_folder(running, rollouts)
+            .into_iter()
+            .map(|(path, proc)| (path.display().to_string(), proc.pid))
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn processes_in_different_folders_take_their_folders_newest_rollout() {
+        let api = proc(1, 0, "codex", PROC_START);
+        let web = proc(2, 0, "codex", PROC_START);
+        let running = [
+            (&api, PathBuf::from("/p/api")),
+            (&web, PathBuf::from("/p/web")),
+        ];
+        let rollouts = [
+            meta("api-old", "/p/api", PROC_START + 1_000.0),
+            meta("api-new", "/p/api", PROC_START + 5_000.0),
+            meta("web", "/p/web", PROC_START + 2_000.0),
+            meta("elsewhere", "/p/other", PROC_START + 9_000.0),
+        ];
+        assert_eq!(
+            matched(&running, &rollouts),
+            [("api-new".to_string(), 1), ("web".to_string(), 2)]
+        );
+    }
+
+    #[test]
+    fn a_rollout_older_than_its_process_is_skipped() {
+        let codex = proc(1, 0, "codex", PROC_START);
+        let running = [(&codex, PathBuf::from("/p/api"))];
+        let rollouts = [
+            meta("earlier-run", "/p/api", PROC_START - 2_001.0),
+            meta("just-before", "/p/api", PROC_START - 1_500.0),
+        ];
+        assert_eq!(
+            matched(&running, &rollouts),
+            [("just-before".to_string(), 1)]
+        );
+        assert_eq!(matched(&running, &rollouts[..1]), []);
+    }
+
+    #[test]
+    fn two_processes_in_one_folder_take_the_two_newest_in_start_order() {
+        let first = proc(1, 0, "codex", PROC_START);
+        let second = proc(2, 0, "codex", PROC_START + 60_000.0);
+        let running = [
+            (&second, PathBuf::from("/p/api")),
+            (&first, PathBuf::from("/p/api")),
+        ];
+        let rollouts = [
+            meta("oldest", "/p/api", PROC_START + 1_000.0),
+            meta("middle", "/p/api", PROC_START + 30_000.0),
+            meta("newest", "/p/api", PROC_START + 61_000.0),
+        ];
+        assert_eq!(
+            matched(&running, &rollouts),
+            [("middle".to_string(), 1), ("newest".to_string(), 2)]
+        );
+    }
+
+    #[test]
+    fn rollouts_are_looked_for_in_todays_and_yesterdays_folders() {
+        let sessions = Path::new("/h/.codex/sessions");
+        assert_eq!(
+            day_folders(sessions, "2027-01-01"),
+            [sessions.join("2027/01/01"), sessions.join("2026/12/31")]
+        );
+        assert_eq!(
+            day_folders(sessions, "2026-03-01"),
+            [sessions.join("2026/03/01"), sessions.join("2026/02/28")]
+        );
+    }
+
+    /// Codex on Windows as npm runs it (no sample on the PC: the Unix chain with Windows names):
+    /// `node.exe …\@openai\codex\bin\codex.js` under PowerShell in Rex, starting `codex.exe`.
+    /// Windows lists no open files, so the session is found by its folder.
+    #[test]
+    fn a_codex_holding_no_rollout_is_matched_by_its_folder() {
+        let home = Home::new("codex-folder");
+        let cwd = r"C:\Users\me";
+        let folder = home
+            .codex
+            .join("sessions")
+            .join(crate::core::time::local_day(COMPLETED_AT).replace('-', "/"));
+        fs::create_dir_all(&folder).unwrap();
+        let rollout = folder.join(format!("rollout-2026-12-11T12-39-15-{}.jsonl", id(3)));
+        let text = fs::read_to_string(fixture("complete.jsonl"))
+            .unwrap()
+            .replace(
+                r#""cwd":"/p/api-gateway""#,
+                &format!(r#""cwd":{}"#, json!(cwd)),
+            );
+        fs::write(&rollout, text).unwrap();
+        let stray = folder.join("notes.jsonl");
+        fs::write(&stray, "not json\n").unwrap();
+
+        let proc_cwd = if cfg!(windows) { r"c:\users\me\" } else { cwd };
+        let list = vec![
+            proc(31352, 1, "rex", PROC_START - 60_000.0),
+            proc(47952, 31352, "powershell", PROC_START - 30_000.0),
+            proc(WRAPPER, 47952, "node", PROC_START),
+            proc(CODEX, WRAPPER, "codex", PROC_START + 400.0),
+        ];
+        let procs = FakeProcesses {
+            procs: list.clone(),
+            cwds: HashMap::from([
+                (WRAPPER, PathBuf::from(proc_cwd)),
+                (CODEX, PathBuf::from(proc_cwd)),
+            ]),
+            ..FakeProcesses::default()
+        };
+        let mut tracker = CodexTracker::default();
+        let session = only(tracker.sessions(&home.env, &procs, &list, COMPLETED_AT));
+        assert_eq!(session.id, format!("codex:{}", id(3)));
+        assert_eq!(session.pid, CODEX);
+        assert_eq!(session.cwd, cwd);
+        assert_eq!(session.started_at, STARTED_AT);
+
+        let later = proc(302, 47952, "codex", COMPLETED_AT + 60_000.0);
+        let mut list = list;
+        list.push(later);
+        let procs = FakeProcesses {
+            procs: list.clone(),
+            cwds: HashMap::from([
+                (CODEX, PathBuf::from(proc_cwd)),
+                (302, PathBuf::from(proc_cwd)),
+            ]),
+            ..FakeProcesses::default()
+        };
+        let sessions = tracker.sessions(&home.env, &procs, &list, COMPLETED_AT + 61_000.0);
+        assert_eq!(only(sessions).pid, CODEX);
     }
 }

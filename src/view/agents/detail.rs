@@ -19,7 +19,6 @@ use crate::view::palette::{AMBER, FAINT, GREEN, HOTKEY, MUTED, TEXT, WHITE, tool
 /// The lines under the table at most: four of detail and one of keys.
 pub(super) const PANEL_ROWS: usize = 5;
 const THIS_MACHINE_ONLY: &str = "this machine only";
-const STOPPED_IN_DOCKER: &str = "docker servers are stopped in docker";
 const KEY_GAP: &str = "   ";
 
 /// One line of the panel: runs from the left, and runs against the right edge.
@@ -250,11 +249,12 @@ fn launched_by_runs(server: &DevServer, state: &State) -> Vec<Run<'static>> {
         }
         LaunchedBy::Terminal => vec![run("launched from a terminal", TEXT)],
         LaunchedBy::Docker => vec![run("run by docker", TEXT)],
+        LaunchedBy::Wsl => vec![run("run by WSL", TEXT)],
     }
 }
 
-fn target_text(stop: &StopTarget) -> String {
-    match stop {
+fn target_text(server: &DevServer) -> String {
+    match &server.stop {
         StopTarget::Job { names, .. } => {
             let names: Vec<_> = names.iter().map(|name| printable(name)).collect();
             let count = names.len();
@@ -264,7 +264,7 @@ fn target_text(stop: &StopTarget) -> String {
         StopTarget::Process { reason } => {
             format!("stops only this process: {}", printable(reason))
         }
-        StopTarget::Never => STOPPED_IN_DOCKER.to_string(),
+        StopTarget::Never => server.launched_by.stopped_elsewhere().to_string(),
     }
 }
 
@@ -286,7 +286,7 @@ fn server_lines<'a>(server: &'a DevServer, state: &'a State) -> Vec<PanelLine<'a
             ),
         ]),
         PanelLine::of(launched_by_runs(server, state)),
-        PanelLine::of(vec![flexible(target_text(&server.stop), MUTED)]),
+        PanelLine::of(vec![flexible(target_text(server), MUTED)]),
     ];
     let stop: &[(&str, &str)] = match server.stop {
         StopTarget::Never => &[],

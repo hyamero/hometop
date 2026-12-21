@@ -115,11 +115,33 @@ pub struct DevServer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LaunchedBy {
-    Agent { session: String, tool: ToolId },
-    AgentEnded { name: String },
+    Agent {
+        session: String,
+        tool: ToolId,
+    },
+    AgentEnded {
+        name: String,
+    },
     Terminal,
     Orphaned,
     Docker,
+    /// WSL's relay, forwarding a port of a server inside WSL.
+    Wsl,
+}
+
+impl LaunchedBy {
+    /// Docker and WSL forward the ports of servers they run and stop themselves.
+    pub fn is_forwarder(&self) -> bool {
+        matches!(self, LaunchedBy::Docker | LaunchedBy::Wsl)
+    }
+
+    /// Why a forwarder's server is never stopped from here.
+    pub fn stopped_elsewhere(&self) -> &'static str {
+        match self {
+            LaunchedBy::Wsl => "WSL servers are stopped in WSL",
+            _ => "docker servers are stopped in docker",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

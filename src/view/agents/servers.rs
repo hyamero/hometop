@@ -78,6 +78,7 @@ pub(super) fn launcher_of(server: &DevServer) -> String {
         LaunchedBy::Orphaned => "orphaned".to_string(),
         LaunchedBy::Terminal => "terminal".to_string(),
         LaunchedBy::Docker => "docker".to_string(),
+        LaunchedBy::Wsl => "wsl".to_string(),
     }
 }
 
@@ -86,7 +87,7 @@ pub(super) fn launcher_color(server: &DevServer) -> u32 {
         LaunchedBy::Agent { tool, .. } => tool_color(*tool),
         LaunchedBy::AgentEnded { .. } => AMBER,
         LaunchedBy::Orphaned if server.stale => AMBER,
-        LaunchedBy::Orphaned | LaunchedBy::Terminal | LaunchedBy::Docker => DIM,
+        LaunchedBy::Orphaned | LaunchedBy::Terminal | LaunchedBy::Docker | LaunchedBy::Wsl => DIM,
     }
 }
 
@@ -94,7 +95,7 @@ fn cell(server: &DevServer, column: Column, now: f64) -> String {
     match column {
         Column::Ports => ports_of(server),
         Column::Name => printable(&server.name).into_owned(),
-        Column::Project if server.launched_by == LaunchedBy::Docker => String::new(),
+        Column::Project if server.launched_by.is_forwarder() => String::new(),
         Column::Project => printable(&server.project).into_owned(),
         Column::Uptime => uptime_of(server, now),
         Column::Launcher => launcher_of(server),
@@ -180,7 +181,7 @@ fn draw_row(
     for &(column, at, width) in columns {
         let color = match column {
             Column::Name if server.stale && !launcher_shown => AMBER,
-            Column::Name if server.launched_by == LaunchedBy::Docker => MUTED,
+            Column::Name if server.launched_by.is_forwarder() => MUTED,
             Column::Ports | Column::Name => TEXT,
             Column::Project | Column::Uptime => FAINT,
             Column::Launcher => launcher_color(server),

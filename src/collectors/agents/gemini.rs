@@ -4,7 +4,7 @@ use super::common::{
 };
 use super::model::{APPROVAL_GRACE_MS, AgentSession, Outcome, ToolCall};
 use super::tail::LogTail;
-use crate::core::paths::Env;
+use crate::core::paths::{Env, canonical};
 use crate::core::procinfo::{ProcInfo, ProcessTable};
 use crate::core::sha256::sha256_hex;
 use crate::core::types::{TokenCounts, ToolId, UsageRecord};
@@ -67,8 +67,6 @@ impl GeminiTracker {
     }
 }
 
-/// Only the program a process runs counts: a `gemini` binary, or the script `node` is given,
-/// which is the first argument after the interpreter that isn't an option.
 /// The name of a project's folder under `tmp`: the sha256 of its cwd.
 #[cfg(unix)]
 fn project_hash(cwd: &Path) -> String {
@@ -76,12 +74,15 @@ fn project_hash(cwd: &Path) -> String {
     sha256_hex(cwd.as_os_str().as_bytes())
 }
 
-/// The name of a project's folder under `tmp`: the sha256 of its cwd's UTF-8.
+/// The name of a project's folder under `tmp`: the sha256 of its cwd's UTF-8, exactly as the
+/// process reports it, case and separators kept.
 #[cfg(windows)]
 fn project_hash(cwd: &Path) -> String {
     sha256_hex(cwd.to_string_lossy().as_bytes())
 }
 
+/// Only the program a process runs counts: a `gemini` binary, or the script `node` is given,
+/// which is the first argument after the interpreter that isn't an option.
 fn runs_gemini(proc: &ProcInfo, args: &[String], cwd: &Path) -> bool {
     match proc.name.as_str() {
         "gemini" => args.first().is_some_and(|program| is_named_gemini(program)),
@@ -104,7 +105,7 @@ fn is_named_gemini(path: &str) -> bool {
 fn is_gemini_script(script: &str, cwd: &Path) -> bool {
     Path::new(script).ends_with(ENTRY_POINT)
         || is_named_gemini(script)
-            && fs::canonicalize(cwd.join(script)).is_ok_and(|real| real.ends_with(ENTRY_POINT))
+            && canonical(&cwd.join(script)).is_ok_and(|real| real.ends_with(ENTRY_POINT))
 }
 
 fn is_chat(name: &str) -> bool {
@@ -806,6 +807,54 @@ mod tests {
         );
         let session = only(read(&env, &procs, started + 3_000.0));
         assert_eq!(session.id, "gemini:5e1f0000-0000-4000-8000-000000000002");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_hashes_the_cwd_exactly_as_the_process_reports_it() {
+        let cwd = r"C:\Users\me\Proj";
+        let hash = project_hash(Path::new(cwd));
+        assert_eq!(hash, sha256_hex(cwd.as_bytes()));
+        assert_ne!(hash, sha256_hex(cwd.to_lowercase().as_bytes()));
+        assert_ne!(hash, sha256_hex(cwd.replace('\\', "/").as_bytes()));
+    }
+
+    /// Gemini on Windows as npm runs it (not installed on the PC: the Unix chain with Windows
+    /// names): `node.exe …\@google\gemini-cli\dist\index.js` under PowerShell in Rex, relaunching
+    /// itself with a larger heap.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_gemini_is_found_by_its_hashed_folder() {
+        let env = home("gemini-windows");
+        let cwd = r"C:\Users\me\proj";
+        chat(
+            &env,
+            &sha256_hex(cwd.as_bytes()),
+            "reply.jsonl",
+            "reply.jsonl",
+            "2026-12-11T12:39:51Z",
+        );
+        let node = r"C:\Program Files\nodejs\node.exe";
+        let script =
+            r"C:\Users\me\AppData\Roaming\npm\node_modules\@google\gemini-cli\dist\index.js";
+        let procs = FakeProcesses {
+            procs: vec![
+                proc(31352, 1, "rex", PROC_START - 60_000.0),
+                proc(47952, 31352, "powershell", PROC_START - 30_000.0),
+                proc(LAUNCHER, 47952, "node", PROC_START),
+                proc(GEMINI, LAUNCHER, "node", PROC_START + 300.0),
+            ],
+            args: HashMap::from([
+                (LAUNCHER, args(&[node, script])),
+                (GEMINI, args(&[node, "--max-old-space-size=8192", script])),
+            ]),
+            cwds: HashMap::from([(LAUNCHER, PathBuf::from(cwd)), (GEMINI, PathBuf::from(cwd))]),
+            ..FakeProcesses::default()
+        };
+        let session = only(read(&env, &procs, at("2026-12-11T12:41:00Z")));
+        assert_eq!(session.id, "gemini:5e1f0000-0000-4000-8000-000000000001");
+        assert_eq!(session.pid, GEMINI);
+        assert_eq!(session.project, "proj");
     }
 
     #[cfg(unix)]

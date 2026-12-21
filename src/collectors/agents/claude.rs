@@ -7,7 +7,7 @@ use super::tail::LogTail;
 use crate::core::json::total_tokens;
 use crate::core::paths::Env;
 use crate::core::procinfo::{ProcInfo, ProcessTable};
-use crate::core::time::{MONTHS, WEEKDAYS, days_from_civil, js_date_parse};
+use crate::core::time::{MONTHS, WEEKDAYS, days_from_civil, filetime_ms, js_date_parse};
 use crate::core::types::{TokenCounts, ToolId};
 use crate::prices::price_for;
 use crate::providers::claude::{claude_dir, usage_counts};
@@ -21,6 +21,9 @@ use std::path::{Path, PathBuf};
 const TRANSCRIPT_RECHECK_MS: f64 = 30_000.0;
 /// `procStart` has whole seconds; the process table has milliseconds.
 const PROC_START_TOLERANCE_MS: f64 = 1_000.0;
+/// What a session file without a usable `procStart` may run as on Windows: the native binary,
+/// or node running the npm package.
+const WINDOWS_SESSION_NAMES: [&str; 2] = ["claude", "node"];
 const WINDOW: f64 = 200_000.0;
 const LARGE_WINDOW: f64 = 1_000_000.0;
 const PARSED_TYPES: [&str; 5] = ["assistant", "user", "system", "ai-title", "permission-mode"];
@@ -83,8 +86,12 @@ fn is_session_file_name(name: &str) -> bool {
         .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-/// A session file's `procStart`, a `ctime`-style time in UTC such as `"Fri Dec 11 12:39:15 2026"`, as epoch ms.
+/// A session file's `procStart` as epoch ms: on Unix a `ctime`-style time in UTC such as
+/// `"Fri Dec 11 12:39:15 2026"`, on Windows the process's creation FILETIME in decimal.
 pub fn parse_proc_start(text: &str) -> Option<f64> {
+    if text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return text.parse().ok().map(filetime_ms).filter(|&ms| ms > 0.0);
+    }
     let [weekday, month, day, time, year] = text.split_whitespace().collect::<Vec<_>>()[..] else {
         return None;
     };
@@ -133,7 +140,8 @@ fn auto_allowed(permission_mode: Option<&str>, tool: &str) -> bool {
 struct SessionFile {
     pid: u32,
     session_id: String,
-    proc_start: String,
+    #[serde(default)]
+    proc_start: Option<String>,
     #[serde(default)]
     cwd: String,
     #[serde(default)]
@@ -185,10 +193,26 @@ fn is_safe_id(id: &str) -> bool {
 
 /// The live process behind the file: its pid still has the start time the file recorded, so it is not a later process given the same number.
 fn running_proc<'a>(file: &SessionFile, list: &'a [ProcInfo]) -> Option<&'a ProcInfo> {
-    let started = parse_proc_start(&file.proc_start)?;
-    list.iter().find(|proc| {
-        proc.pid == file.pid && (proc.start_ms - started).abs() <= PROC_START_TOLERANCE_MS
-    })
+    running_proc_on(cfg!(windows), file, list)
+}
+
+/// Without a `procStart` it can read, Windows settles for a Claude process with the file's pid
+/// that started before the session did.
+fn running_proc_on<'a>(
+    windows: bool,
+    file: &SessionFile,
+    list: &'a [ProcInfo],
+) -> Option<&'a ProcInfo> {
+    let with_pid = || list.iter().filter(|proc| proc.pid == file.pid);
+    match file.proc_start.as_deref().and_then(parse_proc_start) {
+        Some(started) => {
+            with_pid().find(|proc| (proc.start_ms - started).abs() <= PROC_START_TOLERANCE_MS)
+        }
+        None if windows => with_pid().find(|proc| {
+            WINDOWS_SESSION_NAMES.contains(&proc.name.as_str()) && proc.start_ms <= file.started_at
+        }),
+        None => None,
+    }
 }
 
 enum Lookup {
@@ -772,6 +796,126 @@ mod tests {
         assert_eq!(parse_proc_start("nope"), None);
         assert_eq!(parse_proc_start("Fri Dex 11 12:39:15 2026"), None);
         assert_eq!(parse_proc_start("Fri Dec 11 24:39:15 2026"), None);
+    }
+
+    #[test]
+    fn a_windows_proc_start_is_a_filetime() {
+        let at = parse_proc_start("134423040175942929").unwrap();
+        let expected = crate::core::time::js_date_parse("2026-12-21T05:20:17.594Z");
+        assert!((at - expected).abs() < 1.0, "{at} vs {expected}");
+        assert_eq!(parse_proc_start("0"), None);
+        assert_eq!(parse_proc_start("-134423040175942929"), None);
+        assert_eq!(parse_proc_start("99999999999999999999999"), None);
+    }
+
+    fn session_file(pid: u32, proc_start: Option<&str>, started_at: f64) -> SessionFile {
+        let mut file = json!({ "pid": pid, "sessionId": "s", "startedAt": started_at });
+        if let Some(proc_start) = proc_start {
+            file["procStart"] = json!(proc_start);
+        }
+        serde_json::from_value(file).unwrap()
+    }
+
+    #[test]
+    fn a_file_without_proc_start_matches_only_under_the_windows_rule() {
+        let started_at = PROC_START + 3_000.0;
+        let list = [
+            claude_proc(101),
+            ProcInfo {
+                name: "node".into(),
+                ..claude_proc(102)
+            },
+            ProcInfo {
+                name: "bash".into(),
+                ..claude_proc(103)
+            },
+            ProcInfo {
+                start_ms: started_at + 1.0,
+                ..claude_proc(104)
+            },
+        ];
+        let found = |pid: u32, proc_start: Option<&str>, windows: bool| {
+            running_proc_on(windows, &session_file(pid, proc_start, started_at), &list)
+                .map(|proc| proc.pid)
+        };
+        assert_eq!(found(101, None, true), Some(101));
+        assert_eq!(found(102, None, true), Some(102));
+        assert_eq!(found(101, Some("not a time"), true), Some(101));
+        assert_eq!(found(103, None, true), None);
+        assert_eq!(found(104, None, true), None);
+        assert_eq!(found(999, None, true), None);
+        assert_eq!(found(101, None, false), None);
+        assert_eq!(found(101, Some("not a time"), false), None);
+        let reused = Some("Fri Dec 11 12:39:25 2026");
+        assert_eq!(found(101, reused, true), None);
+        assert_eq!(
+            found(101, Some("Fri Dec 11 12:39:15 2026"), false),
+            Some(101)
+        );
+    }
+
+    /// The two sessions on a Windows PC, from `samples-sanitised.txt`: native `claude.exe` under
+    /// `rex.exe`, and under `powershell.exe` in `rex.exe`, each with a `claude.exe rg
+    /// --ant-search-server` child that has no session file of its own.
+    #[test]
+    fn windows_sessions_are_found_under_rex_and_powershell() {
+        let home = Home::new("claude-windows");
+        let at = crate::core::time::js_date_parse;
+        let proc = |pid: u32, ppid: u32, name: &str, start: &str| ProcInfo {
+            pid,
+            ppid,
+            name: name.to_string(),
+            start_ms: at(start),
+            ..ProcInfo::default()
+        };
+        let list = [
+            proc(31352, 1, "rex", "2026-12-21T05:19:37.694Z"),
+            proc(22676, 31352, "claude", "2026-12-21T05:20:17.594Z"),
+            proc(13636, 22676, "claude", "2026-12-21T05:20:22.139Z"),
+            proc(47952, 31352, "powershell", "2026-12-21T05:26:08.125Z"),
+            proc(29024, 47952, "claude", "2026-12-21T05:27:54.571Z"),
+            proc(23884, 29024, "claude", "2026-12-21T05:27:56.616Z"),
+        ];
+        for (pid, proc_start, started_at, cwd) in [
+            (
+                22676,
+                "134423040175942929",
+                1_797_830_421_253.0,
+                r"C:\Users\me\AppData\Roaming\rex",
+            ),
+            (
+                29024,
+                "134423044745719452",
+                1_797_830_876_348.0,
+                r"C:\Users\me\Documents\projects\personal",
+            ),
+        ] {
+            let file = json!({
+                "pid": pid, "sessionId": format!("s{pid}"), "procStart": proc_start,
+                "startedAt": started_at, "cwd": cwd, "kind": "interactive", "status": "idle",
+            });
+            fs::write(
+                home.claude.join(format!("sessions/{pid}.json")),
+                file.to_string(),
+            )
+            .unwrap();
+        }
+        let sessions = read(&home, &list, at("2026-12-21T05:30:00Z"));
+        let found: Vec<(&str, u32, &str)> = sessions
+            .iter()
+            .map(|session| (session.id.as_str(), session.pid, session.cwd.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("claude:s22676", 22676, r"C:\Users\me\AppData\Roaming\rex"),
+                (
+                    "claude:s29024",
+                    29024,
+                    r"C:\Users\me\Documents\projects\personal"
+                ),
+            ]
+        );
     }
 
     #[test]

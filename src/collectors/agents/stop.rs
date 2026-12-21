@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::collectors::agents::model::StopTarget;
-use crate::collectors::agents::servers::{Own, stop_target};
+use crate::collectors::agents::model::{LaunchedBy, StopTarget};
+use crate::collectors::agents::servers::{Own, forwarder, stop_target};
 use crate::core::procinfo::ProcessTable;
 use crate::core::signal::{Signal, Signaller, Target};
 
@@ -78,7 +78,12 @@ impl Stopper {
             &self.own,
         );
         let Some(target) = narrowed(&request.target, &fresh, request.pid) else {
-            return StopOutcome::Failed("docker servers are stopped in docker".into());
+            let runner = self
+                .procs
+                .path(request.pid)
+                .and_then(|exe| forwarder(&exe))
+                .map_or(LaunchedBy::Docker, |(runner, _)| runner);
+            return StopOutcome::Failed(runner.stopped_elsewhere().into());
         };
         match self.signaller.send(&target, request.signal) {
             Ok(()) => StopOutcome::Sent {
@@ -263,6 +268,22 @@ mod tests {
         assert_eq!(
             stop(&stopper, STARTED, Signal::Term, 5.0),
             StopOutcome::Failed("docker servers are stopped in docker".into())
+        );
+        assert!(sent(&recorder).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_wsl_server_is_never_signalled() {
+        let recorder = Arc::new(RecordingSignaller::default());
+        let stopper = stopper_with(
+            vec![server(400, 400)],
+            r"C:\Program Files\WSL\wslrelay.exe",
+            &recorder,
+        );
+        assert_eq!(
+            stop(&stopper, STARTED, Signal::Term, 5.0),
+            StopOutcome::Failed("WSL servers are stopped in WSL".into())
         );
         assert!(sent(&recorder).is_empty());
     }

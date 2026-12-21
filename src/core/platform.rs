@@ -1,12 +1,14 @@
 //! Where each OS keeps its own services, its desktop apps and Docker, so a listener under them is
 //! told apart from a server someone ran; and the shells and terminal hosts a job runs under.
 
+use std::path::Path;
+
 #[cfg(target_os = "linux")]
-pub use linux::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
+pub use linux::{is_desktop_app, is_docker, is_system};
 #[cfg(target_os = "macos")]
-pub use macos::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
+pub use macos::{is_desktop_app, is_docker, is_system};
 #[cfg(windows)]
-pub use windows::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
+pub use windows::{is_desktop_app, is_docker, is_system, is_wsl};
 
 const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "nu", "tcsh", "ksh"];
 const TERMINAL_HOSTS: [&str; 5] = ["tmux", "screen", "zellij", "sshd", "login"];
@@ -20,6 +22,7 @@ const WINDOWS_HOSTS: [&str; 5] = [
     "explorer",
     "rex",
 ];
+const EXE: &str = ".exe";
 
 fn is_shell_name_on(windows: bool, name: &str) -> bool {
     SHELLS.contains(&name) || (windows && WINDOWS_SHELLS.contains(&name))
@@ -42,18 +45,154 @@ pub fn is_terminal_name_on(windows: bool, name: &str) -> bool {
         || (windows && WINDOWS_HOSTS.contains(&name))
 }
 
-#[cfg(windows)]
+/// WSL's own programs, which forward its servers' ports to Windows; none outside Windows.
+#[cfg(not(windows))]
+pub fn is_wsl(_exe: &Path) -> bool {
+    false
+}
+
+/// Whether two folders are one: Windows' paths ignore case and take either separator.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        windows::same_path(&a.to_string_lossy(), &b.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
+    }
+}
+
+/// The program a path names, as its process is named on this OS.
+pub fn program_name(path: &str) -> &str {
+    program_name_on(cfg!(windows), path)
+}
+
+/// A path's file name; on Windows, split at either separator and without `.exe` in any case.
+pub fn program_name_on(windows: bool, path: &str) -> &str {
+    if !windows {
+        return path.rsplit('/').next().unwrap_or(path);
+    }
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    file.len()
+        .checked_sub(EXE.len())
+        .filter(|&at| at > 0)
+        .filter(|&at| {
+            file.get(at..)
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(EXE))
+        })
+        .map_or(file, |at| &file[..at])
+}
+
+#[cfg(any(unix, test))]
+fn starts_with_any(exe: &Path, prefixes: &[&str]) -> bool {
+    let text = exe.to_string_lossy();
+    prefixes.iter().any(|prefix| text.starts_with(prefix))
+}
+
+/// Chromium's, Electron's and Mozilla's apps on Linux and Windows, and JetBrains IDEs, by the files
+/// their installs keep beside the program.
+#[cfg(any(target_os = "linux", windows, test))]
+mod bundle {
+    use std::path::Path;
+
+    /// Beside the binary: ICU's data in Chromium and every Electron app, an Electron app's packed
+    /// sources, and a Mozilla app's `application.ini`.
+    const BUNDLE_MARKERS: &[&str] = &["icudtl.dat", "resources/app.asar", "application.ini"];
+    /// At a JetBrains install's top, above `bin/` and its bundled runtime's `jbr/bin/`.
+    const JETBRAINS_MARKER: &str = "product-info.json";
+
+    pub fn is_app_bundle(exe: &Path) -> bool {
+        let Some(dir) = exe.parent() else {
+            return false;
+        };
+        BUNDLE_MARKERS
+            .iter()
+            .any(|marker| dir.join(marker).exists())
+            || dir
+                .ancestors()
+                .skip(1)
+                .take(2)
+                .any(|top| top.join(JETBRAINS_MARKER).exists())
+    }
+}
+
+#[cfg(any(windows, test))]
 mod windows {
     use std::path::Path;
 
-    pub const SYSTEM_PREFIXES: &[&str] = &[];
+    pub const SYSTEM_PREFIXES: &[&str] = &[r"C:\Windows\", r"C:\Program Files\WindowsApps\"];
+    /// Store (MSIX) apps' install folder; everything in it is an app.
+    const STORE_APPS: &str = "windowsapps";
+    const DOCKER_BACKEND: &str = "com.docker.backend.exe";
+    /// Docker Desktop's install, `C:\Program Files\Docker\Docker\`.
+    const DOCKER_INSTALL: [&str; 2] = ["docker", "docker"];
+    /// WSL's port forwarder, which listens on Windows for servers inside WSL.
+    const WSL_RELAY: &str = "wslrelay.exe";
+    /// WSL's install, `C:\Program Files\WSL\`, holding its relay, host and service.
+    const WSL_INSTALL: &str = "wsl";
 
-    pub fn is_desktop_app(_exe: &Path, _home: &Path) -> bool {
-        false
+    /// The path's parts in lower case, split at either separator.
+    fn parts(path: &str) -> Vec<String> {
+        path.split(['/', '\\'])
+            .filter(|part| !part.is_empty())
+            .map(str::to_lowercase)
+            .collect()
     }
 
-    pub fn is_docker(_exe: &Path) -> bool {
-        false
+    fn with_backslashes(path: &str) -> String {
+        path.replace('/', "\\").to_lowercase()
+    }
+
+    #[cfg(windows)]
+    pub fn is_system(exe: &Path) -> bool {
+        use std::sync::OnceLock;
+        static ROOT: OnceLock<Option<String>> = OnceLock::new();
+        let root = ROOT.get_or_init(|| {
+            std::env::var_os("SystemRoot").map(|root| root.to_string_lossy().into_owned())
+        });
+        is_system_in(exe, root.as_deref())
+    }
+
+    /// Under one of `SYSTEM_PREFIXES` or the system root, in any case.
+    pub fn is_system_in(exe: &Path, system_root: Option<&str>) -> bool {
+        let exe = with_backslashes(&exe.to_string_lossy());
+        let root = system_root.map(|root| format!("{}\\", root.trim_end_matches(['\\', '/'])));
+        SYSTEM_PREFIXES
+            .iter()
+            .copied()
+            .chain(root.as_deref())
+            .any(|prefix| exe.starts_with(&with_backslashes(prefix)))
+    }
+
+    /// A Store app, or an install with a Chromium, Electron or Mozilla app's files beside the
+    /// program, wherever it sits: Discord's own updater keeps it under `AppData\Local\Discord`.
+    pub fn is_desktop_app(exe: &Path, _home: &Path) -> bool {
+        parts(&exe.to_string_lossy())
+            .iter()
+            .any(|part| part == STORE_APPS)
+            || super::bundle::is_app_bundle(exe)
+    }
+
+    pub fn is_docker(exe: &Path) -> bool {
+        let parts = parts(&exe.to_string_lossy());
+        parts.last().is_some_and(|file| file == DOCKER_BACKEND)
+            || parts.windows(2).any(|pair| pair == DOCKER_INSTALL)
+    }
+
+    pub fn is_wsl(exe: &Path) -> bool {
+        let parts = parts(&exe.to_string_lossy());
+        match &parts[..] {
+            [.., folder, file] => file == WSL_RELAY || folder == WSL_INSTALL,
+            [file] => file == WSL_RELAY,
+            [] => false,
+        }
+    }
+
+    /// Two paths that name one folder, whatever the case, separators or trailing separator.
+    pub fn same_path(a: &str, b: &str) -> bool {
+        let normal = |path: &str| with_backslashes(path).trim_end_matches('\\').to_string();
+        normal(a) == normal(b)
     }
 }
 
@@ -67,6 +206,10 @@ mod macos {
     /// framework inside an app is still that app's.
     const FRAMEWORK_MARKER: &str = ".framework/";
     const DOCKER_MARKER: &str = "/Docker.app/";
+
+    pub fn is_system(exe: &Path) -> bool {
+        super::starts_with_any(exe, SYSTEM_PREFIXES)
+    }
 
     pub fn is_desktop_app(exe: &Path, _home: &Path) -> bool {
         let text = exe.to_string_lossy();
@@ -101,27 +244,12 @@ mod linux {
     /// Vendor and package folders hold apps and language runtimes alike, so only a desktop app's
     /// install there counts as an app.
     const BUNDLE_DIRS: &[&str] = &["/opt/", "/usr/lib/", "/usr/share/"];
-    /// Beside the binary: ICU's data in Chromium and every Electron app, an Electron app's packed
-    /// sources, and a Mozilla app's `application.ini`.
-    const BUNDLE_MARKERS: &[&str] = &["icudtl.dat", "resources/app.asar", "application.ini"];
-    /// At a JetBrains install's top, above `bin/` and its bundled runtime's `jbr/bin/`.
-    const JETBRAINS_MARKER: &str = "product-info.json";
     const DOCKER_DESKTOP: &str = "/docker-desktop/";
     /// Rootless Docker's port forwarder; rootful Docker's `docker-proxy` runs as root.
     const ROOTLESS_DOCKER: &str = "rootlesskit";
 
-    pub fn is_app_bundle(exe: &Path) -> bool {
-        let Some(dir) = exe.parent() else {
-            return false;
-        };
-        BUNDLE_MARKERS
-            .iter()
-            .any(|marker| dir.join(marker).exists())
-            || dir
-                .ancestors()
-                .skip(1)
-                .take(2)
-                .any(|top| top.join(JETBRAINS_MARKER).exists())
+    pub fn is_system(exe: &Path) -> bool {
+        super::starts_with_any(exe, SYSTEM_PREFIXES)
     }
 
     pub fn is_desktop_app(exe: &Path, home: &Path) -> bool {
@@ -129,7 +257,9 @@ mod linux {
         let packaged = PACKAGED.iter().any(|dir| text.starts_with(dir))
             || exe.starts_with(home.join(USER_FLATPAKS))
             || (text.starts_with(FLATPAK_APP) && Path::new(FLATPAK_INFO).exists());
-        packaged || (BUNDLE_DIRS.iter().any(|dir| text.starts_with(dir)) && is_app_bundle(exe))
+        packaged
+            || (BUNDLE_DIRS.iter().any(|dir| text.starts_with(dir))
+                && super::bundle::is_app_bundle(exe))
     }
 
     pub fn is_docker(exe: &Path) -> bool {
@@ -195,9 +325,9 @@ mod tests {
             "idea-IU-243/bin/idea",
             "idea-IU-243/jbr/bin/java",
         ] {
-            assert!(super::linux::is_app_bundle(&file(app)), "{app}");
+            assert!(super::bundle::is_app_bundle(&file(app)), "{app}");
         }
-        assert!(!super::linux::is_app_bundle(&file("node/bin/node")));
+        assert!(!super::bundle::is_app_bundle(&file("node/bin/node")));
     }
 
     #[test]
@@ -247,5 +377,146 @@ mod tests {
     fn each_os_names_its_system_directories() {
         assert!(super::macos::SYSTEM_PREFIXES.contains(&"/System/"));
         assert!(super::linux::SYSTEM_PREFIXES.contains(&"/usr/lib/systemd/"));
+        assert!(super::windows::SYSTEM_PREFIXES.contains(&r"C:\Windows\"));
+        assert!(super::macos::is_system(Path::new("/usr/libexec/rapportd")));
+        assert!(!super::macos::is_system(Path::new("/usr/local/bin/node")));
+        assert!(super::linux::is_system(Path::new("/usr/sbin/cupsd")));
+        assert!(!super::linux::is_system(Path::new("/usr/bin/node")));
+    }
+
+    #[test]
+    fn windows_system_folders_match_in_any_case_and_at_its_system_root() {
+        let system =
+            |exe: &str, root: Option<&str>| super::windows::is_system_in(Path::new(exe), root);
+        assert!(system(r"C:\Windows\System32\svchost.exe", None));
+        assert!(system(r"c:\windows\system32\svchost.exe", None));
+        assert!(system(r"C:/Windows/System32/lsass.exe", None));
+        assert!(system(
+            r"C:\Program Files\WindowsApps\Microsoft.Todos_2.1\Todo.exe",
+            None
+        ));
+        assert!(system(r"D:\WINNT\System32\svchost.exe", Some(r"D:\WINNT")));
+        assert!(!system(r"D:\WINNT\System32\svchost.exe", None));
+        assert!(!system(r"C:\WindowsTools\api.exe", None));
+        assert!(!system(r"C:\Program Files\nodejs\node.exe", None));
+    }
+
+    #[test]
+    fn windows_store_apps_and_bundles_are_desktop_apps() {
+        let home = Path::new(r"C:\Users\me");
+        for app in [
+            r"C:\Program Files\WindowsApps\Spotify\Spotify.exe",
+            r"C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\Raycast.exe",
+            r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.314.3042.0_x64__zpdnekdrzrea0\Spotify.exe",
+            r"C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\backend\node.exe",
+        ] {
+            assert!(
+                super::windows::is_desktop_app(Path::new(app), home),
+                "{app}"
+            );
+        }
+        for tool in [
+            r"C:\Program Files\nodejs\node.exe",
+            r"C:\Users\me\AppData\Local\Programs\Python\Python313\python.exe",
+            r"C:\Users\me\.local\bin\claude.exe",
+        ] {
+            assert!(
+                !super::windows::is_desktop_app(Path::new(tool), home),
+                "{tool}"
+            );
+        }
+
+        let dir = crate::core::test_dir("platform-windows-bundle");
+        let file = |path: &str| {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            path
+        };
+        file("Discord/app-1.0.9275/icudtl.dat");
+        file("Discord/app-1.0.9275/resources/app.asar");
+        file("Slack/resources/app.asar");
+        let discord = file("Discord/app-1.0.9275/Discord.exe");
+        let slack = file("Slack/slack.exe");
+        let node = file("nodejs/node.exe");
+        assert!(super::windows::is_desktop_app(&discord, home));
+        assert!(super::windows::is_desktop_app(&slack, home));
+        assert!(!super::windows::is_desktop_app(&node, home));
+    }
+
+    #[test]
+    fn windows_docker_is_its_backend_or_install() {
+        for docker in [
+            r"C:\Program Files\Docker\Docker\resources\com.docker.backend.exe",
+            r"C:\Program Files\Docker\Docker\Docker Desktop.exe",
+            r"D:\apps\COM.DOCKER.BACKEND.EXE",
+        ] {
+            assert!(super::windows::is_docker(Path::new(docker)), "{docker}");
+        }
+        assert!(!super::windows::is_docker(Path::new(
+            r"C:\Program Files\nodejs\node.exe"
+        )));
+        assert!(!super::windows::is_docker(Path::new(
+            r"C:\Users\me\docker\api.exe"
+        )));
+    }
+
+    #[test]
+    fn windows_wsl_is_its_relay_or_install() {
+        for wsl in [
+            r"C:\Program Files\WSL\wslrelay.exe",
+            r"C:\Program Files\WSL\wslhost.exe",
+            r"c:\program files\wsl\WSLRELAY.EXE",
+        ] {
+            assert!(super::windows::is_wsl(Path::new(wsl)), "{wsl}");
+        }
+        for other in [
+            r"C:\Program Files\nodejs\node.exe",
+            r"C:\Program Files\Docker\Docker\resources\com.docker.backend.exe",
+            r"C:\Users\me\wsl\tools\api.exe",
+        ] {
+            assert!(!super::windows::is_wsl(Path::new(other)), "{other}");
+        }
+    }
+
+    #[test]
+    fn windows_paths_are_the_same_in_any_case_and_separator() {
+        assert!(super::windows::same_path(
+            r"C:\Users\me\proj",
+            "c:/users/me/proj/"
+        ));
+        assert!(super::windows::same_path(r"C:\Users\me", r"C:\Users\me\"));
+        assert!(!super::windows::same_path(
+            r"C:\Users\me\proj",
+            r"C:\Users\me\project"
+        ));
+        assert!(!super::windows::same_path(
+            r"C:\Users\me\proj",
+            r"D:\Users\me\proj"
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_paths_are_the_same_only_when_equal() {
+        assert!(super::same_path(Path::new("/p/proj"), Path::new("/p/proj")));
+        assert!(!super::same_path(
+            Path::new("/p/proj"),
+            Path::new("/p/Proj")
+        ));
+    }
+
+    #[test]
+    fn only_windows_drops_exe_from_a_program_name() {
+        assert_eq!(
+            super::program_name_on(true, r"C:\Program Files\nodejs\node.exe"),
+            "node"
+        );
+        assert_eq!(super::program_name_on(true, "Spotify.EXE"), "Spotify");
+        assert_eq!(super::program_name_on(true, "C:/tools/hugo"), "hugo");
+        assert_eq!(super::program_name_on(true, ".exe"), ".exe");
+        assert_eq!(super::program_name_on(false, "/usr/local/bin/node"), "node");
+        assert_eq!(super::program_name_on(false, "/opt/x/tool.exe"), "tool.exe");
+        assert_eq!(super::program_name_on(false, r"/opt/a\b"), r"a\b");
     }
 }

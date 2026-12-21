@@ -210,12 +210,13 @@ fn launched_by(server: &DevServer, state: &State) -> Cell {
         }
         LaunchedBy::Terminal => ("terminal".to_string(), DIM),
         LaunchedBy::Docker => ("docker".to_string(), DIM),
+        LaunchedBy::Wsl => ("wsl".to_string(), DIM),
     }
 }
 
 fn server_row(server: &DevServer, state: &State) -> Vec<Cell> {
     let ports: Vec<String> = server.ports.iter().map(|port| format!(":{port}")).collect();
-    let name_color = if server.launched_by == LaunchedBy::Docker {
+    let name_color = if server.launched_by.is_forwarder() {
         MUTED
     } else {
         TEXT

@@ -871,6 +871,7 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
         StopTarget::Process { .. } => Some(Target::Pid(pid)),
         StopTarget::Never => None,
     };
+    let stopped_elsewhere = server.launched_by.stopped_elsewhere();
     let now = state.now;
     let own_flow = state
         .agents
@@ -928,7 +929,7 @@ fn stop_key(state: &mut State, key: &Key) -> StopKey {
                     None => StopFlow::Note {
                         pid,
                         start_ms,
-                        text: "docker servers are stopped in docker".to_string(),
+                        text: stopped_elsewhere.to_string(),
                     },
                     Some(target) => StopFlow::Armed {
                         pid,
@@ -2101,6 +2102,22 @@ mod tests {
         assert_eq!(
             stop_line(&state),
             Some(("docker servers are stopped in docker".to_string(), false))
+        );
+        press(&mut state, "x");
+        assert!(state.agents.stop_request.is_none());
+    }
+
+    #[test]
+    fn wsl_cannot_be_armed_and_says_so() {
+        let wsl = DevServer {
+            launched_by: crate::collectors::agents::model::LaunchedBy::Wsl,
+            ..server(2, 22, false, StopTarget::Never)
+        };
+        let mut state = on_server(vec![wsl]);
+        assert!(press(&mut state, "x"));
+        assert_eq!(
+            stop_line(&state),
+            Some(("WSL servers are stopped in WSL".to_string(), false))
         );
         press(&mut state, "x");
         assert!(state.agents.stop_request.is_none());

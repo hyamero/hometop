@@ -7,35 +7,18 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use super::{Bind, Listener, ProcInfo, collapse};
+use crate::core::platform::program_name_on;
 
-/// FILETIME's 100 ns ticks from 1601-01-01 to the Unix epoch.
-const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
-const TICKS_PER_MS: f64 = 10_000.0;
-const EXE: &str = ".exe";
 const FNV_OFFSET_BASIS: u32 = 0x811c_9dc5;
 const FNV_PRIME: u32 = 0x0100_0193;
 const BACKSLASH: u16 = b'\\' as u16;
 const COLON: u16 = b':' as u16;
 
-/// A FILETIME as epoch ms; one at or before 1970 reads 0, an unknown start as on Linux.
-pub fn filetime_ms(ticks: u64) -> f64 {
-    ticks
-        .checked_sub(UNIX_EPOCH_TICKS)
-        .map_or(0.0, |since_epoch| since_epoch as f64 / TICKS_PER_MS)
-}
+pub use crate::core::time::filetime_ms;
 
 /// Toolhelp's image file name without `.exe`, whatever its case.
 pub fn process_name(exe_file: &str) -> String {
-    let stem = exe_file
-        .len()
-        .checked_sub(EXE.len())
-        .filter(|&at| at > 0)
-        .and_then(|at| Some((at, exe_file.get(at..)?)))
-        .filter(|(_, extension)| extension.eq_ignore_ascii_case(EXE));
-    match stem {
-        Some((at, _)) => exe_file[..at].to_string(),
-        None => exe_file.to_string(),
-    }
+    program_name_on(true, exe_file).to_string()
 }
 
 /// One row of the extended TCP table, as Win32 gives it.

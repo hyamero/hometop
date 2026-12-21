@@ -1,7 +1,8 @@
 use super::classify::{Pending, Signals, classify};
 use super::common::{Lenient, add, fresh_child_since, innermost, project_name};
 use super::model::{APPROVAL_GRACE_MS, AgentSession};
-use crate::core::paths::Env;
+use crate::core::paths::{Env, canonical};
+use crate::core::platform::same_path;
 use crate::core::procinfo::{ProcInfo, ProcessTable};
 use crate::core::types::{TokenCounts, ToolId};
 use crate::prices::price_for;
@@ -10,7 +11,6 @@ use crate::providers::opencode::{
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// OpenCode ends a step that called tools and starts another for their results, so the turn goes on.
@@ -178,7 +178,7 @@ impl Thread {
                 self.real_cwd = self
                     .cwd
                     .as_ref()
-                    .and_then(|(_, cwd)| fs::canonicalize(cwd).ok());
+                    .and_then(|(_, cwd)| canonical(Path::new(cwd)).ok());
             }
         }
         let assistant = message.role.as_deref() == Some("assistant");
@@ -213,8 +213,11 @@ impl Thread {
     fn is_in(&self, cwd: &Path) -> bool {
         self.cwd
             .as_ref()
-            .is_some_and(|(_, known)| Path::new(known) == cwd)
-            || self.real_cwd.as_deref() == Some(cwd)
+            .is_some_and(|(_, known)| same_path(Path::new(known), cwd))
+            || self
+                .real_cwd
+                .as_deref()
+                .is_some_and(|real| same_path(real, cwd))
     }
 
     fn count(&mut self, row: &SessionMessage) {
@@ -582,6 +585,44 @@ mod tests {
         assert_eq!(ids, ["opencode:ses_hometop"]);
     }
 
+    /// OpenCode on Windows as npm runs it (not installed on the PC: the Unix chain with Windows
+    /// names): `node.exe …\opencode-ai\bin\opencode` under PowerShell in Rex, starting the native
+    /// `opencode.exe`, whose folder Windows may report in another case.
+    #[test]
+    fn a_windows_session_is_found_under_its_native_process() {
+        let env = home("oc-windows");
+        let cwd = r"C:\Users\me\proj";
+        let at = HOMETOP_UPDATED + 1_000.0;
+        insert(
+            &env,
+            "msg_w1",
+            "ses_windows",
+            at,
+            &assistant(cwd, at, None, None),
+        );
+        let proc_cwd = if cfg!(windows) {
+            r"c:\users\me\proj"
+        } else {
+            cwd
+        };
+        let procs = FakeProcesses {
+            procs: vec![
+                proc(31352, 1, "rex", PROC_START - 60_000.0),
+                proc(47952, 31352, "powershell", PROC_START - 30_000.0),
+                proc(399, 47952, "node", PROC_START - 500.0),
+                proc(OPENCODE, 399, "opencode", PROC_START),
+            ],
+            cwds: HashMap::from([
+                (399, PathBuf::from(proc_cwd)),
+                (OPENCODE, PathBuf::from(proc_cwd)),
+            ]),
+            ..FakeProcesses::default()
+        };
+        let session = only(read(&env, &procs, at + 1_000.0));
+        assert_eq!(session.id, "opencode:ses_windows");
+        assert_eq!(session.pid, OPENCODE);
+    }
+
     #[test]
     fn a_new_process_waits_for_a_session_of_its_own() {
         let env = home("oc-new-process");
@@ -620,7 +661,7 @@ mod tests {
             at,
             &assistant(link, at, None, None),
         );
-        let procs = opencode(fs::canonicalize(&real).unwrap().to_str().unwrap());
+        let procs = opencode(canonical(&real).unwrap().to_str().unwrap());
         let session = only(read(&env, &procs, at + 1_000.0));
         assert_eq!(session.id, "opencode:ses_link");
     }
