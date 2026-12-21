@@ -147,6 +147,27 @@ fn start_opener(vars: &HashMap<String, String>, path: &str) -> bool {
 #[cfg(windows)]
 const OPENER: &str = "explorer.exe";
 
+/// Explorer splits its command line on commas and opens `name.{CLSID}` as a shell object, which
+/// loads that class's handler; a folder is only opened when neither can happen.
+#[cfg(any(windows, test))]
+fn explorer_refuses(path: &str) -> Option<&'static str> {
+    if path.contains(',') {
+        return Some("Explorer can't open a folder with a comma in its name");
+    }
+    let is_shell_folder = path.split(['\\', '/']).any(|part| {
+        part.rsplit_once('.')
+            .is_some_and(|(_, ext)| ext.starts_with('{'))
+    });
+    is_shell_folder.then_some("Explorer can't open a shell folder")
+}
+
+/// By absolute path, so a look-alike `explorer.exe` in the working folder never runs.
+#[cfg(any(windows, test))]
+fn explorer_program(vars: &HashMap<String, String>) -> std::path::PathBuf {
+    let root = crate::core::paths::env_var(vars, "SystemRoot").unwrap_or(r"C:\Windows");
+    Path::new(root).join("explorer.exe")
+}
+
 /// Explorer takes backslashes only.
 #[cfg(windows)]
 fn open_args(path: &str) -> Vec<String> {
@@ -155,20 +176,26 @@ fn open_args(path: &str) -> Vec<String> {
 
 /// Explorer exits with status 1 even when it opened the folder, so it counts once it has started.
 #[cfg(windows)]
-fn start_opener(_vars: &HashMap<String, String>, path: &str) -> bool {
-    let started = Command::new(OPENER)
+fn start_opener(vars: &HashMap<String, String>, path: &str) -> bool {
+    let started = Command::new(explorer_program(vars))
         .args(open_args(path))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
-    let Ok(mut child) = started else {
+    let Ok(child) = started else {
         return false;
     };
+    reap(child);
+    true
+}
+
+/// Waits for `child` on a thread, so it leaves no zombie and the caller does not block.
+#[cfg(any(windows, target_os = "linux", all(test, unix)))]
+fn reap(mut child: std::process::Child) {
     let _ = std::thread::Builder::new()
         .name("reaper".to_string())
         .spawn(move || child.wait());
-    true
 }
 
 #[cfg(target_os = "linux")]
@@ -207,9 +234,7 @@ fn launch(vars: &HashMap<String, String>, command: &str, args: &[&str], wait: Du
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
             Ok(None) if std::time::Instant::now() >= until => {
-                let _ = std::thread::Builder::new()
-                    .name("reaper".to_string())
-                    .spawn(move || child.wait());
+                reap(child);
                 return true;
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
@@ -222,6 +247,10 @@ fn open(vars: &HashMap<String, String>, path: &str, home: &str) -> Result<String
     let folder = Path::new(path);
     if !folder.is_absolute() || !folder.is_dir() {
         return Err("the folder is gone".to_string());
+    }
+    #[cfg(windows)]
+    if let Some(reason) = explorer_refuses(path) {
+        return Err(reason.to_string());
     }
     let search = vars.get("PATH").map_or("", String::as_str);
     if cfg!(target_os = "linux") && which_on(search, OPENER).is_none() {
@@ -553,6 +582,29 @@ mod tests {
     fn explorer_gets_the_folder_as_one_windows_path() {
         assert_eq!(open_args(r"C:\Users\u\work"), [r"C:\Users\u\work"]);
         assert_eq!(open_args("C:/Users/u/work"), [r"C:\Users\u\work"]);
+    }
+
+    #[test]
+    fn explorer_is_only_given_plain_folders() {
+        let clsid = "{21EC2020-3AEA-1069-A2DD-08002B30309D}";
+        assert!(explorer_refuses(r"C:\x\a,b").is_some());
+        assert!(explorer_refuses(&format!(r"C:\x\foo.{clsid}")).is_some());
+        assert!(explorer_refuses(&format!(r"C:\a.{clsid}\sub")).is_some());
+        assert!(explorer_refuses(&format!("C:/a.{clsid}/sub")).is_some());
+        assert_eq!(explorer_refuses(r"C:\code\site.io"), None);
+        assert_eq!(explorer_refuses(r"C:\Users\u\work"), None);
+    }
+
+    #[test]
+    fn explorer_starts_from_the_system_root() {
+        assert_eq!(
+            explorer_program(&vars(&[("SystemRoot", r"D:\Win")])),
+            Path::new(r"D:\Win").join("explorer.exe")
+        );
+        assert_eq!(
+            explorer_program(&HashMap::new()),
+            Path::new(r"C:\Windows").join("explorer.exe")
+        );
     }
 
     #[cfg(windows)]
