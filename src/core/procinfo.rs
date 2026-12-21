@@ -12,6 +12,10 @@ pub(crate) mod linux_parse;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::tty_of;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::tty_of;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcInfo {

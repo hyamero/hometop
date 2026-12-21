@@ -10,6 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const OS_NAME: &str = "linux";
 #[cfg(target_os = "macos")]
 pub const OS_NAME: &str = "mac";
+#[cfg(windows)]
+pub const OS_NAME: &str = "windows";
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -21,6 +23,10 @@ use linux as platform;
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as platform;
 
 const SLOW_SOURCES_EVERY_MS: f64 = 30_000.0;
 
@@ -98,11 +104,17 @@ pub fn slow_sources_due(last: Option<f64>, now: f64) -> bool {
     last.is_none_or(|at| now - at >= SLOW_SOURCES_EVERY_MS)
 }
 
+#[cfg(unix)]
 fn read_load() -> Option<[f64; 3]> {
     let mut load = [0.0; 3];
     // SAFETY: `load` has room for the three averages asked for.
     let filled = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
     (filled == 3).then_some(load)
+}
+
+#[cfg(windows)]
+fn read_load() -> Option<[f64; 3]> {
+    None
 }
 
 fn now_ms() -> f64 {

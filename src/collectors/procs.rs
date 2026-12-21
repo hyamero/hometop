@@ -117,6 +117,10 @@ mod linux;
 mod linux_parse;
 #[cfg(target_os = "linux")]
 pub use linux::ProcessLister;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::ProcessLister;
 
 #[cfg(test)]
 mod tests {

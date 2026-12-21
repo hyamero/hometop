@@ -14,6 +14,10 @@ pub use linux::TempsReader;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::TempsReader;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::TempsReader;
 
 /// A reading outside (0, 130] °C is not a real temperature.
 fn plausible(value: f64) -> Option<f64> {

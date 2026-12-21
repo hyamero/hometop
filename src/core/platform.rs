@@ -5,6 +5,23 @@
 pub use linux::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
 #[cfg(target_os = "macos")]
 pub use macos::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
+#[cfg(windows)]
+pub use windows::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
+
+#[cfg(windows)]
+mod windows {
+    use std::path::Path;
+
+    pub const SYSTEM_PREFIXES: &[&str] = &[];
+
+    pub fn is_desktop_app(_exe: &Path, _home: &Path) -> bool {
+        false
+    }
+
+    pub fn is_docker(_exe: &Path) -> bool {
+        false
+    }
+}
 
 #[cfg(any(target_os = "macos", test))]
 mod macos {

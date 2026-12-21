@@ -11,6 +11,10 @@ pub use linux::DiskIoReader;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::DiskIoReader;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::DiskIoReader;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Counters {

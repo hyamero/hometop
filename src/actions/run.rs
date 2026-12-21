@@ -20,7 +20,7 @@ const REMOVE_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Linux has no one clipboard, so a copy also goes through the terminal (OSC 52), which is all
 /// there is over SSH and what is left when the session's clipboard program fails.
-const COPIES_THROUGH_TERMINAL: bool = cfg!(target_os = "linux");
+const COPIES_THROUGH_TERMINAL: bool = cfg!(any(target_os = "linux", windows));
 
 /// Only the Mac can bring an agent's terminal window forward.
 pub const JUMPS_TO_TERMINALS: bool = cfg!(target_os = "macos");
@@ -57,6 +57,11 @@ fn sent_to_terminal(path: &str, home: &str) -> String {
 #[cfg(target_os = "macos")]
 fn clipboard_command(_vars: &HashMap<String, String>) -> Option<Command> {
     Some(Command::new("pbcopy"))
+}
+
+#[cfg(windows)]
+fn clipboard_command(_vars: &HashMap<String, String>) -> Option<Command> {
+    None
 }
 
 #[cfg(target_os = "linux")]
@@ -137,6 +142,14 @@ fn start_opener(vars: &HashMap<String, String>, path: &str) -> bool {
     use crate::core::exec::run_in;
 
     run_in(vars, OPENER, &open_args(path), QUICK).is_ok()
+}
+
+#[cfg(windows)]
+const OPENER: &str = "explorer";
+
+#[cfg(windows)]
+fn start_opener(_vars: &HashMap<String, String>, _path: &str) -> bool {
+    false
 }
 
 #[cfg(target_os = "linux")]
@@ -265,6 +278,11 @@ fn why(error: &ExecError) -> String {
 #[cfg(target_os = "linux")]
 fn jump(_vars: &HashMap<String, String>, _pid: u32) -> Result<String, String> {
     Err("jumping to a terminal isn't available on Linux".to_string())
+}
+
+#[cfg(windows)]
+fn jump(_vars: &HashMap<String, String>, _pid: u32) -> Result<String, String> {
+    Err("jumping to a terminal isn't available on Windows".to_string())
 }
 
 #[cfg(target_os = "macos")]
