@@ -14,9 +14,19 @@ npx hometop          # or: npm install -g hometop
 npx hometop --demo   # look around on made-up data first
 ```
 
-Runs on macOS (Apple silicon or Intel) and Linux (arm64 or x64, one static
-binary; no GPU, power or memory-pressure readings there yet). `npx` needs
-Node.js 18 or newer; hometop itself is a native program.
+Runs on macOS (Apple silicon or Intel), Linux (arm64 or x64, one static
+binary; no GPU, power or memory-pressure readings there yet) and Windows
+(arm64 or x64; Windows Terminal recommended). Install is the same on all three.
+`npx` needs Node.js 18 or newer; hometop itself is a native program.
+
+On Windows hometop doesn't show:
+
+- temperatures, fans, GPU, load or memory pressure
+- ctrl+z (suspend) or `Enter` jumping to an agent's pane or tab
+- Codex sessions that were resumed (`codex resume`) or started before yesterday;
+  two Codex sessions in one folder may swap details
+- Docker and WSL servers' controls: they are listed, but stop them in Docker or WSL
+- "open folder" for a folder whose name has a comma or is a Windows shell folder (`name.{...}`)
 
 ## Tabs
 

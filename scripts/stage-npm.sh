@@ -1,12 +1,12 @@
 #!/bin/sh
 # Usage: stage-npm.sh <out-dir> <os>-<arch>=<binary>...
-# Builds <out-dir>/<os>-<arch> for each binary given (os darwin or linux, arch arm64 or x64) and
+# Builds <out-dir>/<os>-<arch> for each binary given (os darwin, linux or win32, arch arm64 or x64) and
 # <out-dir>/hometop, each ready for `npm publish`.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$1
 shift
-version=$(node -p "require('$root/npm/hometop/package.json').version")
+version=$(cd "$root/npm/hometop" && node -p "require('./package.json').version")
 
 rm -rf "$out"
 mkdir -p "$out"
@@ -16,18 +16,19 @@ stage_platform() {
   binary=${1#*=}
   os=${platform%-*}
   arch=${platform#*-}
-  case $os in darwin) os_name=macOS ;; linux) os_name=Linux ;; *) os_name= ;; esac
+  case $os in darwin) os_name=macOS ;; linux) os_name=Linux ;; win32) os_name=Windows ;; *) os_name= ;; esac
   case $arch in arm64 | x64) ;; *) os_name= ;; esac
   if [ -z "$os_name" ] || [ "$binary" = "$1" ]; then
-    echo "stage-npm.sh: expected darwin|linux-arm64|x64=<binary>, got $1" >&2
+    echo "stage-npm.sh: expected darwin|linux|win32-arm64|x64=<binary>, got $1" >&2
     exit 2
   fi
   dir="$out/$platform"
   mkdir -p "$dir/bin"
-  sed -e "s/@OS@/$os/g" -e "s/@OSNAME@/$os_name/g" -e "s/@ARCH@/$arch/g" -e "s/@VERSION@/$version/g" \
+  case $os in win32) bin=bin/hometop.exe ;; *) bin=bin/hometop ;; esac
+  sed -e "s#@BIN@#$bin#g" -e "s/@OS@/$os/g" -e "s/@OSNAME@/$os_name/g" -e "s/@ARCH@/$arch/g" -e "s/@VERSION@/$version/g" \
     "$root/npm/platform/package.json.tmpl" >"$dir/package.json"
-  cp "$binary" "$dir/bin/hometop"
-  chmod 755 "$dir/bin/hometop"
+  cp "$binary" "$dir/$bin"
+  chmod 755 "$dir/$bin"
 }
 
 for pair in "$@"; do

@@ -26,7 +26,7 @@ fi
 
 if [ -n "$staged_dir" ]; then
   for manifest in "$staged_dir"/*/package.json; do
-    staged=$(node -p "require('$manifest').version")
+    staged=$(cd "$(dirname "$manifest")" && node -p "require('./package.json').version")
     if [ "$staged" != "$cargo_version" ]; then
       echo "$manifest is $staged but Cargo.toml is $cargo_version"
       exit 1

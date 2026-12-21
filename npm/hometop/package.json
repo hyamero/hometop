@@ -1,7 +1,7 @@
 {
   "name": "hometop",
   "version": "0.11.1",
-  "description": "A home dashboard for your terminal: system stats, coding agents, AI plan limits, token cost and scriptable wallpapers. macOS and Linux.",
+  "description": "A home dashboard for your terminal: system stats, coding agents, AI plan limits, token cost and scriptable wallpapers. macOS, Linux and Windows.",
   "keywords": ["terminal", "dashboard", "tui", "system-monitor", "claude-code", "codex", "ai-agents", "luau", "wallpaper"],
   "repository": {
     "type": "git",
@@ -14,7 +14,9 @@
     "@hyamero/hometop-darwin-arm64": "0.11.1",
     "@hyamero/hometop-darwin-x64": "0.11.1",
     "@hyamero/hometop-linux-arm64": "0.11.1",
-    "@hyamero/hometop-linux-x64": "0.11.1"
+    "@hyamero/hometop-linux-x64": "0.11.1",
+    "@hyamero/hometop-win32-arm64": "0.11.1",
+    "@hyamero/hometop-win32-x64": "0.11.1"
   },
   "engines": { "node": ">=18" },
   "files": ["bin", "NOTICE", "THIRD_PARTY_NOTICES"]

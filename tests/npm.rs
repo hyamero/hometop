@@ -13,7 +13,7 @@ fn run(command: &mut Command) -> String {
 }
 
 fn npm(dir: &Path, cache: &Path) -> Command {
-    let mut command = Command::new("npm");
+    let mut command = Command::new(if cfg!(windows) { "npm.cmd" } else { "npm" });
     command.current_dir(dir).env("npm_config_cache", cache);
     command
 }
@@ -44,7 +44,22 @@ fn packed_files(json: &str) -> Vec<String> {
         .collect()
 }
 
-const PLATFORMS: [&str; 4] = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
+const PLATFORMS: [&str; 6] = [
+    "darwin-arm64",
+    "darwin-x64",
+    "linux-arm64",
+    "linux-x64",
+    "win32-arm64",
+    "win32-x64",
+];
+
+fn binary_file(platform: &str) -> &'static str {
+    if platform.starts_with("win32") {
+        "bin/hometop.exe"
+    } else {
+        "bin/hometop"
+    }
+}
 
 /// Removed when dropped, so a failed assertion doesn't leave it behind.
 struct TempDir(PathBuf);
@@ -80,6 +95,8 @@ fn launcher_runs_the_binary() {
         "{}-{}",
         if cfg!(target_os = "macos") {
             "darwin"
+        } else if cfg!(windows) {
+            "win32"
         } else {
             "linux"
         },
@@ -97,6 +114,11 @@ fn launcher_runs_the_binary() {
         assert_eq!(manifest["os"], serde_json::json!([os]), "{platform}");
         assert_eq!(manifest["cpu"], serde_json::json!([cpu]), "{platform}");
         assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"), "{platform}");
+        assert_eq!(manifest["files"][0], binary_file(platform), "{platform}");
+        assert!(
+            dist.join(platform).join(binary_file(platform)).is_file(),
+            "{platform}"
+        );
     }
     for package in PLATFORMS.iter().chain(&["hometop"]) {
         let manifest = fs::read_to_string(dist.join(package).join("package.json")).unwrap();
@@ -179,5 +201,69 @@ fn staging_refuses_an_unknown_platform() {
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("windows-x64"),
         "{output:?}"
+    );
+}
+
+#[test]
+fn staging_refuses_an_unsupported_windows_arch() {
+    let dist = std::env::temp_dir().join(format!("hometop-npm-ia32-{}", std::process::id()));
+    let _clean = TempDir(dist.clone());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = Command::new("sh")
+        .arg(root.join("scripts/stage-npm.sh"))
+        .arg(&dist)
+        .arg(format!("win32-ia32={}", env!("CARGO_BIN_EXE_hometop")))
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("win32-ia32"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn launcher_resolves_the_exe_on_windows() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let temp =
+        TempDir(std::env::temp_dir().join(format!("hometop-npm-win-{}", std::process::id())));
+    let _ = fs::remove_dir_all(&temp.0);
+    let dist = temp.0.join("dist");
+    run(Command::new("sh")
+        .arg(root.join("scripts/stage-npm.sh"))
+        .arg(dist.display().to_string())
+        .arg(format!("win32-x64={}", env!("CARGO_BIN_EXE_hometop"))));
+
+    let installed = temp.0.join("node_modules/@hyamero/hometop-win32-x64");
+    fs::create_dir_all(installed.join("bin")).unwrap();
+    fs::copy(
+        dist.join("win32-x64/package.json"),
+        installed.join("package.json"),
+    )
+    .unwrap();
+    fs::write(installed.join("bin/hometop.exe"), "").unwrap();
+    let launcher = temp.0.join("node_modules/hometop/bin");
+    fs::create_dir_all(&launcher).unwrap();
+    fs::copy(
+        dist.join("hometop/bin/hometop.js"),
+        launcher.join("hometop.js"),
+    )
+    .unwrap();
+
+    let script = "Object.defineProperty(process,'platform',{value:'win32'});\
+        Object.defineProperty(process,'arch',{value:'x64'});\
+        require('node:child_process').spawn=(binary)=>{console.log(binary);process.exit(0)};\
+        require(process.argv[1])";
+    let printed = run(Command::new("node")
+        .args(["-e", script])
+        .arg(launcher.join("hometop.js")));
+    assert!(
+        printed
+            .trim_end()
+            .ends_with("hometop-win32-x64/bin/hometop.exe")
+            || printed
+                .trim_end()
+                .ends_with("hometop-win32-x64\\bin\\hometop.exe"),
+        "{printed}"
     );
 }
