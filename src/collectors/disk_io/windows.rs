@@ -9,7 +9,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE};
 
-use super::{Counters, DiskRates, rates};
+use super::{Counters, DiskRates, MountIds, rates};
 use crate::collectors::system::windows::QuietErrors;
 
 fn counters(mount: &str) -> Option<Counters> {
@@ -58,6 +58,7 @@ fn counters(mount: &str) -> Option<Counters> {
 /// Reads the volumes it is given; each reading covers the time since the last.
 #[derive(Default)]
 pub struct DiskIoReader {
+    ids: MountIds,
     previous: Option<(HashMap<u64, Counters>, f64)>,
 }
 
@@ -66,20 +67,15 @@ impl DiskIoReader {
     /// answers the counter request.
     pub fn read(&mut self, mounts: &[String], at_ms: f64) -> Option<DiskRates> {
         let _quiet = QuietErrors::begin();
-        let now: HashMap<u64, Counters> = mounts
+        let owners = self.ids.owners(mounts);
+        let now: HashMap<u64, Counters> = owners
             .iter()
-            .enumerate()
-            .filter_map(|(index, mount)| Some((index as u64, counters(mount)?)))
+            .filter_map(|(mount, id)| Some((*id, counters(mount)?)))
             .collect();
         if now.is_empty() {
             self.previous = None;
             return None;
         }
-        let owners: Vec<(String, u64)> = mounts
-            .iter()
-            .enumerate()
-            .map(|(index, mount)| (mount.clone(), index as u64))
-            .collect();
         let (before, then) = self.previous.replace((now.clone(), at_ms))?;
         Some(rates(&owners, &before, &now, (at_ms - then) / 1000.0))
     }

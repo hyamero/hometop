@@ -68,9 +68,53 @@ pub fn rates(
     out
 }
 
+/// An id for each mount that it keeps for the reader's life, so a reading taken after a drive
+/// comes or goes still compares each volume with itself.
+#[cfg(any(windows, test))]
+#[derive(Default)]
+pub struct MountIds(HashMap<String, u64>);
+
+#[cfg(any(windows, test))]
+impl MountIds {
+    pub fn owners(&mut self, mounts: &[String]) -> Vec<(String, u64)> {
+        mounts
+            .iter()
+            .map(|mount| {
+                let next = self.0.len() as u64;
+                (mount.clone(), *self.0.entry(mount.clone()).or_insert(next))
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_volume_is_compared_with_itself_after_a_drive_is_listed_before_it() {
+        let mounts =
+            |list: &[&str]| -> Vec<String> { list.iter().map(|mount| mount.to_string()).collect() };
+        let read = |owners: &[(String, u64)], bytes: &[u64]| -> HashMap<u64, Counters> {
+            owners
+                .iter()
+                .zip(bytes)
+                .map(|((_, id), &read)| (*id, Counters { read, written: 0 }))
+                .collect()
+        };
+        let mut ids = MountIds::default();
+        let before = ids.owners(&mounts(&["C:", "E:"]));
+        let after = ids.owners(&mounts(&["C:", "D:", "E:"]));
+        let rates = rates(
+            &after,
+            &read(&before, &[100, 1000]),
+            &read(&after, &[300, 5_000_000_000, 1100]),
+            1.0,
+        );
+        assert_eq!(rates.volumes.get("C:"), Some(&200.0));
+        assert_eq!(rates.volumes.get("E:"), Some(&100.0));
+        assert_eq!(rates.volumes.get("D:"), None);
+    }
 
     fn counted(list: &[(u64, u64, u64)]) -> HashMap<u64, Counters> {
         list.iter()
