@@ -2,7 +2,7 @@
 
 use super::{HOUR, MAX_TIME, MINUTE, MS_PER_DAY, civil_from_days, days_from_civil};
 
-/// A recurring transition: the `week`th `weekday` of `month` at `hour:minute` local time.
+/// A recurring transition: the `week`th `weekday` of `month` at `hour:minute:second.millisecond` local time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule {
     pub month: u16,
@@ -12,6 +12,8 @@ pub struct Rule {
     pub weekday: u16,
     pub hour: u16,
     pub minute: u16,
+    pub second: u16,
+    pub millisecond: u16,
 }
 
 /// Minutes, with `TIME_ZONE_INFORMATION`'s sign: UTC = local + bias.
@@ -39,6 +41,8 @@ impl Rule {
         (first + day_index) as f64 * MS_PER_DAY
             + f64::from(self.hour) * HOUR
             + f64::from(self.minute) * MINUTE
+            + f64::from(self.second) * 1000.0
+            + f64::from(self.millisecond)
     }
 }
 
@@ -161,6 +165,8 @@ mod system {
             weekday: date.wDayOfWeek,
             hour: date.wHour,
             minute: date.wMinute,
+            second: date.wSecond,
+            millisecond: date.wMilliseconds,
         })
     }
 }
@@ -182,6 +188,8 @@ mod tests {
             weekday: 0,
             hour,
             minute: 0,
+            second: 0,
+            millisecond: 0,
         })
     }
 
@@ -247,6 +255,8 @@ mod tests {
                 weekday: 5,
                 hour: 1,
                 minute: 0,
+                second: 0,
+                millisecond: 0,
             }),
             standard: last_sunday(3, 2),
             ..sydney()
@@ -257,6 +267,37 @@ mod tests {
             39_600_000.0
         );
         assert_eq!(offset_ms(&berlin(), utc(2026, 12, 31, 23, 30)), 3_600_000.0);
+    }
+
+    #[test]
+    fn egypt_returns_to_standard_time_at_the_last_millisecond_of_the_day() {
+        let egypt_2026 = ZoneRules {
+            bias: -120,
+            standard_bias: 0,
+            daylight_bias: -60,
+            standard: Some(Rule {
+                month: 10,
+                week: 5,
+                weekday: 4,
+                hour: 23,
+                minute: 59,
+                second: 59,
+                millisecond: 999,
+            }),
+            daylight: Some(Rule {
+                month: 4,
+                week: 5,
+                weekday: 5,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                millisecond: 0,
+            }),
+        };
+        let last_minute = utc(2026, 10, 29, 20, 59);
+        assert_eq!(offset_ms(&egypt_2026, last_minute), 10_800_000.0);
+        assert_eq!(offset_ms(&egypt_2026, last_minute + 59_998.0), 10_800_000.0);
+        assert_eq!(offset_ms(&egypt_2026, last_minute + 59_999.0), 7_200_000.0);
     }
 
     #[test]
