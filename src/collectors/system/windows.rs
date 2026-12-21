@@ -1,4 +1,4 @@
-//! Windows machine stats; the readings not filled in yet are absent.
+//! Windows machine stats; load, pressure, temperatures, fans and GPU are absent by design.
 
 use super::windows_parse::{self, Drive, DriveKind, IfRow, PerfInfo, PerfRow};
 use super::{CpuTicks, Disks, GpuReading, Swap};
@@ -18,6 +18,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode,
 };
+use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
 use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
@@ -137,7 +138,17 @@ pub fn read_swap() -> Swap {
 }
 
 pub fn read_battery() -> Option<Battery> {
-    None
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: `status` is a valid out-pointer for the call.
+    if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+        return None;
+    }
+    windows_parse::battery(
+        status.ACLineStatus,
+        status.BatteryFlag,
+        status.BatteryLifePercent,
+        status.BatteryLifeTime,
+    )
 }
 
 /// Keeps a missing disk or an empty card reader from raising the "no disk in the drive" dialog,
@@ -304,6 +315,13 @@ impl Readers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_battery_is_absent_or_has_a_percentage() {
+        if let Some(battery) = read_battery() {
+            assert!((0.0..=100.0).contains(&battery.percent));
+        }
+    }
 
     #[test]
     fn every_cpu_has_ticks_and_the_machine_has_been_up() {

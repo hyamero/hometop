@@ -2,7 +2,7 @@
 //! Unix test runs check it too.
 
 use super::{CpuTicks, Disks, Swap, net_totals};
-use crate::state::{Memory, Volume};
+use crate::state::{Battery, Memory, Volume};
 
 /// One logical processor's times in 100 ns units, as `SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION`
 /// reports them.
@@ -131,6 +131,27 @@ pub fn pick_drives(drives: &[Drive], system: &str) -> Disks {
         main: system_drives.into_iter().find_map(volume),
         user: others.into_iter().filter_map(volume).collect(),
     }
+}
+
+/// `SYSTEM_POWER_STATUS` flag bit for a charging battery.
+const BATTERY_CHARGING: u8 = 8;
+const BATTERY_ABSENT: u8 = 128;
+const UNKNOWN: u8 = 255;
+
+/// The fields of `SYSTEM_POWER_STATUS`; 255 and `u32::MAX` mean unknown.
+pub fn battery(ac_line: u8, flag: u8, percent: u8, seconds: u32) -> Option<Battery> {
+    if flag == UNKNOWN || flag & BATTERY_ABSENT != 0 || percent > 100 {
+        return None;
+    }
+    let charging = flag & BATTERY_CHARGING != 0;
+    let on_ac = ac_line == 1;
+    let minutes_left =
+        (!charging && !on_ac && seconds != u32::MAX).then(|| f64::from(seconds) / 60.0);
+    Some(Battery {
+        percent: f64::from(percent),
+        charging,
+        minutes_left,
+    })
 }
 
 #[cfg(test)]
@@ -274,5 +295,48 @@ mod tests {
         };
         assert_eq!(disks.main, Some(volume("C:", 60.0, 100.0)));
         assert_eq!(disks.user, vec![volume("D:", 0.0, 50.0)]);
+    }
+
+    #[test]
+    fn no_battery_or_an_unknown_reading_is_none() {
+        assert_eq!(battery(1, 128, 100, u32::MAX), None);
+        assert_eq!(battery(0, 255, 80, 5400), None);
+        assert_eq!(battery(0, 1, 255, 5400), None);
+    }
+
+    #[test]
+    fn a_discharging_battery_reports_minutes_left() {
+        assert_eq!(
+            battery(0, 1, 80, 5400),
+            Some(Battery {
+                percent: 80.0,
+                charging: false,
+                minutes_left: Some(90.0)
+            })
+        );
+    }
+
+    #[test]
+    fn a_charging_battery_has_no_minutes_left() {
+        assert_eq!(
+            battery(1, 8, 50, u32::MAX),
+            Some(Battery {
+                percent: 50.0,
+                charging: true,
+                minutes_left: None
+            })
+        );
+    }
+
+    #[test]
+    fn a_full_battery_on_ac_is_not_charging() {
+        assert_eq!(
+            battery(1, 0, 100, u32::MAX),
+            Some(Battery {
+                percent: 100.0,
+                charging: false,
+                minutes_left: None
+            })
+        );
     }
 }
