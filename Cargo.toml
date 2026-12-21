@@ -46,6 +46,9 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 # Unoptimised, Luau and mlua's call path run a wallpaper script several times slower in dev builds,
 # so scripts trip the frame-time limits that release builds meet. luau0-src turns Luau's asserts
 # on when it is itself built with debug assertions.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
+
 [profile.dev.package.mlua-sys]
 opt-level = 3
 

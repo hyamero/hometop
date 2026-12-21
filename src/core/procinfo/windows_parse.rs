@@ -112,69 +112,85 @@ fn wide_os_string(units: &[u16]) -> OsString {
     String::from_utf16_lossy(units).into()
 }
 
-fn skip_blanks(chars: &mut std::iter::Peekable<std::str::Chars>) {
-    while chars.next_if(|&ch| ch == ' ' || ch == '\t').is_some() {}
+fn is_blank(ch: char) -> bool {
+    ch == ' ' || ch == '\t'
 }
 
-/// A command line split by `CommandLineToArgvW`'s rules. The program name ends at the first
-/// blank outside quotes and takes backslashes literally; after it, `2n` backslashes before a
-/// quote give `n` and the quote toggles quoting, `2n + 1` give `n` and a literal quote, and `""`
-/// inside quotes is a literal quote.
+fn skip_blanks(chars: &mut std::iter::Peekable<std::str::Chars>) {
+    while chars.next_if(|&ch| is_blank(ch)).is_some() {}
+}
+
+/// A command line split by `CommandLineToArgvW`'s rules, which differ from the C runtime's.
+/// - The program name ends at the next quote when it opens with one, else at the first blank,
+///   with any quotes in it kept.
+/// - After it, `2n` backslashes before a quote give `n` and the quote toggles quoting; `2n + 1`
+///   give `n` and a literal quote. Other backslashes are literal.
+/// - A run of quotes is counted with the open quote, if any: each third gives a literal quote and
+///   the count starts again, and a count left at two closes quoting, so `"a""b c" d` splits into
+///   `a"b` and `c d`.
 pub fn split_command_line(line: &str) -> Vec<String> {
     let mut chars = line.chars().peekable();
     if chars.peek().is_none() {
         return Vec::new();
     }
     let mut program = String::new();
-    let mut in_quotes = false;
-    for ch in chars.by_ref() {
-        match ch {
-            '"' => in_quotes = !in_quotes,
-            ' ' | '\t' if !in_quotes => break,
-            _ => program.push(ch),
+    if chars.next_if_eq(&'"').is_some() {
+        program.extend(chars.by_ref().take_while(|&ch| ch != '"'));
+    } else {
+        while let Some(ch) = chars.next_if(|&ch| !is_blank(ch)) {
+            program.push(ch);
         }
     }
     let mut args = vec![program];
     skip_blanks(&mut chars);
+    if chars.peek().is_none() {
+        return args;
+    }
 
     let mut arg = String::new();
-    let mut in_quotes = false;
+    let mut quotes = 0;
+    let mut backslashes = 0;
     while let Some(ch) = chars.next() {
         match ch {
-            ' ' | '\t' if !in_quotes => {
+            ch if is_blank(ch) && quotes == 0 => {
                 args.push(std::mem::take(&mut arg));
                 skip_blanks(&mut chars);
+                if chars.peek().is_none() {
+                    return args;
+                }
+                backslashes = 0;
             }
             '\\' => {
-                let mut run = 1;
-                while chars.next_if_eq(&'\\').is_some() {
-                    run += 1;
-                }
-                if chars.peek() == Some(&'"') {
-                    arg.extend(std::iter::repeat_n('\\', run / 2));
-                    if run % 2 == 1 {
-                        chars.next();
-                        arg.push('"');
-                    }
-                } else {
-                    arg.extend(std::iter::repeat_n('\\', run));
-                }
+                arg.push(ch);
+                backslashes += 1;
             }
-            '"' if in_quotes => match chars.peek() {
-                Some('"') => {
-                    chars.next();
+            '"' => {
+                if backslashes % 2 == 0 {
+                    arg.truncate(arg.len() - backslashes / 2);
+                    quotes += 1;
+                } else {
+                    arg.truncate(arg.len() - backslashes / 2 - 1);
                     arg.push('"');
                 }
-                Some(_) => in_quotes = false,
-                None => {}
-            },
-            '"' => in_quotes = true,
-            _ => arg.push(ch),
+                backslashes = 0;
+                while chars.next_if_eq(&'"').is_some() {
+                    quotes += 1;
+                    if quotes == 3 {
+                        arg.push('"');
+                        quotes = 0;
+                    }
+                }
+                if quotes == 2 {
+                    quotes = 0;
+                }
+            }
+            _ => {
+                arg.push(ch);
+                backslashes = 0;
+            }
         }
     }
-    if !arg.is_empty() || in_quotes {
-        args.push(arg);
-    }
+    args.push(arg);
     args
 }
 
@@ -369,37 +385,86 @@ mod tests {
         assert_eq!(utf16_path(&wide(r"C:\")), PathBuf::from(r"C:\"));
     }
 
+    /// Command lines and what the real `CommandLineToArgvW` gives for them on Windows 11.
+    fn argv_cases() -> Vec<(&'static str, Vec<&'static str>)> {
+        vec![
+            (
+                r#""C:\Program Files\nodejs\node.exe" "a b" c\\\"d"#,
+                vec![r"C:\Program Files\nodejs\node.exe", "a b", r#"c\"d"#],
+            ),
+            (
+                r#"C:\x\prog.exe a\\b "c d\\" e\\\\"f g" "" h"#,
+                vec![r"C:\x\prog.exe", r"a\\b", r"c d\", r"e\\f g", "", "h"],
+            ),
+            ("prog \"a\"\"b\"\tc  ", vec!["prog", "a\"b\tc  "]),
+            (r#""C:\odd\"name.exe x"#, vec![r"C:\odd\", "name.exe", "x"]),
+            (
+                r#""C:\x\app.exe"--flag y"#,
+                vec![r"C:\x\app.exe", "--flag", "y"],
+            ),
+            (
+                r#"C:\Program" "Files\x.exe a"#,
+                vec![r#"C:\Program""#, r"Files\x.exe a"],
+            ),
+            (r#"prog "a""b c" d"#, vec!["prog", "a\"b", "c d"]),
+            ("prog \"\"", vec!["prog", ""]),
+            ("prog a  ", vec!["prog", "a"]),
+            ("prog", vec!["prog"]),
+        ]
+    }
+
     #[test]
     fn a_command_line_splits_as_command_line_to_argv_w_does() {
-        assert_eq!(
-            split_command_line(r#""C:\Program Files\nodejs\node.exe" "a b" c\\\"d"#),
-            ["C:\\Program Files\\nodejs\\node.exe", "a b", "c\\\"d"]
-        );
-        assert_eq!(
-            split_command_line(r#"C:\x\prog.exe a\\b "c d\\" e\\\\"f g" "" h"#),
-            strings(&[r"C:\x\prog.exe", r"a\\b", r"c d\", r"e\\f g", "", "h"])
-        );
-        assert_eq!(
-            split_command_line("prog \"a\"\"b\"\tc  "),
-            strings(&["prog", "a\"b", "c"])
-        );
-        assert_eq!(
-            split_command_line(r#""C:\odd\"name.exe x"#),
-            strings(&[r"C:\odd\name.exe", "x"])
-        );
-        assert_eq!(split_command_line("prog \"\""), strings(&["prog", ""]));
+        for (line, argv) in argv_cases() {
+            assert_eq!(split_command_line(line), strings(&argv), "{line:?}");
+        }
         assert_eq!(split_command_line(""), Vec::<String>::new());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_cases_are_what_windows_own_command_line_to_argv_w_gives() {
+        for (line, argv) in argv_cases() {
+            assert_eq!(windows_argv(line), strings(&argv), "{line:?}");
+        }
+        for line in sample_command_lines() {
+            assert_eq!(split_command_line(line), windows_argv(line), "{line:?}");
+        }
+    }
+
+    fn sample_command_lines() -> impl Iterator<Item = &'static str> {
+        SAMPLES
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("cmd="))
+    }
+
+    #[cfg(windows)]
+    fn windows_argv(line: &str) -> Vec<String> {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
+        let wide: Vec<u16> = line.encode_utf16().chain([0]).collect();
+        let mut count = 0;
+        // SAFETY: `wide` is NUL-terminated; the answer is checked, read within `count` and freed.
+        unsafe {
+            let argv = CommandLineToArgvW(wide.as_ptr(), &mut count);
+            assert!(!argv.is_null(), "CommandLineToArgvW({line:?}) failed");
+            let args = (0..count as usize)
+                .map(|at| {
+                    let arg = *argv.add(at);
+                    let len = (0..).take_while(|&unit| *arg.add(unit) != 0).count();
+                    String::from_utf16_lossy(std::slice::from_raw_parts(arg, len))
+                })
+                .collect();
+            LocalFree(argv.cast());
+            args
+        }
     }
 
     #[test]
     fn the_sampled_command_lines_split_as_their_processes_show_them() {
         let raycast = r"C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\backend";
         let claude = r"C:\Users\me\.local\bin\claude.exe";
-        let split: Vec<Vec<String>> = SAMPLES
-            .lines()
-            .filter_map(|line| line.trim_start().strip_prefix("cmd="))
-            .map(split_command_line)
-            .collect();
+        let split: Vec<Vec<String>> = sample_command_lines().map(split_command_line).collect();
         assert_eq!(
             split,
             [
