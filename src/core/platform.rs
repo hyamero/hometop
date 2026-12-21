@@ -126,8 +126,11 @@ mod windows {
     use std::path::Path;
 
     pub const SYSTEM_PREFIXES: &[&str] = &[r"C:\Windows\", r"C:\Program Files\WindowsApps\"];
-    /// Store (MSIX) apps' install folder; everything in it is an app.
+    /// Store (MSIX) apps' install folder; everything in it is an app but a Store runtime.
     const STORE_APPS: &str = "windowsapps";
+    const RUNTIMES: [&str; 3] = ["node", "deno", "bun"];
+    const PYTHON: &str = "python";
+    const PYTHON_WINDOWED: &str = "pythonw";
     const DOCKER_BACKEND: &str = "com.docker.backend.exe";
     /// Docker Desktop's install, `C:\Program Files\Docker\Docker\`.
     const DOCKER_INSTALL: [&str; 2] = ["docker", "docker"];
@@ -150,6 +153,32 @@ mod windows {
         path.replace('/', "\\").to_lowercase()
     }
 
+    /// `python`, `python3`, `python3.<minor>`, any `pythonw`, `node`, `deno` or `bun`, in lower
+    /// case and without `.exe`.
+    fn is_runtime_name(name: &str) -> bool {
+        let python_version = |version: &str| {
+            version.is_empty()
+                || version == "3"
+                || version.strip_prefix("3.").is_some_and(|minor| {
+                    !minor.is_empty() && minor.bytes().all(|byte| byte.is_ascii_digit())
+                })
+        };
+        RUNTIMES.contains(&name)
+            || name.starts_with(PYTHON_WINDOWED)
+            || name.strip_prefix(PYTHON).is_some_and(python_version)
+    }
+
+    /// A runtime at the top of a Store package, as the Store's Python keeps it; the servers it
+    /// runs are someone's. An app that bundles a runtime keeps it deeper in its own package.
+    fn is_store_runtime(exe: &str) -> bool {
+        match parts(exe).as_slice() {
+            [.., store, _package, file] => {
+                store == STORE_APPS && is_runtime_name(super::without_exe(file))
+            }
+            _ => false,
+        }
+    }
+
     #[cfg(windows)]
     pub fn is_system(exe: &Path) -> bool {
         use std::sync::OnceLock;
@@ -160,7 +189,7 @@ mod windows {
         is_system_in(exe, root.as_deref())
     }
 
-    /// Under one of `SYSTEM_PREFIXES` or the system root, in any case.
+    /// Under one of `SYSTEM_PREFIXES` or the system root, in any case, but a Store runtime.
     pub fn is_system_in(exe: &Path, system_root: Option<&str>) -> bool {
         let exe = with_backslashes(&exe.to_string_lossy());
         let root = system_root.map(|root| format!("{}\\", root.trim_end_matches(['\\', '/'])));
@@ -169,14 +198,15 @@ mod windows {
             .copied()
             .chain(root.as_deref())
             .any(|prefix| exe.starts_with(&with_backslashes(prefix)))
+            && !is_store_runtime(&exe)
     }
 
-    /// A Store app, or an install with a Chromium, Electron or Mozilla app's files beside the
-    /// program, wherever it sits: Discord's own updater keeps it under `AppData\Local\Discord`.
+    /// A Store app but a Store runtime, or an install with a Chromium, Electron or Mozilla app's
+    /// files beside the program, wherever it sits: Discord's own updater keeps it under
+    /// `AppData\Local\Discord`.
     pub fn is_desktop_app(exe: &Path, _home: &Path) -> bool {
-        parts(&exe.to_string_lossy())
-            .iter()
-            .any(|part| part == STORE_APPS)
+        let text = exe.to_string_lossy();
+        (parts(&text).iter().any(|part| part == STORE_APPS) && !is_store_runtime(&text))
             || super::bundle::is_app_bundle(exe)
     }
 
@@ -469,6 +499,54 @@ mod tests {
         assert!(super::windows::is_desktop_app(&discord, home));
         assert!(super::windows::is_desktop_app(&slack, home));
         assert!(!super::windows::is_desktop_app(&node, home));
+    }
+
+    #[test]
+    fn windows_store_runtimes_are_neither_system_nor_apps() {
+        let home = Path::new(r"C:\Users\me");
+        let python = r"C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0";
+        for file in [
+            "python3.12.exe",
+            "python.exe",
+            "python3.exe",
+            "pythonw.exe",
+            "pythonw3.12.exe",
+            "PYTHON3.12.EXE",
+        ] {
+            let exe = format!(r"{python}\{file}");
+            assert!(
+                !super::windows::is_system_in(Path::new(&exe), None),
+                "{exe}"
+            );
+            assert!(
+                !super::windows::is_desktop_app(Path::new(&exe), home),
+                "{exe}"
+            );
+        }
+        for exe in [
+            r"C:\Program Files\WindowsApps\Example.Runtimes_1.0.0.0_x64__abc\node.exe",
+            r"C:\Program Files\WindowsApps\Example.Runtimes_1.0.0.0_x64__abc\deno.exe",
+            r"C:\Program Files\WindowsApps\Example.Runtimes_1.0.0.0_x64__abc\bun.exe",
+        ] {
+            assert!(!super::windows::is_system_in(Path::new(exe), None), "{exe}");
+            assert!(
+                !super::windows::is_desktop_app(Path::new(exe), home),
+                "{exe}"
+            );
+        }
+        for app in [
+            r"C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\Raycast.exe",
+            r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.314.3042.0_x64__zpdnekdrzrea0\Spotify.exe",
+            r"C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\backend\node.exe",
+            &format!(r"{python}\pythonista.exe"),
+            &format!(r"{python}\python3.x.exe"),
+        ] {
+            assert!(super::windows::is_system_in(Path::new(app), None), "{app}");
+            assert!(
+                super::windows::is_desktop_app(Path::new(app), home),
+                "{app}"
+            );
+        }
     }
 
     #[test]
