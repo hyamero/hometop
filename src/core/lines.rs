@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{Read, Write};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -126,6 +126,12 @@ fn status_text(status: ExitStatus) -> String {
         .map_or_else(|| "null".to_string(), |code| code.to_string())
 }
 
+/// What the exit thread waits on: the child's pid, which stays the child's until the caller reaps it.
+#[cfg(unix)]
+fn exit_watch(child: &Child) -> u32 {
+    child.id()
+}
+
 /// Blocks until `pid` has exited without reaping it, so the caller can still SIGKILL its own child safely.
 #[cfg(unix)]
 fn wait_without_reaping(pid: u32) {
@@ -147,22 +153,22 @@ fn wait_without_reaping(pid: u32) {
     }
 }
 
-/// Blocks until `pid` has exited. The caller's `Child` still owns a handle to it, so the pid can't be reused
-/// meanwhile.
+/// What the exit thread waits on: a copy of the child's own handle, taken while the caller holds
+/// it, so it names that process however long the wait; `None` when it can't be copied.
 #[cfg(windows)]
-fn wait_without_reaping(pid: u32) {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{
-        INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-    };
-    // SAFETY: the handle is checked before use and closed once the wait returns.
-    unsafe {
-        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
-        if process.is_null() {
-            return;
-        }
-        WaitForSingleObject(process, INFINITE);
-        CloseHandle(process);
+fn exit_watch(child: &Child) -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::AsHandle;
+    child.as_handle().try_clone_to_owned().ok()
+}
+
+/// Blocks until the process has exited; returns at once with no handle to wait on.
+#[cfg(windows)]
+fn wait_without_reaping(process: Option<std::os::windows::io::OwnedHandle>) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+    if let Some(process) = process {
+        // SAFETY: `process` is an open handle, owned here until the wait returns.
+        unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) };
     }
 }
 
@@ -244,9 +250,9 @@ pub fn first_json_reply<T>(
         let events = events.clone();
         thread::spawn(move || read_lines(stdout, events));
     }
-    let pid = child.id();
+    let watched = exit_watch(&child);
     thread::spawn(move || {
-        wait_without_reaping(pid);
+        wait_without_reaping(watched);
         let _ = events.send(Event::Exited);
     });
 
