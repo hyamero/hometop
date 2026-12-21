@@ -115,6 +115,23 @@ pub fn uid_of_sid(sid: &[u8]) -> u32 {
     })
 }
 
+/// The uid of a listed process whose user can't be read (another user's, a protected one).
+const UNKNOWN_USER: u32 = u32::MAX;
+/// hometop's own uid when its user can't be read: no listed process has it.
+const UNKNOWN_OWN_USER: u32 = u32::MAX - 1;
+
+/// A listed process's uid: its user's, else `UNKNOWN_USER`; never `UNKNOWN_OWN_USER`.
+pub fn listed_uid(user: Option<u32>) -> u32 {
+    user.filter(|&uid| uid != UNKNOWN_OWN_USER)
+        .unwrap_or(UNKNOWN_USER)
+}
+
+/// hometop's own uid: its user's, else one no listed process has, so none passes for its own.
+pub fn own_uid(user: Option<u32>) -> u32 {
+    user.filter(|&uid| uid != UNKNOWN_USER)
+        .unwrap_or(UNKNOWN_OWN_USER)
+}
+
 /// A path from UTF-16 units, without a trailing `\` unless it is a root such as `C:\`.
 pub fn utf16_path(units: &[u16]) -> PathBuf {
     let units = match units {
@@ -437,6 +454,18 @@ mod tests {
         assert_eq!(uid_of_sid(&sid), uid_of_sid(&sid.clone()));
         assert_ne!(uid_of_sid(&sid), uid_of_sid(&other));
         assert_eq!(uid_of_sid(b"a"), 0xe40c_292c, "FNV-1a 32 of \"a\"");
+    }
+
+    #[test]
+    fn no_process_is_hometops_own_when_its_own_user_is_unreadable() {
+        let mine = uid_of_sid(b"me");
+        assert_eq!(listed_uid(Some(mine)), own_uid(Some(mine)));
+        assert_ne!(listed_uid(None), own_uid(Some(mine)));
+        for own in [None, Some(UNKNOWN_USER)] {
+            for user in [None, Some(mine), Some(UNKNOWN_USER), Some(UNKNOWN_OWN_USER)] {
+                assert_ne!(listed_uid(user), own_uid(own), "{own:?} {user:?}");
+            }
+        }
     }
 
     #[test]

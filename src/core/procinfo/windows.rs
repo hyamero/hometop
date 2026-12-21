@@ -30,15 +30,12 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::windows_parse::{
-    TcpRow, filetime_ms, job_roots, listeners, process_name, split_command_line, uid_of_sid,
-    utf16_path,
+    TcpRow, filetime_ms, job_roots, listed_uid, listeners, own_uid, process_name,
+    split_command_line, uid_of_sid, utf16_path,
 };
 use super::{Listener, LiveProcesses, ProcInfo, ProcessTable};
 use crate::core::platform::is_terminal_name;
 
-/// The uid of a process whose token can't be read (another user's, a protected one); no SID
-/// hashes to it in practice, so it never passes for the user's own.
-const UNKNOWN_USER: u32 = u32::MAX;
 /// The longest path `QueryFullProcessImageNameW` can give, in UTF-16 units.
 const MAX_IMAGE_PATH: usize = 32_768;
 /// A token's `TOKEN_USER` is a SID (at most 68 bytes) after a pointer and flags.
@@ -369,15 +366,15 @@ impl ProcessTable for LiveProcesses {
             .map(|entry| {
                 let pid = entry.th32ProcessID;
                 let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION);
-                let (start_ms, uid) = process.map_or((0.0, UNKNOWN_USER), |process| {
+                let (start_ms, user) = process.map_or((0.0, None), |process| {
                     let process = process.as_raw_handle();
-                    (start_ms(process), user_id(process).unwrap_or(UNKNOWN_USER))
+                    (start_ms(process), user_id(process))
                 });
                 ProcInfo {
                     pid,
                     ppid: entry.th32ParentProcessID,
                     pgid: pid,
-                    uid,
+                    uid: listed_uid(user),
                     name: entry_name(entry),
                     start_ms,
                 }
@@ -433,7 +430,7 @@ pub fn own_ids() -> (u32, u32, u32) {
         .find(|proc| proc.pid == pid)
         .map_or(pid, |me| me.pgid);
     // SAFETY: the current-process pseudo-handle needs no closing.
-    let uid = user_id(unsafe { GetCurrentProcess() }).unwrap_or(UNKNOWN_USER);
+    let uid = own_uid(user_id(unsafe { GetCurrentProcess() }));
     (pid, pgid, uid)
 }
 
