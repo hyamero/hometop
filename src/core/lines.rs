@@ -270,6 +270,10 @@ pub fn first_json_reply<T>(
             break None;
         }
     };
+    #[cfg(windows)]
+    if outcome.is_none() && !exited {
+        crate::core::signal::stop_tree(child.id());
+    }
     let _ = child.kill();
     let status = child.wait();
     drop(release);

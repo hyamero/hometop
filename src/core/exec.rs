@@ -66,6 +66,8 @@ fn drain(mut stream: impl Read, limit: usize, sender: Sender<Event>, done: fn(Ve
 }
 
 fn stop(child: &mut Child) {
+    #[cfg(windows)]
+    crate::core::signal::stop_tree(child.id());
     let _ = child.kill();
     let _ = child.wait();
 }

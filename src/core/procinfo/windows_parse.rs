@@ -105,6 +105,26 @@ fn job_root(
     root.pid
 }
 
+/// `root` and everything below it through real parents, each before its own parent, so `root` is
+/// last. A process is listed once even if the parent links loop.
+pub fn tree_order(list: &[ProcInfo], root: u32) -> Vec<u32> {
+    let mut order = Vec::new();
+    let mut seen = HashSet::from([root]);
+    push_subtree(list, root, &mut seen, &mut order);
+    order
+}
+
+fn push_subtree(list: &[ProcInfo], pid: u32, seen: &mut HashSet<u32>, order: &mut Vec<u32>) {
+    if let Some(parent) = list.iter().find(|proc| proc.pid == pid) {
+        for child in list.iter().filter(|child| links_to_parent(child, parent)) {
+            if seen.insert(child.pid) {
+                push_subtree(list, child.pid, seen, order);
+            }
+        }
+    }
+    order.push(pid);
+}
+
 /// A stand-in for a uid: FNV-1a 32 over the SID's bytes, equal for equal SIDs.
 pub fn uid_of_sid(sid: &[u8]) -> u32 {
     sid.iter().fold(FNV_OFFSET_BASIS, |hash, &byte| {
@@ -227,6 +247,47 @@ mod tests {
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    fn position(order: &[u32], pid: u32) -> usize {
+        order.iter().position(|&id| id == pid).expect("listed")
+    }
+
+    #[test]
+    fn a_tree_lists_children_before_their_parents_and_the_root_last() {
+        let list = [
+            proc(1, 0, "root", 10.0),
+            proc(2, 1, "child", 20.0),
+            proc(3, 2, "grandchild", 30.0),
+            proc(4, 1, "other", 25.0),
+            proc(5, 9, "stranger", 12.0),
+        ];
+        let order = tree_order(&list, 1);
+        assert_eq!(order.len(), 4);
+        assert_eq!(order.last(), Some(&1));
+        assert!(position(&order, 3) < position(&order, 2));
+        assert!(position(&order, 2) < position(&order, 1));
+        assert!(position(&order, 4) < position(&order, 1));
+        assert!(!order.contains(&5));
+    }
+
+    #[test]
+    fn a_tree_skips_a_process_whose_parent_started_after_it() {
+        let list = [proc(1, 0, "root", 50.0), proc(2, 1, "reused", 20.0)];
+        assert_eq!(tree_order(&list, 1), [1]);
+    }
+
+    #[test]
+    fn a_tree_ends_on_a_loop_of_parents() {
+        let list = [proc(1, 2, "a", 10.0), proc(2, 1, "b", 10.0)];
+        let order = tree_order(&list, 1);
+        assert_eq!(order.len(), 2);
+        assert_eq!(order.last(), Some(&1));
+    }
+
+    #[test]
+    fn a_tree_of_a_missing_root_is_the_root_alone() {
+        assert_eq!(tree_order(&[], 7), [7]);
     }
 
     fn proc(pid: u32, ppid: u32, name: &str, start_ms: f64) -> ProcInfo {
