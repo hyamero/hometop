@@ -26,7 +26,7 @@ use super::windows_parse::{
     filetime_ms, job_roots, process_name, split_command_line, uid_of_sid, utf16_path,
 };
 use super::{Listener, LiveProcesses, ProcInfo, ProcessTable};
-use crate::collectors::agents::servers::is_terminal_name;
+use crate::core::platform::is_terminal_name;
 
 /// The uid of a process whose token can't be read (another user's, a protected one); no SID
 /// hashes to it in practice, so it never passes for the user's own.

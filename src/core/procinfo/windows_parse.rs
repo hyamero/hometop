@@ -199,6 +199,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::core::platform::is_terminal_name_on;
     use crate::core::time::js_date_parse;
 
     const SAMPLES: &str = include_str!("../../../tests/fixtures/proc/windows/samples.txt");
@@ -219,9 +220,7 @@ mod tests {
     }
 
     fn roots(mut list: Vec<ProcInfo>) -> Vec<(u32, u32)> {
-        job_roots(&mut list, |name| {
-            ["explorer", "pwsh", "rex", "powershell"].contains(&name)
-        });
+        job_roots(&mut list, |name| is_terminal_name_on(true, name));
         list.iter().map(|proc| (proc.pid, proc.pgid)).collect()
     }
 

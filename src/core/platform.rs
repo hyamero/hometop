@@ -1,5 +1,5 @@
 //! Where each OS keeps its own services, its desktop apps and Docker, so a listener under them is
-//! told apart from a server someone ran.
+//! told apart from a server someone ran; and the shells and terminal hosts a job runs under.
 
 #[cfg(target_os = "linux")]
 pub use linux::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
@@ -8,22 +8,39 @@ pub use macos::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
 #[cfg(windows)]
 pub use windows::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
 
-/// Shells and terminal hosts by process name, beside the Unix ones every OS has. `rex` is a
-/// terminal multiplexer, Windows' tmux.
-#[cfg(windows)]
-pub const EXTRA_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
-#[cfg(windows)]
-pub const EXTRA_HOSTS: &[&str] = &[
+const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "nu", "tcsh", "ksh"];
+const TERMINAL_HOSTS: [&str; 5] = ["tmux", "screen", "zellij", "sshd", "login"];
+/// Windows' own, beside the Unix names it may run too. `rex` is a terminal multiplexer, Windows'
+/// tmux.
+const WINDOWS_SHELLS: [&str; 3] = ["cmd", "powershell", "pwsh"];
+const WINDOWS_HOSTS: [&str; 5] = [
     "WindowsTerminal",
     "OpenConsole",
     "conhost",
     "explorer",
     "rex",
 ];
-#[cfg(not(windows))]
-pub const EXTRA_SHELLS: &[&str] = &[];
-#[cfg(not(windows))]
-pub const EXTRA_HOSTS: &[&str] = &[];
+
+fn is_shell_name_on(windows: bool, name: &str) -> bool {
+    SHELLS.contains(&name) || (windows && WINDOWS_SHELLS.contains(&name))
+}
+
+/// A shell, by process name, on this OS.
+pub fn is_shell_name(name: &str) -> bool {
+    is_shell_name_on(cfg!(windows), name)
+}
+
+/// A shell or terminal host, by process name, on this OS: what a job sits right below.
+pub fn is_terminal_name(name: &str) -> bool {
+    is_terminal_name_on(cfg!(windows), name)
+}
+
+/// `is_terminal_name` with Windows' names or without them, whatever the OS.
+pub fn is_terminal_name_on(windows: bool, name: &str) -> bool {
+    is_shell_name_on(windows, name)
+        || TERMINAL_HOSTS.contains(&name)
+        || (windows && WINDOWS_HOSTS.contains(&name))
+}
 
 #[cfg(windows)]
 mod windows {
@@ -204,6 +221,26 @@ mod tests {
         let docker = Path::new("/Applications/Docker.app/Contents/MacOS/com.docker.backend");
         assert!(super::macos::is_desktop_app(docker, home));
         assert!(super::macos::is_docker(docker));
+    }
+
+    #[test]
+    fn windows_adds_its_shells_and_hosts_to_the_unix_ones() {
+        for name in [
+            "cmd",
+            "pwsh",
+            "WindowsTerminal",
+            "conhost",
+            "explorer",
+            "rex",
+        ] {
+            assert!(super::is_terminal_name_on(true, name), "{name}");
+            assert!(!super::is_terminal_name_on(false, name), "{name}");
+        }
+        for name in ["zsh", "bash", "tmux", "sshd"] {
+            assert!(super::is_terminal_name_on(true, name), "{name}");
+            assert!(super::is_terminal_name_on(false, name), "{name}");
+        }
+        assert!(!super::is_terminal_name_on(true, "node"));
     }
 
     #[test]

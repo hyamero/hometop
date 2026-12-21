@@ -5,7 +5,7 @@ use super::common::project_name;
 use super::git;
 use super::model::{AgentSession, DevServer, LaunchedBy, StopTarget};
 use crate::core::platform::{
-    EXTRA_HOSTS, EXTRA_SHELLS, SYSTEM_PREFIXES, is_desktop_app, is_docker,
+    SYSTEM_PREFIXES, is_desktop_app, is_docker, is_shell_name, is_terminal_name,
 };
 use crate::core::procinfo::{Bind, ProcInfo, ProcessTable, own_ids};
 use crate::core::types::ToolId;
@@ -18,8 +18,6 @@ const AGENT_PACKAGES: [&str; 4] = [
     "@openai/codex",
     "opencode-ai",
 ];
-const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "nu", "tcsh", "ksh"];
-const TERMINAL_HOSTS: [&str; 5] = ["tmux", "screen", "zellij", "sshd", "login"];
 const RUNTIMES: [&str; 5] = ["node", "bun", "deno", "ruby", "php"];
 const ELSEWHERE: &str = "its group is led elsewhere";
 
@@ -177,11 +175,6 @@ fn is_terminal(proc: &ProcInfo) -> bool {
     is_terminal_name(&proc.name)
 }
 
-/// A shell or terminal host, which a job sits right below: Windows' job roots stop under one.
-pub(crate) fn is_terminal_name(name: &str) -> bool {
-    is_shell_name(name) || TERMINAL_HOSTS.contains(&name) || EXTRA_HOSTS.contains(&name)
-}
-
 /// An app met above a listener before any shell, terminal host or agent started it itself: the
 /// listener is one of its helpers, not a server someone ran. An agent CLI counts even while its
 /// session is missing from this run.
@@ -266,10 +259,6 @@ fn launched_by(
 
 fn is_shell(proc: &ProcInfo) -> bool {
     is_shell_name(&proc.name)
-}
-
-fn is_shell_name(name: &str) -> bool {
-    SHELLS.contains(&name) || EXTRA_SHELLS.contains(&name)
 }
 
 struct Table<'a> {
