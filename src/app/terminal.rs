@@ -28,10 +28,32 @@ const RETAKE: &[u8] = b"\x1b[?1049h\x1b[?2004h\x1b[?1007l\x1b[?1003h\x1b[?1006h"
 const LEAVE: &[u8] = b"\x1b[?2026l\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[<u\x1b[?1007l\x1b[?2004l\x1b[?1049l";
 
 pub fn enter(out: &mut impl Write) -> io::Result<()> {
+    take_console_input(out)?;
     crossterm::terminal::enable_raw_mode()?;
     out.write_all(ENTER)?;
     out.flush()
 }
+
+/// A Windows console hands input over as records rather than VT text: resizes and mouse reports
+/// come only in the mode crossterm's mouse capture sets, which also turns QuickEdit off.
+#[cfg(windows)]
+fn take_console_input(out: &mut impl Write) -> io::Result<()> {
+    crossterm::execute!(out, crossterm::event::EnableMouseCapture)
+}
+
+#[cfg(unix)]
+fn take_console_input(_out: &mut impl Write) -> io::Result<()> {
+    Ok(())
+}
+
+/// Puts back the console mode `take_console_input` found.
+#[cfg(windows)]
+fn give_console_input_back(out: &mut impl Write) {
+    let _ = crossterm::execute!(out, crossterm::event::DisableMouseCapture);
+}
+
+#[cfg(unix)]
+fn give_console_input_back(_out: &mut impl Write) {}
 
 /// Whether ctrl+z gives the terminal back to the shell: Windows consoles have no job control.
 pub const SUSPENDS: bool = cfg!(unix);
@@ -50,6 +72,7 @@ pub fn leave(out: &mut impl Write) {
     let _ = out.write_all(LEAVE);
     let _ = out.flush();
     let _ = crossterm::terminal::disable_raw_mode();
+    give_console_input_back(out);
 }
 
 /// Puts the terminal back before the panic message is printed, on any thread. Release builds
@@ -201,6 +224,63 @@ mod tests {
             sent[1].starts_with("InputLost(\"Bad file descriptor"),
             "{sent:?}"
         );
+    }
+
+    /// It changes the console the tests run in, so it restores the mode before checking.
+    #[cfg(windows)]
+    #[test]
+    fn entering_takes_resize_and_mouse_records_and_leaving_gives_the_mode_back() {
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
+        };
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        };
+        use windows_sys::Win32::System::Console::{
+            CONSOLE_MODE, ENABLE_EXTENDED_FLAGS, ENABLE_MOUSE_INPUT, ENABLE_QUICK_EDIT_MODE,
+            ENABLE_WINDOW_INPUT, GetConsoleMode, SetConsoleMode,
+        };
+
+        let name: Vec<u16> = "CONIN$\0".encode_utf16().collect();
+        // SAFETY: the name is NUL-terminated and the other arguments are plain flags.
+        let console = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            )
+        };
+        if console == INVALID_HANDLE_VALUE {
+            eprintln!("no console to test with");
+            return;
+        }
+        let mode = || {
+            let mut mode: CONSOLE_MODE = 0;
+            // SAFETY: `console` is the open console input and `mode` a live u32.
+            unsafe { GetConsoleMode(console, &mut mode) };
+            mode
+        };
+        let before = mode();
+        let entered = enter(&mut Vec::new()).map(|()| mode());
+        leave(&mut Vec::new());
+        let after = mode();
+        // SAFETY: `console` is open, and is not used after it is closed.
+        unsafe {
+            SetConsoleMode(console, before);
+            CloseHandle(console);
+        }
+        let wanted = ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
+        let entered = entered.expect("enter");
+        assert_eq!(
+            entered & (wanted | ENABLE_QUICK_EDIT_MODE),
+            wanted,
+            "{entered:#x}"
+        );
+        assert_eq!(after, before, "{after:#x} {before:#x}");
     }
 
     #[cfg(unix)]
