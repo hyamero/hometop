@@ -1,7 +1,7 @@
 //! What the Windows readers make of the numbers Win32 gives, kept apart from the calls so the
 //! Unix test runs check it too.
 
-use super::{CpuTicks, Swap};
+use super::{CpuTicks, Swap, net_totals};
 use crate::state::Memory;
 
 /// One logical processor's times in 100 ns units, as `SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION`
@@ -69,6 +69,30 @@ pub fn memory(info: &PerfInfo) -> (Memory, Swap) {
     (memory, swap)
 }
 
+/// One row of `GetIfTable2`.
+pub struct IfRow {
+    pub luid: u64,
+    pub hardware: bool,
+    pub up: bool,
+    pub received: u64,
+    pub sent: u64,
+}
+
+/// Only physical adapters that are connected count, so virtual switches, WSL and VPN adapters
+/// don't add the traffic that already crosses a physical one.
+pub fn net_rows(rows: &[IfRow]) -> (f64, f64) {
+    let keyed: Vec<_> = rows
+        .iter()
+        .filter(|row| row.hardware && row.up)
+        .map(|row| (row.luid.to_string(), row.received, row.sent))
+        .collect();
+    net_totals(
+        keyed
+            .iter()
+            .map(|(key, received, sent)| (key.as_str(), *received, *sent)),
+    )
+}
+
 pub fn cpu_name(raw: &str) -> Option<String> {
     let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     (!name.is_empty()).then_some(name)
@@ -104,6 +128,35 @@ mod tests {
             user: 100,
         }];
         assert_eq!(cpu_ticks(&rows)[0].sys, 0.0);
+    }
+
+    fn if_row(luid: u64, hardware: bool, up: bool, received: u64, sent: u64) -> IfRow {
+        IfRow {
+            luid,
+            hardware,
+            up,
+            received,
+            sent,
+        }
+    }
+
+    #[test]
+    fn network_counts_only_connected_physical_adapters() {
+        let rows = [
+            if_row(1, true, true, 100, 10),
+            if_row(2, true, false, 5, 5),
+            if_row(3, false, true, 1000, 1000),
+        ];
+        assert_eq!(net_rows(&rows), (100.0, 10.0));
+    }
+
+    #[test]
+    fn network_counts_a_repeated_luid_once() {
+        let rows = [
+            if_row(1, true, true, 100, 10),
+            if_row(1, true, true, 100, 10),
+        ];
+        assert_eq!(net_rows(&rows), (100.0, 10.0));
     }
 
     fn info(commit_total: u64, system_cache: u64) -> PerfInfo {

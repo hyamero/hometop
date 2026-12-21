@@ -1,13 +1,17 @@
 //! Windows machine stats; the readings not filled in yet are absent.
 
-use super::windows_parse::{self, PerfInfo, PerfRow};
+use super::windows_parse::{self, IfRow, PerfInfo, PerfRow};
 use super::{CpuTicks, Disks, GpuReading, Swap};
 use crate::collectors::disk_io::{DiskIoReader, DiskRates};
 use crate::state::{Battery, Memory, Pressure};
 use windows_sys::Wdk::System::SystemInformation::{
     NtQuerySystemInformation, SystemProcessorPerformanceInformation,
 };
-use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::Foundation::{FILETIME, NO_ERROR};
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2,
+};
+use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
 use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
@@ -132,8 +136,40 @@ pub fn read_disks() -> Disks {
     Disks::default()
 }
 
+const HARDWARE_INTERFACE: u8 = 1;
+
 pub fn read_net_totals() -> (f64, f64) {
-    (0.0, 0.0)
+    windows_parse::net_rows(&interface_rows().unwrap_or_default())
+}
+
+fn interface_rows() -> Option<Vec<IfRow>> {
+    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    // SAFETY: on success `table` points at a table that `FreeMibTable` releases below.
+    if unsafe { GetIfTable2(&mut table) } != NO_ERROR || table.is_null() {
+        return None;
+    }
+    // SAFETY: `NumEntries` rows follow `Table` in the one allocation the call made.
+    let rows = unsafe {
+        let entries = std::slice::from_raw_parts(
+            std::ptr::addr_of!((*table).Table).cast::<MIB_IF_ROW2>(),
+            (*table).NumEntries as usize,
+        );
+        entries.iter().map(interface_row).collect()
+    };
+    // SAFETY: `table` came from `GetIfTable2` and is not used again.
+    unsafe { FreeMibTable(table.cast()) };
+    Some(rows)
+}
+
+fn interface_row(row: &MIB_IF_ROW2) -> IfRow {
+    IfRow {
+        // SAFETY: every bit pattern is a valid `u64`.
+        luid: unsafe { row.InterfaceLuid.Value },
+        hardware: row.InterfaceAndOperStatusFlags._bitfield & HARDWARE_INTERFACE != 0,
+        up: row.OperStatus == IfOperStatusUp,
+        received: row.InOctets,
+        sent: row.OutOctets,
+    }
 }
 
 pub fn read_pressure() -> Option<Pressure> {
@@ -224,6 +260,14 @@ mod tests {
         let swap = read_swap();
         assert!(swap.used <= swap.total);
         assert_eq!(memory.swap_total, swap.total);
+    }
+
+    #[test]
+    fn network_totals_are_finite_and_not_negative() {
+        let (inbound, outbound) = read_net_totals();
+        eprintln!("{inbound} {outbound}");
+        assert!(inbound.is_finite() && inbound >= 0.0);
+        assert!(outbound.is_finite() && outbound >= 0.0);
     }
 
     #[test]
