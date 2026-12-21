@@ -146,7 +146,7 @@ pub fn battery(ac_line: u8, flag: u8, percent: u8, seconds: u32) -> Option<Batte
     let charging = flag & BATTERY_CHARGING != 0;
     let on_ac = ac_line == 1;
     let minutes_left =
-        (!charging && !on_ac && seconds != u32::MAX).then(|| f64::from(seconds) / 60.0);
+        (!charging && !on_ac && seconds != u32::MAX).then(|| (f64::from(seconds) / 60.0).floor());
     Some(Battery {
         percent: f64::from(percent),
         charging,
@@ -313,6 +313,10 @@ mod tests {
                 charging: false,
                 minutes_left: Some(90.0)
             })
+        );
+        assert_eq!(
+            battery(0, 1, 80, 5376).and_then(|battery| battery.minutes_left),
+            Some(89.0)
         );
     }
 
