@@ -277,7 +277,7 @@ pub fn first_json_reply<T>(
         }
     };
     #[cfg(windows)]
-    if outcome.is_none() && !exited {
+    if !exited {
         crate::core::signal::stop_tree(child.id());
     }
     let _ = child.kill();
@@ -457,6 +457,62 @@ mod tests {
             result.expect_err("exited").to_string(),
             "cmd exited (3) before answering"
         );
+    }
+
+    /// `cmd` answers and then waits on a grandchild, as an npm `.cmd` shim waits on `node`.
+    #[cfg(windows)]
+    #[test]
+    fn an_answer_stops_the_whole_tree_below_the_child() {
+        use crate::core::procinfo::windows_parse::links_to_parent;
+        use crate::core::procinfo::{LiveProcesses, ProcInfo, ProcessTable};
+        use std::time::Instant;
+
+        let grandchild = || {
+            let list = LiveProcesses.list();
+            let own = list.iter().find(|proc| proc.pid == std::process::id())?;
+            list.iter()
+                .filter(|shell| links_to_parent(shell, own))
+                .find_map(|shell| {
+                    list.iter().find(|proc| {
+                        links_to_parent(proc, shell) && proc.name.eq_ignore_ascii_case("waitfor")
+                    })
+                })
+                .cloned()
+        };
+        let request = Request {
+            command: "cmd".to_string(),
+            args: vec![
+                "/c".to_string(),
+                "echo 7& waitfor /t 20 HometopLinesProbe".to_string(),
+            ],
+            env: None,
+            stdin_lines: Vec::new(),
+            timeout: Duration::from_secs(15),
+        };
+        let mut waiting: Option<ProcInfo> = None;
+        let started = Instant::now();
+        let reply = first_json_reply(&request, |value: &Value| {
+            while waiting.is_none() && started.elapsed() < Duration::from_secs(5) {
+                waiting = grandchild();
+            }
+            Ok(value.as_i64())
+        });
+        assert_eq!(reply.ok(), Some(7));
+        let waiting = waiting.expect("waitfor started under cmd");
+        let alive = || {
+            LiveProcesses
+                .list()
+                .iter()
+                .any(|proc| proc.pid == waiting.pid && proc.start_ms == waiting.start_ms)
+        };
+        let stopped = Instant::now();
+        while alive() {
+            assert!(
+                stopped.elapsed() < Duration::from_secs(2),
+                "waitfor outlived the answer"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     #[test]
