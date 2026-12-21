@@ -117,8 +117,11 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 fn perf_info() -> Option<PerfInfo> {
-    let mut raw: PERFORMANCE_INFORMATION = unsafe { std::mem::zeroed() };
-    raw.cb = size_of::<PERFORMANCE_INFORMATION>() as u32;
+    let mut raw = PERFORMANCE_INFORMATION {
+        cb: size_of::<PERFORMANCE_INFORMATION>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `raw` is a PERFORMANCE_INFORMATION with `cb` set to its size.
     if unsafe { GetPerformanceInfo(&mut raw, raw.cb) } == 0 {
         return None;
     }
@@ -183,7 +186,7 @@ pub fn read_disks() -> Disks {
 }
 
 fn logical_drives() -> Vec<Drive> {
-    // SAFETY: takes no arguments.
+    // SAFETY: GetLogicalDrives has no preconditions.
     let letters = unsafe { GetLogicalDrives() };
     (0..26u8)
         .filter(|bit| letters & (1 << bit) != 0)
@@ -258,6 +261,7 @@ pub fn read_pressure() -> Option<Pressure> {
 }
 
 pub fn read_uptime() -> f64 {
+    // SAFETY: GetTickCount64 has no preconditions.
     (unsafe { GetTickCount64() } / 1000) as f64
 }
 
