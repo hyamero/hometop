@@ -1,7 +1,8 @@
 //! What the Windows readers make of the numbers Win32 gives, kept apart from the calls so the
 //! Unix test runs check it too.
 
-use super::CpuTicks;
+use super::{CpuTicks, Swap};
+use crate::state::Memory;
 
 /// One logical processor's times in 100 ns units, as `SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION`
 /// reports them.
@@ -21,6 +22,51 @@ pub fn cpu_ticks(rows: &[PerfRow]) -> Vec<CpuTicks> {
             idle: row.idle as f64,
         })
         .collect()
+}
+
+/// `GetPerformanceInfo`'s counts, which are in pages.
+pub struct PerfInfo {
+    pub page_size: u64,
+    pub physical_total: u64,
+    pub physical_available: u64,
+    pub system_cache: u64,
+    pub kernel_nonpaged: u64,
+    pub commit_total: u64,
+    pub commit_limit: u64,
+}
+
+/// Windows has no wired or compressed split to read, so kernel non-paged memory stands for wired
+/// and the system cache, clamped to what is available, for cached.
+pub fn memory(info: &PerfInfo) -> (Memory, Swap) {
+    let bytes = |pages: u64| pages.saturating_mul(info.page_size);
+    let total = bytes(info.physical_total);
+    let available = bytes(info.physical_available).min(total);
+    let used = total - available;
+    let wired = bytes(info.kernel_nonpaged);
+    let cached = bytes(info.system_cache).min(available);
+    let memory = Memory {
+        total: total as f64,
+        used: used as f64,
+        app: used.saturating_sub(wired) as f64,
+        wired: wired as f64,
+        compressed: 0.0,
+        cached: cached as f64,
+        free: (total - used).saturating_sub(cached) as f64,
+        swap_used: 0.0,
+        swap_total: 0.0,
+    };
+    let swap_total = bytes(info.commit_limit.saturating_sub(info.physical_total));
+    let swap_used = bytes(info.commit_total.saturating_sub(info.physical_total)).min(swap_total);
+    let swap = Swap {
+        used: swap_used as f64,
+        total: swap_total as f64,
+    };
+    let memory = Memory {
+        swap_used: swap.used,
+        swap_total: swap.total,
+        ..memory
+    };
+    (memory, swap)
 }
 
 pub fn cpu_name(raw: &str) -> Option<String> {
@@ -58,6 +104,52 @@ mod tests {
             user: 100,
         }];
         assert_eq!(cpu_ticks(&rows)[0].sys, 0.0);
+    }
+
+    fn info(commit_total: u64, system_cache: u64) -> PerfInfo {
+        PerfInfo {
+            page_size: 4096,
+            physical_total: 1000,
+            physical_available: 400,
+            system_cache,
+            kernel_nonpaged: 50,
+            commit_total,
+            commit_limit: 1500,
+        }
+    }
+
+    #[test]
+    fn memory_splits_into_the_views_categories() {
+        let (memory, swap) = memory(&info(1200, 300));
+        assert_eq!(
+            memory,
+            Memory {
+                total: 4_096_000.0,
+                used: 2_457_600.0,
+                app: 2_252_800.0,
+                wired: 204_800.0,
+                compressed: 0.0,
+                cached: 1_228_800.0,
+                free: 409_600.0,
+                swap_used: 819_200.0,
+                swap_total: 2_048_000.0,
+            }
+        );
+        assert_eq!(
+            swap,
+            Swap {
+                used: 819_200.0,
+                total: 2_048_000.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_commit_below_physical_uses_no_page_file_and_the_cache_stays_within_available() {
+        let (memory, swap) = memory(&info(800, 900));
+        assert_eq!(swap.used, 0.0);
+        assert_eq!(memory.cached, 1_638_400.0);
+        assert_eq!(memory.free, 0.0);
     }
 
     #[test]

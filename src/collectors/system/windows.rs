@@ -1,6 +1,6 @@
 //! Windows machine stats; the readings not filled in yet are absent.
 
-use super::windows_parse::{self, PerfRow};
+use super::windows_parse::{self, PerfInfo, PerfRow};
 use super::{CpuTicks, Disks, GpuReading, Swap};
 use crate::collectors::disk_io::{DiskIoReader, DiskRates};
 use crate::state::{Battery, Memory, Pressure};
@@ -8,6 +8,7 @@ use windows_sys::Wdk::System::SystemInformation::{
     NtQuerySystemInformation, SystemProcessorPerformanceInformation,
 };
 use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
 use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::GetSystemTimes;
@@ -102,8 +103,25 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn perf_info() -> Option<PerfInfo> {
+    let mut raw: PERFORMANCE_INFORMATION = unsafe { std::mem::zeroed() };
+    raw.cb = size_of::<PERFORMANCE_INFORMATION>() as u32;
+    if unsafe { GetPerformanceInfo(&mut raw, raw.cb) } == 0 {
+        return None;
+    }
+    Some(PerfInfo {
+        page_size: raw.PageSize as u64,
+        physical_total: raw.PhysicalTotal as u64,
+        physical_available: raw.PhysicalAvailable as u64,
+        system_cache: raw.SystemCache as u64,
+        kernel_nonpaged: raw.KernelNonpaged as u64,
+        commit_total: raw.CommitTotal as u64,
+        commit_limit: raw.CommitLimit as u64,
+    })
+}
+
 pub fn read_swap() -> Swap {
-    Swap::default()
+    perf_info().map_or_else(Swap::default, |info| windows_parse::memory(&info).1)
 }
 
 pub fn read_battery() -> Option<Battery> {
@@ -126,7 +144,7 @@ pub fn read_uptime() -> f64 {
     (unsafe { GetTickCount64() } / 1000) as f64
 }
 
-pub struct MemoryReading;
+pub struct MemoryReading(Option<PerfInfo>);
 
 pub struct Readers {
     disk_io: DiskIoReader,
@@ -142,11 +160,14 @@ impl Readers {
     }
 
     pub fn read_memory(&self) -> MemoryReading {
-        MemoryReading
+        MemoryReading(perf_info())
     }
 
-    pub fn memory(&mut self, _reading: MemoryReading, _at: f64) -> (Memory, f64) {
-        (Memory::default(), 0.0)
+    pub fn memory(&mut self, reading: MemoryReading, _at: f64) -> (Memory, f64) {
+        let memory = reading
+            .0
+            .map_or_else(Memory::default, |info| windows_parse::memory(&info).0);
+        (memory, 0.0)
     }
 
     pub fn gpu_usage(&mut self) -> Option<f64> {
@@ -189,6 +210,20 @@ mod tests {
         );
         assert!(ticks.iter().all(|core| core.user + core.idle > 0.0));
         assert!(read_uptime() > 0.0);
+    }
+
+    #[test]
+    fn memory_has_a_total_and_its_categories_fit_within_it() {
+        let mut readers = Readers::new();
+        let (memory, rate) = readers.memory(readers.read_memory(), 0.0);
+        eprintln!("{memory:?}");
+        assert!(memory.total > 0.0);
+        assert!(memory.used <= memory.total, "{memory:?}");
+        assert!(memory.app + memory.wired + memory.cached + memory.free <= memory.total + 1.0);
+        assert_eq!(rate, 0.0);
+        let swap = read_swap();
+        assert!(swap.used <= swap.total);
+        assert_eq!(memory.swap_total, swap.total);
     }
 
     #[test]
