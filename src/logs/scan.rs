@@ -37,21 +37,45 @@ pub fn stat_file(path: &str) -> Option<FileStats> {
     })
 }
 
-/// A regular file's stats, following symlinks. `ino` is 0: std's file index APIs are unstable, so
-/// a cursor rests on size and mtime alone.
+/// A regular file's stats, following symlinks. `ino` is the file index, as libuv reports it.
 #[cfg(windows)]
 pub fn stat_file(path: &str) -> Option<FileStats> {
-    let metadata = fs::metadata(path).ok()?;
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES;
+    let file = fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .open(path)
+        .ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
     let since_epoch = metadata
         .modified()
         .ok()
         .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
         .unwrap_or_default();
-    metadata.is_file().then(|| FileStats {
+    Some(FileStats {
         size: metadata.len(),
         mtime_ms: since_epoch.as_secs() as f64 * 1e3 + f64::from(since_epoch.subsec_nanos()) / 1e6,
-        ino: 0.0,
+        ino: file_index(&file)? as f64,
     })
+}
+
+/// `nFileIndexHigh:nFileIndexLow`; std's own accessor for it is unstable.
+#[cfg(windows)]
+fn file_index(file: &File) -> Option<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    // SAFETY: `info` is plain data the call fills in; the handle stays open for the call.
+    let (filled, info) = unsafe {
+        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        let filled = GetFileInformationByHandle(file.as_raw_handle(), &mut info);
+        (filled, info)
+    };
+    (filled != 0).then(|| (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))
 }
 
 #[cfg(unix)]
