@@ -85,3 +85,66 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
           file "$BINARY" | grep -E "statically linked|static-pie linked"
           test "$("$BINARY" --version)" = "$version"
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The goldens and fixtures are LF; checkout must not convert them.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - run: tzutil /s "UTC"
+
+      - run: |
+          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
+          rustup default 1.95
+
+      # Only main saves, so pull requests start from main's cache and don't crowd it out.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # Every target's crates, so the notices test's `cargo tree --offline` can read the macOS ones.
+      - run: cargo fetch
+
+      - run: cargo fmt --check
+
+      - run: cargo clippy --all-targets -- -D warnings
+
+      - run: cargo test
+
+      - run: cargo build --release
+
+      # Puts dumpbin on PATH.
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Check the binary runs and needs no VC runtime
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          test "$(target/release/hometop.exe --version)" = "$version"
+          dependents=$(dumpbin -dependents target/release/hometop.exe)
+          echo "$dependents"
+          if echo "$dependents" | grep -qi vcruntime; then
+            echo "hometop.exe depends on the VC runtime"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hometop-windows-${{ matrix.arch }}
+          path: target/release/hometop.exe
+          if-no-files-found: error

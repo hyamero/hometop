@@ -53,9 +53,60 @@ jobs:
           path: hometop.tar.gz
           if-no-files-found: error
 
+  # Builds and tests natively on Windows; like `linux`, it holds no write or publish token.
+  windows:
+    strategy:
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The goldens and fixtures are LF; checkout must not convert them.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - run: tzutil /s "UTC"
+
+      - run: |
+          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
+          rustup default 1.95
+
+      # Every target's crates, so the notices test's `cargo tree --offline` can read the macOS ones.
+      - run: cargo +1.95 fetch
+
+      - run: cargo +1.95 fmt --check
+
+      - run: cargo +1.95 clippy --all-targets -- -D warnings
+
+      - run: cargo +1.95 test
+
+      - run: cargo +1.95 build --release
+
+      - name: Check the binary runs
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          test "$(target/release/hometop.exe --version)" = "$version"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: target/release/hometop.exe
+          if-no-files-found: error
+
   # Builds and tests run third-party code (build scripts, npm), so this job holds no write or publish token.
   build:
-    needs: linux
+    needs: [linux, windows]
     runs-on: macos-latest
     permissions:
       contents: read
@@ -118,6 +169,11 @@ jobs:
           pattern: linux-*
           path: linux
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-*
+          path: windows
+
       - run: |
           for arch in arm64 x64; do
             tar -xzf "linux/linux-$arch/hometop.tar.gz" -C "linux/linux-$arch"
@@ -129,6 +185,8 @@ jobs:
           darwin-x64=target/x86_64-apple-darwin/release/hometop
           linux-arm64=linux/linux-arm64/hometop
           linux-x64=linux/linux-x64/hometop
+          win32-arm64=windows/windows-arm64/hometop.exe
+          win32-x64=windows/windows-x64/hometop.exe
 
       - run: scripts/check-versions.sh "$TAG" npm/dist
         env:
@@ -148,7 +206,14 @@ jobs:
             tar -czf "out/release/$name.tar.gz" -C out "$name"
             rm -r "out/$name"
           done
-          (cd out/release && shasum -a 256 ./*.tar.gz >SHA256SUMS)
+          for arch in arm64 x64; do
+            name="hometop-$TAG-windows-$arch"
+            mkdir "out/$name"
+            cp "npm/dist/win32-$arch/bin/hometop.exe" LICENSE NOTICE THIRD_PARTY_NOTICES "out/$name/"
+            (cd out && zip -qr "release/$name.zip" "$name")
+            rm -r "out/$name"
+          done
+          (cd out/release && shasum -a 256 ./*.tar.gz ./*.zip >SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -179,7 +244,7 @@ jobs:
       # on the registry is skipped so a failed release can be re-run.
       - run: |
           tar -xzf npm.tar.gz
-          for package in darwin-arm64 darwin-x64 linux-arm64 linux-x64 hometop; do
+          for package in darwin-arm64 darwin-x64 linux-arm64 linux-x64 win32-arm64 win32-x64 hometop; do
             name=$(node -p "require('./dist/$package/package.json').name")
             version=$(node -p "require('./dist/$package/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then
