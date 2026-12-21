@@ -21,12 +21,13 @@ binary; no GPU, power or memory-pressure readings there yet) and Windows
 
 On Windows hometop doesn't show:
 
-- temperatures, fans, GPU, load or memory pressure
+- temperatures, fans, GPU, load, memory pressure or swap rate
 - ctrl+z (suspend) or `Enter` jumping to an agent's pane or tab
 - Codex sessions that were resumed (`codex resume`) or started before yesterday;
   two Codex sessions in one folder may swap details
-- Docker and WSL servers' controls: they are listed, but stop them in Docker or WSL
 - "open folder" for a folder whose name has a comma or is a Windows shell folder (`name.{...}`)
+
+Docker and WSL servers are listed but can't be stopped here; stop them in Docker or WSL.
 
 ## Tabs
 
