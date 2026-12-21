@@ -28,6 +28,7 @@ On Windows hometop doesn't show:
 - "open folder" for a folder whose name has a comma or is a Windows shell folder (`name.{...}`)
 
 Docker and WSL servers are listed but can't be stopped here; stop them in Docker or WSL.
+Pasting into hometop on Windows types the pasted text as keys, so a pasted `q` quits.
 
 ## Tabs
 
