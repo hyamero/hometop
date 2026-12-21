@@ -92,7 +92,7 @@ pub fn cpu_ticks(stat: &str) -> Vec<CpuTicks> {
 pub fn cpu_name(cpuinfo: &str) -> Option<String> {
     cpuinfo.lines().find_map(|line| {
         let (key, value) = line.split_once(':')?;
-        (key.trim() == "model name" && !value.trim().is_empty()).then(|| value.trim().to_string())
+        (key.trim() == "model name").then(|| super::tidy_name(value))?
     })
 }
 

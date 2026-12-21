@@ -1,11 +1,105 @@
-//! Windows machine stats; every reading is still absent.
+//! Windows machine stats; the readings not filled in yet are absent.
 
+use super::windows_parse::{self, PerfRow};
 use super::{CpuTicks, Disks, GpuReading, Swap};
 use crate::collectors::disk_io::{DiskIoReader, DiskRates};
 use crate::state::{Battery, Memory, Pressure};
+use windows_sys::Wdk::System::SystemInformation::{
+    NtQuerySystemInformation, SystemProcessorPerformanceInformation,
+};
+use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::System::Threading::GetSystemTimes;
+use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION;
+
+const ROW_BYTES: usize = size_of::<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION>();
 
 pub fn read_cpu_ticks() -> Vec<CpuTicks> {
-    Vec::new()
+    let rows = processor_rows()
+        .filter(|rows| !rows.is_empty())
+        .or_else(|| system_times().map(|row| vec![row]))
+        .unwrap_or_default();
+    windows_parse::cpu_ticks(&rows)
+}
+
+fn processor_rows() -> Option<Vec<PerfRow>> {
+    let capacity = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut buffer = vec![SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION::default(); capacity];
+    let mut returned = 0u32;
+    // SAFETY: the buffer is `capacity` rows long and the length passed says so.
+    let status = unsafe {
+        NtQuerySystemInformation(
+            SystemProcessorPerformanceInformation,
+            buffer.as_mut_ptr().cast(),
+            (capacity * ROW_BYTES) as u32,
+            &mut returned,
+        )
+    };
+    if status < 0 {
+        return None;
+    }
+    let filled = (returned as usize / ROW_BYTES).min(capacity);
+    Some(
+        buffer[..filled]
+            .iter()
+            .map(|row| PerfRow {
+                idle: row.IdleTime,
+                kernel: row.KernelTime,
+                user: row.UserTime,
+            })
+            .collect(),
+    )
+}
+
+fn system_times() -> Option<PerfRow> {
+    let (mut idle, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    // SAFETY: the three pointers are to live FILETIMEs.
+    let read = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
+    let ticks = |time: FILETIME| {
+        (u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)) as i64
+    };
+    (read != 0).then(|| PerfRow {
+        idle: ticks(idle),
+        kernel: ticks(kernel),
+        user: ticks(user),
+    })
+}
+
+fn read_cpu_name() -> Option<String> {
+    let subkey = wide(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+    let value = wide("ProcessorNameString");
+    let mut units = [0u16; 256];
+    let mut bytes = size_of_val(&units) as u32;
+    // SAFETY: `units` holds `bytes` bytes and both names are NUL-terminated.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            units.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let text = &units[..bytes as usize / 2];
+    let end = text
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(text.len());
+    windows_parse::cpu_name(&String::from_utf16_lossy(&text[..end]))
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 pub fn read_swap() -> Swap {
@@ -29,19 +123,22 @@ pub fn read_pressure() -> Option<Pressure> {
 }
 
 pub fn read_uptime() -> f64 {
-    0.0
+    // SAFETY: takes no arguments.
+    (unsafe { GetTickCount64() } / 1000) as f64
 }
 
 pub struct MemoryReading;
 
 pub struct Readers {
     disk_io: DiskIoReader,
+    cpu_name: Option<String>,
 }
 
 impl Readers {
     pub fn new() -> Self {
         Self {
             disk_io: DiskIoReader,
+            cpu_name: read_cpu_name(),
         }
     }
 
@@ -66,7 +163,7 @@ impl Readers {
     }
 
     pub fn cpu_name(&self) -> Option<String> {
-        None
+        self.cpu_name.clone()
     }
 
     pub fn fans(&self) -> Vec<f64> {
@@ -75,5 +172,28 @@ impl Readers {
 
     pub fn disk_io(&mut self, mounts: &[String], at: f64) -> Option<DiskRates> {
         self.disk_io.read(mounts, at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_cpu_has_ticks_and_the_machine_has_been_up() {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let ticks = read_cpu_ticks();
+        assert!(
+            ticks.len() >= cores,
+            "{} ticks for {cores} cpus",
+            ticks.len()
+        );
+        assert!(ticks.iter().all(|core| core.user + core.idle > 0.0));
+        assert!(read_uptime() > 0.0);
+    }
+
+    #[test]
+    fn the_cpu_has_a_name() {
+        assert!(Readers::new().cpu_name().is_some());
     }
 }
