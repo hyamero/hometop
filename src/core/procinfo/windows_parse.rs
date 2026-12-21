@@ -3,9 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
+use std::net::IpAddr;
 use std::path::PathBuf;
 
-use super::ProcInfo;
+use super::{Bind, Listener, ProcInfo, collapse};
 
 /// FILETIME's 100 ns ticks from 1601-01-01 to the Unix epoch.
 const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
@@ -35,6 +36,26 @@ pub fn process_name(exe_file: &str) -> String {
         Some((at, _)) => exe_file[..at].to_string(),
         None => exe_file.to_string(),
     }
+}
+
+/// One row of the extended TCP table, as Win32 gives it.
+pub struct TcpRow {
+    pub pid: u32,
+    pub addr: IpAddr,
+    /// `dwLocalPort`: the port in network byte order, in the low 16 bits.
+    pub port_be: u32,
+}
+
+/// The pid's listening sockets, one per port with the widest bind.
+pub fn listeners(rows: &[TcpRow], pid: u32) -> Vec<Listener> {
+    collapse(
+        rows.iter()
+            .filter(|row| row.pid == pid)
+            .map(|row| Listener {
+                port: (row.port_be as u16).swap_bytes(),
+                bind: Bind::of(row.addr),
+            }),
+    )
 }
 
 fn is_known_start(proc: &ProcInfo) -> bool {
@@ -410,6 +431,24 @@ mod tests {
             ("prog a  ", vec!["prog", "a"]),
             ("prog", vec!["prog"]),
         ]
+    }
+
+    #[test]
+    fn listeners_are_the_pids_rows_collapsed_by_port() {
+        let row = |pid, addr: &str, port_be| TcpRow {
+            pid,
+            addr: addr.parse().unwrap(),
+            port_be,
+        };
+        let rows = [
+            row(7, "0.0.0.0", 0x901F),
+            row(7, "::1", 0x901F),
+            row(8, "127.0.0.1", 0x0BB8_u32.swap_bytes() >> 16),
+        ];
+        let on = |port, bind| vec![Listener { port, bind }];
+        assert_eq!(listeners(&rows, 7), on(8080, Bind::All));
+        assert_eq!(listeners(&rows, 8), on(3000, Bind::Loopback));
+        assert_eq!(listeners(&rows, 9), vec![]);
     }
 
     #[test]

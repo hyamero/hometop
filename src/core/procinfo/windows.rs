@@ -3,11 +3,18 @@
 
 use std::ffi::c_void;
 use std::mem::{MaybeUninit, size_of};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
-use windows_sys::Win32::Foundation::{FILETIME, HANDLE, INVALID_HANDLE_VALUE, UNICODE_STRING};
+use windows_sys::Win32::Foundation::{
+    ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, INVALID_HANDLE_VALUE, NO_ERROR, UNICODE_STRING,
+};
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+};
+use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::Security::{
     GetLengthSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
@@ -23,7 +30,8 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::windows_parse::{
-    filetime_ms, job_roots, process_name, split_command_line, uid_of_sid, utf16_path,
+    TcpRow, filetime_ms, job_roots, listeners, process_name, split_command_line, uid_of_sid,
+    utf16_path,
 };
 use super::{Listener, LiveProcesses, ProcInfo, ProcessTable};
 use crate::core::platform::is_terminal_name;
@@ -35,6 +43,8 @@ const UNKNOWN_USER: u32 = u32::MAX;
 const MAX_IMAGE_PATH: usize = 32_768;
 /// A token's `TOKEN_USER` is a SID (at most 68 bytes) after a pointer and flags.
 const MAX_TOKEN_USER_BYTES: u32 = 256;
+/// How often the TCP table is asked for again when it grew between the size and the read.
+const TCP_TABLE_ATTEMPTS: usize = 5;
 
 /// The start of the PEB, up to `ProcessParameters`; the same on x64 and arm64.
 #[repr(C)]
@@ -261,6 +271,75 @@ pub(crate) fn current_directory(pid: u32) -> Option<PathBuf> {
         .map(|units| utf16_path(&units))
 }
 
+/// The listener table for one address family, as 8-byte-aligned memory holding a
+/// `dwNumEntries` count and then the rows (which are 4-byte aligned, so they follow at byte 4); empty when it can't be read.
+fn tcp_table(family: u16) -> Vec<u64> {
+    let mut buffer = vec![0u64; 64];
+    for _ in 0..TCP_TABLE_ATTEMPTS {
+        let mut size = (buffer.len() * size_of::<u64>()) as u32;
+        // SAFETY: `buffer` holds `size` bytes, which the call updates to the size it needs.
+        let status = unsafe {
+            GetExtendedTcpTable(
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+                0,
+                u32::from(family),
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        match status {
+            NO_ERROR => return buffer,
+            ERROR_INSUFFICIENT_BUFFER => {
+                buffer = vec![0u64; (size as usize).div_ceil(size_of::<u64>())];
+            }
+            _ => break,
+        }
+    }
+    Vec::new()
+}
+
+/// The rows of a table from `tcp_table`, never more than its memory holds.
+///
+/// # Safety
+/// `table` must be a filled table whose rows are `Row`s.
+unsafe fn table_rows<Row>(table: &[u64]) -> &[Row] {
+    const COUNT_BYTES: usize = size_of::<u32>();
+    let Some(&header) = table.first() else {
+        return &[];
+    };
+    let room = (std::mem::size_of_val(table) - COUNT_BYTES) / size_of::<Row>();
+    let count = (header as u32 as usize).min(room);
+    // SAFETY: `count` rows fit in `table` after its count, and `table` is aligned for a row.
+    unsafe { std::slice::from_raw_parts(table.as_ptr().byte_add(COUNT_BYTES).cast(), count) }
+}
+
+fn v4_rows() -> Vec<TcpRow> {
+    let table = tcp_table(AF_INET);
+    // SAFETY: a table of MIB_TCPROW_OWNER_PID rows.
+    unsafe { table_rows::<MIB_TCPROW_OWNER_PID>(&table) }
+        .iter()
+        .map(|row| TcpRow {
+            pid: row.dwOwningPid,
+            addr: IpAddr::V4(Ipv4Addr::from(u32::from_be(row.dwLocalAddr))),
+            port_be: row.dwLocalPort,
+        })
+        .collect()
+}
+
+fn v6_rows() -> Vec<TcpRow> {
+    let table = tcp_table(AF_INET6);
+    // SAFETY: a table of MIB_TCP6ROW_OWNER_PID rows.
+    unsafe { table_rows::<MIB_TCP6ROW_OWNER_PID>(&table) }
+        .iter()
+        .map(|row| TcpRow {
+            pid: row.dwOwningPid,
+            addr: IpAddr::V6(Ipv6Addr::from(row.ucLocalAddr)),
+            port_be: row.dwLocalPort,
+        })
+        .collect()
+}
+
 impl ProcessTable for LiveProcesses {
     /// Every process in the snapshot; one that can't be opened keeps an unknown start and user.
     fn list(&self) -> Vec<ProcInfo> {
@@ -318,8 +397,9 @@ impl ProcessTable for LiveProcesses {
         Vec::new()
     }
 
-    fn listening(&self, _pid: u32) -> Vec<Listener> {
-        Vec::new()
+    fn listening(&self, pid: u32) -> Vec<Listener> {
+        let rows: Vec<TcpRow> = v4_rows().into_iter().chain(v6_rows()).collect();
+        listeners(&rows, pid)
     }
 }
 

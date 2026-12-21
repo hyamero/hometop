@@ -505,9 +505,6 @@ mod tests {
 
     #[test]
     fn a_gone_pid_listens_on_nothing() {
-        let mut child = Command::new("true").spawn().expect("spawn true");
-        let pid = child.id();
-        child.wait().expect("reap true");
-        assert_eq!(live().listening(pid), Vec::<Listener>::new());
+        assert_eq!(live().listening(gone_pid()), Vec::<Listener>::new());
     }
 }

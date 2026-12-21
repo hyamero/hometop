@@ -38,17 +38,17 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["gpu"] }
 
 [target.'cfg(windows)'.dependencies]
 crossterm = { version = "0.29", default-features = false, features = ["bracketed-paste", "events", "windows"] }
-windows-sys = { version = "0.61", features = ["Wdk_System_SystemInformation", "Wdk_System_Threading", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Kernel", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming"] }
+windows-sys = { version = "0.61", features = ["Wdk_System_SystemInformation", "Wdk_System_Threading", "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Kernel", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming"] }
 
 [dev-dependencies]
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "hooks"] }
 
-# Unoptimised, Luau and mlua's call path run a wallpaper script several times slower in dev builds,
-# so scripts trip the frame-time limits that release builds meet. luau0-src turns Luau's asserts
-# on when it is itself built with debug assertions.
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 
+# Unoptimised, Luau and mlua's call path run a wallpaper script several times slower in dev builds,
+# so scripts trip the frame-time limits that release builds meet. luau0-src turns Luau's asserts
+# on when it is itself built with debug assertions.
 [profile.dev.package.mlua-sys]
 opt-level = 3
 
