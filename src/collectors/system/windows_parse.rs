@@ -1,8 +1,8 @@
 //! What the Windows readers make of the numbers Win32 gives, kept apart from the calls so the
 //! Unix test runs check it too.
 
-use super::{CpuTicks, Swap, net_totals};
-use crate::state::Memory;
+use super::{CpuTicks, Disks, Swap, net_totals};
+use crate::state::{Memory, Volume};
 
 /// One logical processor's times in 100 ns units, as `SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION`
 /// reports them.
@@ -96,6 +96,41 @@ pub fn net_rows(rows: &[IfRow]) -> (f64, f64) {
 pub fn cpu_name(raw: &str) -> Option<String> {
     let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     (!name.is_empty()).then_some(name)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DriveKind {
+    Fixed,
+    Removable,
+    Other,
+}
+
+/// A logical drive, with its size and free bytes when it has media to ask.
+pub struct Drive {
+    pub root: String,
+    pub kind: DriveKind,
+    pub space: Option<(u64, u64)>,
+}
+
+/// The system drive is the main disk; other fixed and removable drives with media are user
+/// volumes, in the order given.
+pub fn pick_drives(drives: &[Drive], system: &str) -> Disks {
+    let volume = |drive: &Drive| {
+        let (size, free) = drive.space?;
+        (drive.kind != DriveKind::Other).then(|| Volume {
+            mount: drive.root.clone(),
+            used: size.saturating_sub(free) as f64,
+            size: size as f64,
+            io: None,
+        })
+    };
+    let (system_drives, others): (Vec<_>, Vec<_>) = drives
+        .iter()
+        .partition(|drive| drive.root.eq_ignore_ascii_case(system));
+    Disks {
+        main: system_drives.into_iter().find_map(volume),
+        user: others.into_iter().filter_map(volume).collect(),
+    }
 }
 
 #[cfg(test)]
@@ -212,5 +247,32 @@ mod tests {
             Some("Intel(R) Core(TM) i7-1185G7 @ 3.00GHz")
         );
         assert_eq!(cpu_name("   "), None);
+    }
+
+    fn drive(root: &str, kind: DriveKind, space: Option<(u64, u64)>) -> Drive {
+        Drive {
+            root: root.to_string(),
+            kind,
+            space,
+        }
+    }
+
+    #[test]
+    fn the_system_drive_is_main_and_other_drives_with_media_are_user_volumes() {
+        let drives = [
+            drive("C:", DriveKind::Fixed, Some((100, 40))),
+            drive("D:", DriveKind::Fixed, Some((50, 50))),
+            drive("E:", DriveKind::Removable, None),
+            drive("Z:", DriveKind::Other, Some((10, 5))),
+        ];
+        let disks = pick_drives(&drives, "c:");
+        let volume = |mount: &str, used, size| Volume {
+            mount: mount.to_string(),
+            used,
+            size,
+            io: None,
+        };
+        assert_eq!(disks.main, Some(volume("C:", 60.0, 100.0)));
+        assert_eq!(disks.user, vec![volume("D:", 0.0, 50.0)]);
     }
 }

@@ -1,6 +1,6 @@
 //! Windows machine stats; the readings not filled in yet are absent.
 
-use super::windows_parse::{self, IfRow, PerfInfo, PerfRow};
+use super::windows_parse::{self, Drive, DriveKind, IfRow, PerfInfo, PerfRow};
 use super::{CpuTicks, Disks, GpuReading, Swap};
 use crate::collectors::disk_io::{DiskIoReader, DiskRates};
 use crate::state::{Battery, Memory, Pressure};
@@ -12,11 +12,19 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows_sys::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives,
+};
+use windows_sys::Win32::System::Diagnostics::Debug::{
+    SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode,
+};
 use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
 use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::GetSystemTimes;
-use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION;
+use windows_sys::Win32::System::WindowsProgramming::{
+    DRIVE_FIXED, DRIVE_REMOVABLE, SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION,
+};
 
 const ROW_BYTES: usize = size_of::<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION>();
 
@@ -132,8 +140,70 @@ pub fn read_battery() -> Option<Battery> {
     None
 }
 
+/// Keeps a missing disk or an empty card reader from raising the "no disk in the drive" dialog,
+/// and puts the thread's earlier error mode back when dropped.
+pub(crate) struct QuietErrors(u32);
+
+impl QuietErrors {
+    pub(crate) fn begin() -> Self {
+        let mut previous = 0;
+        // SAFETY: `previous` is a live u32 for the call to fill.
+        unsafe {
+            SetThreadErrorMode(
+                SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
+                &mut previous,
+            )
+        };
+        Self(previous)
+    }
+}
+
+impl Drop for QuietErrors {
+    fn drop(&mut self) {
+        // SAFETY: a null old-mode pointer is allowed.
+        unsafe { SetThreadErrorMode(self.0, std::ptr::null_mut()) };
+    }
+}
+
 pub fn read_disks() -> Disks {
-    Disks::default()
+    let _quiet = QuietErrors::begin();
+    let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string());
+    windows_parse::pick_drives(&logical_drives(), &system)
+}
+
+fn logical_drives() -> Vec<Drive> {
+    // SAFETY: takes no arguments.
+    let letters = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|bit| letters & (1 << bit) != 0)
+        .map(|bit| {
+            let root = format!("{}:", char::from(b'A' + bit));
+            // SAFETY: the path is NUL-terminated.
+            let kind = match unsafe { GetDriveTypeW(wide(&format!("{root}\\")).as_ptr()) } {
+                DRIVE_FIXED => DriveKind::Fixed,
+                DRIVE_REMOVABLE => DriveKind::Removable,
+                _ => DriveKind::Other,
+            };
+            let space = (kind != DriveKind::Other)
+                .then(|| drive_space(&root))
+                .flatten();
+            Drive { root, kind, space }
+        })
+        .collect()
+}
+
+fn drive_space(root: &str) -> Option<(u64, u64)> {
+    let (mut size, mut free) = (0u64, 0u64);
+    // SAFETY: the path is NUL-terminated and both pointers are to live u64s.
+    let read = unsafe {
+        GetDiskFreeSpaceExW(
+            wide(&format!("{root}\\")).as_ptr(),
+            std::ptr::null_mut(),
+            &mut size,
+            &mut free,
+        )
+    };
+    (read != 0).then_some((size, free))
 }
 
 const HARDWARE_INTERFACE: u8 = 1;
@@ -190,7 +260,7 @@ pub struct Readers {
 impl Readers {
     pub fn new() -> Self {
         Self {
-            disk_io: DiskIoReader,
+            disk_io: DiskIoReader::default(),
             cpu_name: read_cpu_name(),
         }
     }
@@ -260,6 +330,16 @@ mod tests {
         let swap = read_swap();
         assert!(swap.used <= swap.total);
         assert_eq!(memory.swap_total, swap.total);
+    }
+
+    #[test]
+    fn the_system_drive_is_the_main_disk_and_its_use_fits_its_size() {
+        let disks = read_disks();
+        eprintln!("{disks:?}");
+        let main = disks.main.expect("the system drive");
+        assert!(main.size > 0.0);
+        assert!(main.used <= main.size);
+        assert!(disks.user.iter().all(|volume| volume.used <= volume.size));
     }
 
     #[test]

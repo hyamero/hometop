@@ -24,7 +24,7 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 #[cfg(any(windows, test))]
 pub(crate) mod windows_parse;
 #[cfg(windows)]
