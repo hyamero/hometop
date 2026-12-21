@@ -1215,12 +1215,12 @@ fn windows_apps_docker_and_wsl_are_told_from_a_dev_server() {
     add_windows(&mut fake, 102, 1, spotify, &["Spotify.exe", "--autostart"]);
     add_windows(&mut fake, 103, 1, docker, &[docker]);
     add_windows(&mut fake, 104, 1, wsl, &[wsl, "--vm-id", "x"]);
-    add_windows(&mut fake, 105, 31352, node, &[node, "devserver.js"]);
+    add_windows(&mut fake, 31360, 31352, node, &[node, "devserver.js"]);
     for pid in 100..=103 {
         listen(&mut fake, pid, &[6000 + pid as u16]);
     }
     listen(&mut fake, 104, &[22, 11434]);
-    listen(&mut fake, 105, &[3000]);
+    listen(&mut fake, 31360, &[3000]);
 
     let servers = scan_once(&fake, &[]);
     let rows: Vec<(&str, &[u16], &LaunchedBy)> = servers
@@ -1284,4 +1284,20 @@ fn only_windows_forwarders_keep_their_launch_folder_off_their_rows() {
         assert_eq!(kept.branch.as_deref(), Some("main"));
         assert_eq!(kept.root.as_deref(), Some(dir.as_path()));
     }
+}
+
+/// Windows never reparents an orphan, so its parent id can name a later process.
+#[cfg(windows)]
+#[test]
+fn windows_a_server_whose_parent_id_was_reused_is_orphaned() {
+    let node = r"C:\Program Files\nodejs\node.exe";
+    let claude = r"C:\Users\me\.local\bin\claude.exe";
+    let mut fake = FakeProcesses::default();
+    add_windows(&mut fake, 300, 101, node, &[node, "server.js"]);
+    add_windows(&mut fake, 101, 1, claude, &[claude]);
+    fake.procs[1].start_ms = fake.procs[0].start_ms + 60_000.0;
+    listen(&mut fake, 300, &[3000]);
+    let servers = scan_once(&fake, &[session(101, None)]);
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].launched_by, LaunchedBy::Orphaned);
 }

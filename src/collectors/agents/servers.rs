@@ -241,19 +241,35 @@ fn started_by_app(
     false
 }
 
-/// The processes above `proc`, nearest first, up to pid 1, a process not listed, or a loop.
+/// The processes above `proc`, nearest first, up to pid 1, a process not listed, a parent that
+/// is not really the child's, or a loop.
 fn ancestors<'a>(by_pid: &HashMap<u32, &'a ProcInfo>, proc: &ProcInfo) -> Vec<&'a ProcInfo> {
     let mut seen = HashSet::from([proc.pid]);
     let mut chain = Vec::new();
-    let mut next = proc.ppid;
-    while next > 1 && seen.insert(next) {
-        let Some(&parent) = by_pid.get(&next) else {
+    let mut child = proc;
+    while child.ppid > 1 && seen.insert(child.ppid) {
+        let Some(&parent) = by_pid.get(&child.ppid) else {
             break;
         };
+        if !is_parent_of(parent, child) {
+            break;
+        }
         chain.push(parent);
-        next = parent.ppid;
+        child = parent;
     }
     chain
+}
+
+/// Windows never reparents an orphan, so its parent id can name a later process.
+#[cfg(windows)]
+fn is_parent_of(parent: &ProcInfo, child: &ProcInfo) -> bool {
+    crate::core::procinfo::windows_parse::links_to_parent(child, parent)
+}
+
+/// Unix hands an orphan to init or a subreaper, so its parent id is always its parent.
+#[cfg(not(windows))]
+fn is_parent_of(_parent: &ProcInfo, _child: &ProcInfo) -> bool {
+    true
 }
 
 fn launched_by(
