@@ -92,7 +92,7 @@ pub fn cpu_ticks(stat: &str) -> Vec<CpuTicks> {
 pub fn cpu_name(cpuinfo: &str) -> Option<String> {
     cpuinfo.lines().find_map(|line| {
         let (key, value) = line.split_once(':')?;
-        (key.trim() == "model name").then(|| super::tidy_name(value))?
+        (key.trim() == "model name" && !value.trim().is_empty()).then(|| value.trim().to_string())
     })
 }
 
@@ -336,6 +336,14 @@ mod tests {
         assert_eq!(
             cpu_name("processor\t: 0\nBogoMIPS\t: 48.00\nCPU implementer\t: 0x41\n"),
             None
+        );
+    }
+
+    #[test]
+    fn the_cpu_name_keeps_the_runs_of_spaces_inside_it() {
+        assert_eq!(
+            cpu_name("model name\t: Intel(R) Xeon(R) CPU           E5645  @ 2.40GHz\n").as_deref(),
+            Some("Intel(R) Xeon(R) CPU           E5645  @ 2.40GHz")
         );
     }
 

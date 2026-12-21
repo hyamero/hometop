@@ -24,7 +24,8 @@ pub fn cpu_ticks(rows: &[PerfRow]) -> Vec<CpuTicks> {
 }
 
 pub fn cpu_name(raw: &str) -> Option<String> {
-    super::tidy_name(raw)
+    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!name.is_empty()).then_some(name)
 }
 
 #[cfg(test)]

@@ -32,13 +32,6 @@ use windows as platform;
 
 const SLOW_SOURCES_EVERY_MS: f64 = 30_000.0;
 
-/// A CPU name with its edges trimmed and its runs of spaces made one; empty is no name.
-#[cfg(any(target_os = "linux", windows, test))]
-pub(crate) fn tidy_name(raw: &str) -> Option<String> {
-    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!name.is_empty()).then_some(name)
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swap {
     pub used: f64,

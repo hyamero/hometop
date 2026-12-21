@@ -123,7 +123,6 @@ pub fn read_pressure() -> Option<Pressure> {
 }
 
 pub fn read_uptime() -> f64 {
-    // SAFETY: takes no arguments.
     (unsafe { GetTickCount64() } / 1000) as f64
 }
 
