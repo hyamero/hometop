@@ -13,9 +13,11 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::tty_of;
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
+#[cfg(any(windows, test))]
+pub(crate) mod windows_parse;
 #[cfg(windows)]
-pub use windows::tty_of;
+pub use windows::{own_ids, tty_of};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcInfo {
@@ -83,6 +85,19 @@ pub fn children(list: &[ProcInfo], pid: u32) -> impl Iterator<Item = &ProcInfo> 
 }
 
 pub struct LiveProcesses;
+
+/// This process's pid, process group and user id, the ids hometop signals around.
+#[cfg(unix)]
+pub fn own_ids() -> (u32, u32, u32) {
+    // SAFETY: these calls take no arguments and cannot fail.
+    unsafe {
+        (
+            libc::getpid() as u32,
+            libc::getpgrp() as u32,
+            libc::getuid(),
+        )
+    }
+}
 
 /// One listener per port with its widest bind, sorted by port; specific addresses that share
 /// a port are listed together.
@@ -195,10 +210,34 @@ mod tests {
         assert!(path.ends_with(binary_name()), "{path:?}");
     }
 
+    /// A child that runs for about five seconds.
+    fn sleeper() -> Command {
+        if cfg!(windows) {
+            let mut ping = Command::new("cmd");
+            ping.args(["/c", "ping", "-n", "5", "127.0.0.1"]);
+            ping
+        } else {
+            let mut sleep = Command::new("sleep");
+            sleep.arg("5");
+            sleep
+        }
+    }
+
+    /// The pid of a child that has exited and been waited for.
+    fn gone_pid() -> u32 {
+        let mut child = if cfg!(windows) {
+            Command::new("cmd").args(["/c", "exit"]).spawn()
+        } else {
+            Command::new("true").spawn()
+        }
+        .expect("spawn a child that exits");
+        child.wait().expect("reap the child");
+        child.id()
+    }
+
     #[test]
     fn a_spawned_child_is_found_by_its_parent() {
-        let mut child = Command::new("sleep")
-            .arg("5")
+        let mut child = sleeper()
             .stdout(Stdio::null())
             .spawn()
             .expect("spawn sleep");
@@ -231,6 +270,7 @@ mod tests {
         assert!(found, "child {} not listed", child.id());
     }
 
+    #[cfg(unix)]
     #[test]
     fn open_files_include_a_file_this_process_holds() {
         let path = crate::core::test_dir("procinfo-open").join("held.txt");
@@ -254,9 +294,7 @@ mod tests {
 
     #[test]
     fn a_gone_pid_reads_as_nothing() {
-        let mut child = Command::new("true").spawn().expect("spawn true");
-        let pid = child.id();
-        child.wait().expect("reap true");
+        let pid = gone_pid();
         let procs = live();
         assert_eq!(procs.path(pid), None);
         assert_eq!(procs.args(pid), Vec::<String>::new());
@@ -312,6 +350,76 @@ mod tests {
             .unwrap();
         assert_eq!(me.uid, unsafe { libc::getuid() });
         assert_eq!(me.pgid, unsafe { libc::getpgrp() } as u32);
+    }
+
+    #[test]
+    fn own_ids_match_this_process_in_the_list() {
+        let (pid, pgid, uid) = own_ids();
+        assert_eq!(pid, own_pid());
+        let me = live()
+            .list()
+            .into_iter()
+            .find(|proc| proc.pid == pid)
+            .expect("own pid listed");
+        assert_eq!((me.pgid, me.uid), (pgid, uid));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_lists_this_process_under_its_parent_with_its_exact_path() {
+        let procs = live();
+        let list = procs.list();
+        let me = list
+            .iter()
+            .find(|proc| proc.pid == own_pid())
+            .expect("own pid listed");
+        let parent = list
+            .iter()
+            .find(|proc| proc.pid == me.ppid)
+            .expect("parent listed");
+        assert!(parent.start_ms > 0.0 && parent.start_ms <= me.start_ms);
+        assert_eq!(parent.uid, me.uid);
+        assert_eq!(
+            procs.path(own_pid()),
+            Some(std::env::current_exe().expect("own exe"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_reads_a_spawned_childs_command_line_and_folder() {
+        let mut child = sleeper().stdout(Stdio::null()).spawn().expect("spawn ping");
+        let procs = live();
+        let (args, cwd, path) = (
+            procs.args(child.id()),
+            procs.cwd(child.id()),
+            procs.path(child.id()),
+        );
+        child.kill().expect("kill ping");
+        child.wait().expect("reap ping");
+        assert!(
+            args.ends_with(&["/c", "ping", "-n", "5", "127.0.0.1"].map(String::from)),
+            "{args:?}"
+        );
+        assert_eq!(cwd, Some(std::env::current_dir().expect("cwd")));
+        let path = path.expect("child path");
+        assert!(path.ends_with("cmd.exe"), "{path:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_lists_the_system_process_but_reads_nothing_of_it() {
+        const SYSTEM: u32 = 4;
+        let procs = live();
+        let list = procs.list();
+        let system = list
+            .iter()
+            .find(|proc| proc.pid == SYSTEM)
+            .expect("System listed");
+        assert_ne!(system.uid, own_ids().2);
+        assert_eq!(procs.path(SYSTEM), None);
+        assert_eq!(procs.args(SYSTEM), Vec::<String>::new());
+        assert_eq!(procs.cwd(SYSTEM), None);
     }
 
     #[test]

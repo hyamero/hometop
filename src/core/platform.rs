@@ -8,6 +8,23 @@ pub use macos::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
 #[cfg(windows)]
 pub use windows::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
 
+/// Shells and terminal hosts by process name, beside the Unix ones every OS has. `rex` is a
+/// terminal multiplexer, Windows' tmux.
+#[cfg(windows)]
+pub const EXTRA_SHELLS: &[&str] = &["cmd", "powershell", "pwsh"];
+#[cfg(windows)]
+pub const EXTRA_HOSTS: &[&str] = &[
+    "WindowsTerminal",
+    "OpenConsole",
+    "conhost",
+    "explorer",
+    "rex",
+];
+#[cfg(not(windows))]
+pub const EXTRA_SHELLS: &[&str] = &[];
+#[cfg(not(windows))]
+pub const EXTRA_HOSTS: &[&str] = &[];
+
 #[cfg(windows)]
 mod windows {
     use std::path::Path;

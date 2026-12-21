@@ -1,0 +1,43 @@
+# Samples from a real Windows 11 x64 install (2026-12-21), read-only PowerShell
+# (Get-CimInstance Win32_Process, ~/.claude/sessions/*.json non-secret fields, newest Codex rollout's first line).
+# Sanitised: the user folder is C:\Users\me; one long Claude prompt argument is replaced by "<prompt>".
+# Times are UTC. Claude Code here is the native installer's claude.exe, not node behind an npm shim.
+PROCESSOR_ARCHITECTURE=AMD64
+
+== processes (name, pid, ppid, start, exe, command line; chain is child <- parent <- ...) ==
+pid=22676 ppid=31352 name=claude.exe start=2026-12-21T05:20:17.5942920Z
+  exe=C:\Users\me\.local\bin\claude.exe
+  cmd=C:\Users\me\.local\bin\claude.exe -- "<prompt>"
+  chain=claude.exe(22676) <- rex.exe(31352 start=2026-12-21T05:19:37.6942890Z)
+pid=13636 ppid=22676 name=claude.exe start=2026-12-21T05:20:22.1391950Z
+  exe=C:\Users\me\.local\bin\claude.exe
+  cmd=rg --ant-search-server
+  chain=claude.exe(13636) <- claude.exe(22676) <- rex.exe(31352)
+pid=29024 ppid=47952 name=claude.exe start=2026-12-21T05:27:54.5719450Z
+  exe=C:\Users\me\.local\bin\claude.exe
+  cmd="C:\Users\me\.local\bin\claude.exe"
+  chain=claude.exe(29024) <- powershell.exe(47952 start=2026-12-21T05:26:08.1252900Z) <- rex.exe(31352)
+pid=23884 ppid=29024 name=claude.exe start=2026-12-21T05:27:56.6160960Z
+  exe=C:\Users\me\.local\bin\claude.exe
+  cmd=rg --ant-search-server
+  chain=claude.exe(23884) <- claude.exe(29024) <- powershell.exe(47952) <- rex.exe(31352)
+pid=43840 ppid=14224 name=node.exe start=2026-12-21T05:16:36.9803120Z
+  exe=C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\backend\node.exe
+  cmd="C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\backend\node.exe" --enable-etw-stack-walking --disable-sigusr1 --use-system-ca --max-semi-space-size=4 "C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\backend\index.mjs"
+  chain=node.exe(43840) <- Raycast.exe(14224 start=2026-12-21T05:16:35.5608150Z)
+
+== ~/.claude/sessions/*.json (pid, procStart, startedAt, cwd, kind only) ==
+22676.json: pid=22676 procStart=134423040175942929 startedAt=1797830421253 cwd=C:\Users\me\AppData\Roaming\rex kind=interactive
+29024.json: pid=29024 procStart=134423044745719452 startedAt=1797830876348 cwd=C:\Users\me\Documents\projects\personal kind=interactive
+# procStart on Windows is the process creation time as a FILETIME (100 ns ticks since 1601-01-01 UTC),
+# in decimal: 134423040175942929 -> 2026-12-21T05:20:17.5942929Z, equal to pid 22676's start above
+# (GetProcessTimes' creation FILETIME). startedAt is epoch ms, a few seconds later.
+# Each session file sits beside a <pid>.<hex>.key file, which is a credential: never read.
+
+== newest Codex rollout's first line (type, timestamp, cwd only) ==
+~\.codex\sessions\2026\12\19\rollout-2026-12-19T19-48-02-01a28e21-63e0-7c52-92f8-88a0ca5c3c20.jsonl: type=session_meta ts=2026-12-19T11:48:05.644Z cwd=C:\Users\me
+# The folder date and the file-name time are local (UTC+8 on this machine); the payload timestamp is UTC.
+# cwd keeps Windows' own case and backslashes, no trailing separator.
+
+== gemini / opencode ==
+# Not installed on this machine: no samples. Built from the spec.

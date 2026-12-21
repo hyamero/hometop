@@ -1,0 +1,421 @@
+//! What the Windows process table makes of Win32's answers, kept apart from the calls so the Unix
+//! test runs check it too.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use super::ProcInfo;
+
+/// FILETIME's 100 ns ticks from 1601-01-01 to the Unix epoch.
+const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+const TICKS_PER_MS: f64 = 10_000.0;
+const EXE: &str = ".exe";
+const FNV_OFFSET_BASIS: u32 = 0x811c_9dc5;
+const FNV_PRIME: u32 = 0x0100_0193;
+const BACKSLASH: u16 = b'\\' as u16;
+const COLON: u16 = b':' as u16;
+
+/// A FILETIME as epoch ms; one at or before 1970 reads 0, an unknown start as on Linux.
+pub fn filetime_ms(ticks: u64) -> f64 {
+    ticks
+        .checked_sub(UNIX_EPOCH_TICKS)
+        .map_or(0.0, |since_epoch| since_epoch as f64 / TICKS_PER_MS)
+}
+
+/// Toolhelp's image file name without `.exe`, whatever its case.
+pub fn process_name(exe_file: &str) -> String {
+    let stem = exe_file
+        .len()
+        .checked_sub(EXE.len())
+        .filter(|&at| at > 0)
+        .and_then(|at| Some((at, exe_file.get(at..)?)))
+        .filter(|(_, extension)| extension.eq_ignore_ascii_case(EXE));
+    match stem {
+        Some((at, _)) => exe_file[..at].to_string(),
+        None => exe_file.to_string(),
+    }
+}
+
+fn is_known_start(proc: &ProcInfo) -> bool {
+    proc.start_ms > 0.0
+}
+
+/// Whether `parent` really is `child`'s parent rather than a later process that reused the pid:
+/// it must have started at or before the child, and an unknown start proves neither.
+pub(crate) fn links_to_parent(child: &ProcInfo, parent: &ProcInfo) -> bool {
+    child.ppid == parent.pid
+        && child.pid != parent.pid
+        && is_known_start(child)
+        && is_known_start(parent)
+        && parent.start_ms <= child.start_ms
+}
+
+/// Sets each `pgid` to the process's job root, Windows' stand-in for a process group: the topmost
+/// ancestor still below a shell or terminal host, reached through real parents only.
+pub fn job_roots(list: &mut [ProcInfo], is_shell_or_host: impl Fn(&str) -> bool) {
+    let roots: Vec<u32> = {
+        let by_pid: HashMap<u32, &ProcInfo> = list.iter().map(|proc| (proc.pid, proc)).collect();
+        list.iter()
+            .map(|proc| job_root(&by_pid, proc, &is_shell_or_host))
+            .collect()
+    };
+    for (proc, root) in list.iter_mut().zip(roots) {
+        proc.pgid = root;
+    }
+}
+
+fn job_root(
+    by_pid: &HashMap<u32, &ProcInfo>,
+    proc: &ProcInfo,
+    is_shell_or_host: &impl Fn(&str) -> bool,
+) -> u32 {
+    let mut root = proc;
+    let mut seen = HashSet::from([proc.pid]);
+    while let Some(&parent) = by_pid.get(&root.ppid) {
+        if !links_to_parent(root, parent)
+            || is_shell_or_host(&parent.name)
+            || !seen.insert(parent.pid)
+        {
+            break;
+        }
+        root = parent;
+    }
+    root.pid
+}
+
+/// A stand-in for a uid: FNV-1a 32 over the SID's bytes, equal for equal SIDs.
+pub fn uid_of_sid(sid: &[u8]) -> u32 {
+    sid.iter().fold(FNV_OFFSET_BASIS, |hash, &byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(FNV_PRIME)
+    })
+}
+
+/// A path from UTF-16 units, without a trailing `\` unless it is a root such as `C:\`.
+pub fn utf16_path(units: &[u16]) -> PathBuf {
+    let units = match units {
+        [.., COLON, BACKSLASH] | [BACKSLASH] => units,
+        [inside @ .., BACKSLASH] => inside,
+        _ => units,
+    };
+    PathBuf::from(wide_os_string(units))
+}
+
+#[cfg(windows)]
+fn wide_os_string(units: &[u16]) -> OsString {
+    use std::os::windows::ffi::OsStringExt;
+    OsString::from_wide(units)
+}
+
+#[cfg(not(windows))]
+fn wide_os_string(units: &[u16]) -> OsString {
+    String::from_utf16_lossy(units).into()
+}
+
+fn skip_blanks(chars: &mut std::iter::Peekable<std::str::Chars>) {
+    while chars.next_if(|&ch| ch == ' ' || ch == '\t').is_some() {}
+}
+
+/// A command line split by `CommandLineToArgvW`'s rules. The program name ends at the first
+/// blank outside quotes and takes backslashes literally; after it, `2n` backslashes before a
+/// quote give `n` and the quote toggles quoting, `2n + 1` give `n` and a literal quote, and `""`
+/// inside quotes is a literal quote.
+pub fn split_command_line(line: &str) -> Vec<String> {
+    let mut chars = line.chars().peekable();
+    if chars.peek().is_none() {
+        return Vec::new();
+    }
+    let mut program = String::new();
+    let mut in_quotes = false;
+    for ch in chars.by_ref() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            ' ' | '\t' if !in_quotes => break,
+            _ => program.push(ch),
+        }
+    }
+    let mut args = vec![program];
+    skip_blanks(&mut chars);
+
+    let mut arg = String::new();
+    let mut in_quotes = false;
+    while let Some(ch) = chars.next() {
+        match ch {
+            ' ' | '\t' if !in_quotes => {
+                args.push(std::mem::take(&mut arg));
+                skip_blanks(&mut chars);
+            }
+            '\\' => {
+                let mut run = 1;
+                while chars.next_if_eq(&'\\').is_some() {
+                    run += 1;
+                }
+                if chars.peek() == Some(&'"') {
+                    arg.extend(std::iter::repeat_n('\\', run / 2));
+                    if run % 2 == 1 {
+                        chars.next();
+                        arg.push('"');
+                    }
+                } else {
+                    arg.extend(std::iter::repeat_n('\\', run));
+                }
+            }
+            '"' if in_quotes => match chars.peek() {
+                Some('"') => {
+                    chars.next();
+                    arg.push('"');
+                }
+                Some(_) => in_quotes = false,
+                None => {}
+            },
+            '"' => in_quotes = true,
+            _ => arg.push(ch),
+        }
+    }
+    if !arg.is_empty() || in_quotes {
+        args.push(arg);
+    }
+    args
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::core::time::js_date_parse;
+
+    const SAMPLES: &str = include_str!("../../../tests/fixtures/proc/windows/samples.txt");
+
+    fn strings(args: &[&str]) -> Vec<String> {
+        args.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    fn proc(pid: u32, ppid: u32, name: &str, start_ms: f64) -> ProcInfo {
+        ProcInfo {
+            pid,
+            ppid,
+            pgid: pid,
+            uid: 0,
+            name: name.into(),
+            start_ms,
+        }
+    }
+
+    fn roots(mut list: Vec<ProcInfo>) -> Vec<(u32, u32)> {
+        job_roots(&mut list, |name| {
+            ["explorer", "pwsh", "rex", "powershell"].contains(&name)
+        });
+        list.iter().map(|proc| (proc.pid, proc.pgid)).collect()
+    }
+
+    /// `key=value` from a sampled `pid=… ppid=… name=… start=…` line.
+    fn field<'a>(line: &'a str, key: &str) -> &'a str {
+        line.split(' ')
+            .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
+            .unwrap_or_else(|| panic!("{key} in {line}"))
+    }
+
+    /// `name.exe(pid)` or `name.exe(pid start=…)` from a sampled chain.
+    fn chain_link(link: &str) -> (&str, u32, Option<&str>) {
+        let (name, inside) = link.split_once('(').expect("link name");
+        let inside = inside.strip_suffix(')').expect("link close");
+        let (pid, start) = match inside.split_once(" start=") {
+            Some((pid, start)) => (pid, Some(start)),
+            None => (inside, None),
+        };
+        (name, pid.parse().expect("link pid"), start)
+    }
+
+    /// The sampled processes and every parent their chains name, with each start the samples give.
+    fn sample_processes() -> Vec<ProcInfo> {
+        let mut by_pid: BTreeMap<u32, ProcInfo> = BTreeMap::new();
+        for line in SAMPLES.lines() {
+            let line = line.trim_start();
+            if let Some(chain) = line.strip_prefix("chain=") {
+                let links: Vec<_> = chain.split(" <- ").map(chain_link).collect();
+                for (at, &(name, pid, start)) in links.iter().enumerate() {
+                    let proc = by_pid
+                        .entry(pid)
+                        .or_insert_with(|| proc(pid, 0, &process_name(name), 0.0));
+                    if let Some(&(_, ppid, _)) = links.get(at + 1) {
+                        proc.ppid = ppid;
+                    }
+                    if let Some(start) = start {
+                        proc.start_ms = js_date_parse(start);
+                    }
+                }
+            }
+        }
+        for line in SAMPLES.lines().filter(|line| line.starts_with("pid=")) {
+            let pid: u32 = field(line, "pid").parse().expect("pid");
+            by_pid.get_mut(&pid).expect("chained").start_ms = js_date_parse(field(line, "start"));
+        }
+        by_pid.into_values().collect()
+    }
+
+    #[test]
+    fn a_job_root_is_the_topmost_process_below_a_shell() {
+        let list = vec![
+            proc(1, 0, "explorer", 10.0),
+            proc(2, 1, "pwsh", 20.0),
+            proc(3, 2, "node", 30.0),
+            proc(4, 3, "node", 40.0),
+        ];
+        assert_eq!(roots(list), [(1, 1), (2, 2), (3, 3), (4, 3)]);
+    }
+
+    #[test]
+    fn a_parent_that_started_after_its_child_is_a_reused_pid() {
+        let list = vec![
+            proc(7, 0, "service", 50.0),
+            proc(3, 7, "node", 30.0),
+            proc(4, 3, "node", 40.0),
+        ];
+        assert_eq!(roots(list), [(7, 7), (3, 3), (4, 3)]);
+    }
+
+    #[test]
+    fn a_parent_that_started_with_its_child_is_its_parent() {
+        let list = vec![proc(3, 0, "node", 30.0), proc(4, 3, "node", 30.0)];
+        assert_eq!(roots(list), [(3, 3), (4, 3)]);
+    }
+
+    #[test]
+    fn a_missing_parent_leaves_a_process_its_own_root() {
+        assert_eq!(roots(vec![proc(5, 99, "node", 30.0)]), [(5, 5)]);
+    }
+
+    #[test]
+    fn an_unknown_start_never_links() {
+        let unknown_parent = vec![proc(3, 0, "node", 0.0), proc(4, 3, "node", 40.0)];
+        assert_eq!(roots(unknown_parent), [(3, 3), (4, 4)]);
+        let unknown_child = vec![proc(3, 0, "node", 30.0), proc(4, 3, "node", 0.0)];
+        assert_eq!(roots(unknown_child), [(3, 3), (4, 4)]);
+    }
+
+    #[test]
+    fn a_process_named_as_its_own_parent_is_its_own_root() {
+        assert_eq!(roots(vec![proc(0, 0, "[System Process]", 10.0)]), [(0, 0)]);
+    }
+
+    #[test]
+    fn sampled_agents_under_rex_and_powershell_lead_their_own_jobs() {
+        let roots: BTreeMap<u32, u32> = roots(sample_processes()).into_iter().collect();
+        assert_eq!(roots[&22676], 22676, "claude <- rex");
+        assert_eq!(roots[&13636], 22676, "claude <- claude <- rex");
+        assert_eq!(roots[&29024], 29024, "claude <- powershell <- rex");
+        assert_eq!(roots[&23884], 29024, "claude <- claude <- powershell");
+        assert_eq!(roots[&47952], 47952, "powershell <- rex");
+        assert_eq!(roots[&43840], 14224, "node <- Raycast");
+    }
+
+    #[test]
+    fn a_sampled_claude_proc_start_is_its_process_start() {
+        let session = SAMPLES
+            .lines()
+            .find(|line| line.starts_with("22676.json:"))
+            .expect("session sample");
+        let proc_start: u64 = field(session, "procStart").parse().expect("procStart");
+        let process = SAMPLES
+            .lines()
+            .find(|line| line.starts_with("pid=22676 "))
+            .expect("process sample");
+        let start = js_date_parse(field(process, "start"));
+        assert!(
+            (filetime_ms(proc_start) - start).abs() < 1.0,
+            "{} vs {start}",
+            filetime_ms(proc_start)
+        );
+    }
+
+    #[test]
+    fn a_filetime_counts_from_1601_and_one_before_1970_is_unknown() {
+        assert_eq!(filetime_ms(116_444_736_000_000_000 + 25_000), 2.5);
+        assert_eq!(filetime_ms(1_000), 0.0);
+    }
+
+    #[test]
+    fn a_process_name_drops_its_exe_extension_only() {
+        assert_eq!(process_name("claude.exe"), "claude");
+        assert_eq!(process_name("WindowsTerminal.EXE"), "WindowsTerminal");
+        assert_eq!(process_name("System"), "System");
+        assert_eq!(process_name("[System Process]"), "[System Process]");
+        assert_eq!(process_name("exe"), "exe");
+        assert_eq!(process_name("node.exe.bak"), "node.exe.bak");
+    }
+
+    #[test]
+    fn a_sid_hashes_to_a_stable_id() {
+        let sid = [1, 5, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 7, 0, 0, 0];
+        let mut other = sid;
+        other[15] = 8;
+        assert_eq!(uid_of_sid(&sid), uid_of_sid(&sid.clone()));
+        assert_ne!(uid_of_sid(&sid), uid_of_sid(&other));
+        assert_eq!(uid_of_sid(b"a"), 0xe40c_292c, "FNV-1a 32 of \"a\"");
+    }
+
+    #[test]
+    fn a_wide_path_keeps_non_ascii_and_loses_its_trailing_backslash() {
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(
+            utf16_path(&wide(r"C:\Users\José Müller\proj\")),
+            PathBuf::from(r"C:\Users\José Müller\proj")
+        );
+        assert_eq!(
+            utf16_path(&wide(r"C:\Users\José Müller\proj")),
+            PathBuf::from(r"C:\Users\José Müller\proj")
+        );
+        assert_eq!(utf16_path(&wide(r"C:\")), PathBuf::from(r"C:\"));
+    }
+
+    #[test]
+    fn a_command_line_splits_as_command_line_to_argv_w_does() {
+        assert_eq!(
+            split_command_line(r#""C:\Program Files\nodejs\node.exe" "a b" c\\\"d"#),
+            ["C:\\Program Files\\nodejs\\node.exe", "a b", "c\\\"d"]
+        );
+        assert_eq!(
+            split_command_line(r#"C:\x\prog.exe a\\b "c d\\" e\\\\"f g" "" h"#),
+            strings(&[r"C:\x\prog.exe", r"a\\b", r"c d\", r"e\\f g", "", "h"])
+        );
+        assert_eq!(
+            split_command_line("prog \"a\"\"b\"\tc  "),
+            strings(&["prog", "a\"b", "c"])
+        );
+        assert_eq!(
+            split_command_line(r#""C:\odd\"name.exe x"#),
+            strings(&[r"C:\odd\name.exe", "x"])
+        );
+        assert_eq!(split_command_line("prog \"\""), strings(&["prog", ""]));
+        assert_eq!(split_command_line(""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_sampled_command_lines_split_as_their_processes_show_them() {
+        let raycast = r"C:\Program Files\WindowsApps\Raycast.Raycast_2.18.1.0_x64__qypenmj9wpt2a\Raycast\backend";
+        let claude = r"C:\Users\me\.local\bin\claude.exe";
+        let split: Vec<Vec<String>> = SAMPLES
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("cmd="))
+            .map(split_command_line)
+            .collect();
+        assert_eq!(
+            split,
+            [
+                strings(&[claude, "--", "<prompt>"]),
+                strings(&["rg", "--ant-search-server"]),
+                strings(&[claude]),
+                strings(&["rg", "--ant-search-server"]),
+                strings(&[
+                    &format!(r"{raycast}\node.exe"),
+                    "--enable-etw-stack-walking",
+                    "--disable-sigusr1",
+                    "--use-system-ca",
+                    "--max-semi-space-size=4",
+                    &format!(r"{raycast}\index.mjs"),
+                ]),
+            ]
+        );
+    }
+}

@@ -548,6 +548,51 @@ fn a_group_holding_a_shell_falls_back_to_the_pid() {
     assert_eq!(stop(&fake, 202, &[]), process("its group holds a shell"));
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_shells_and_terminal_hosts_start_terminal_jobs() {
+    for host in [
+        "cmd",
+        "powershell",
+        "pwsh",
+        "WindowsTerminal",
+        "OpenConsole",
+        "conhost",
+        "explorer",
+        "rex",
+    ] {
+        let mut fake = FakeProcesses::default();
+        add(&mut fake, 300, 1, 300, &format!("/x/{host}"), &[host]);
+        add(
+            &mut fake,
+            302,
+            300,
+            302,
+            "/usr/local/bin/node",
+            &["node", "/x/s.js"],
+        );
+        listen(&mut fake, 302, &[3000]);
+        let servers = scan_once(&fake, &[]);
+        assert_eq!(servers[0].launched_by, LaunchedBy::Terminal, "{host}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_group_holding_powershell_falls_back_to_the_pid() {
+    let mut fake = FakeProcesses::default();
+    add(&mut fake, 200, 1, 200, "/x/powershell", &["powershell"]);
+    add(
+        &mut fake,
+        202,
+        200,
+        200,
+        "/usr/local/bin/node",
+        &["node", "/x/s.js"],
+    );
+    assert_eq!(stop(&fake, 202, &[]), process("its group holds a shell"));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn a_group_holding_an_app_falls_back_to_the_pid() {

@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 use super::common::project_name;
 use super::git;
 use super::model::{AgentSession, DevServer, LaunchedBy, StopTarget};
-use crate::core::platform::{SYSTEM_PREFIXES, is_desktop_app, is_docker};
-use crate::core::procinfo::{Bind, ProcInfo, ProcessTable};
+use crate::core::platform::{
+    EXTRA_HOSTS, EXTRA_SHELLS, SYSTEM_PREFIXES, is_desktop_app, is_docker,
+};
+use crate::core::procinfo::{Bind, ProcInfo, ProcessTable, own_ids};
 use crate::core::types::ToolId;
 use crate::ui::text::printable;
 
@@ -29,27 +31,9 @@ pub struct Own {
 }
 
 impl Own {
-    #[cfg(unix)]
     pub fn current() -> Own {
-        // SAFETY: these calls take no arguments and cannot fail.
-        unsafe {
-            Own {
-                pid: libc::getpid() as u32,
-                pgid: libc::getpgrp() as u32,
-                uid: libc::getuid(),
-            }
-        }
-    }
-
-    /// Its own group, with no user id, until the Windows process reader gives them.
-    #[cfg(windows)]
-    pub fn current() -> Own {
-        let pid = std::process::id();
-        Own {
-            pid,
-            pgid: pid,
-            uid: 0,
-        }
+        let (pid, pgid, uid) = own_ids();
+        Own { pid, pgid, uid }
     }
 }
 
@@ -190,7 +174,12 @@ fn is_app(exe: &Path, home: &Path) -> bool {
 }
 
 fn is_terminal(proc: &ProcInfo) -> bool {
-    is_shell(proc) || TERMINAL_HOSTS.contains(&proc.name.as_str())
+    is_terminal_name(&proc.name)
+}
+
+/// A shell or terminal host, which a job sits right below: Windows' job roots stop under one.
+pub(crate) fn is_terminal_name(name: &str) -> bool {
+    is_shell_name(name) || TERMINAL_HOSTS.contains(&name) || EXTRA_HOSTS.contains(&name)
 }
 
 /// An app met above a listener before any shell, terminal host or agent started it itself: the
@@ -276,7 +265,11 @@ fn launched_by(
 }
 
 fn is_shell(proc: &ProcInfo) -> bool {
-    SHELLS.contains(&proc.name.as_str())
+    is_shell_name(&proc.name)
+}
+
+fn is_shell_name(name: &str) -> bool {
+    SHELLS.contains(&name) || EXTRA_SHELLS.contains(&name)
 }
 
 struct Table<'a> {
