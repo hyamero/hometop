@@ -13,6 +13,7 @@ pub enum Event {
     /// The terminal's input can't be read any more, so nothing typed would reach the app.
     InputLost(String),
     /// A signal the signals thread caught; `terminal::action_for` says what it asks of the app.
+    #[cfg(unix)]
     Signal(i32),
     System(Box<SystemSample>),
     Processes(Vec<Proc>),

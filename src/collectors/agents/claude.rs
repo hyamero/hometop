@@ -587,7 +587,6 @@ mod tests {
     use serde_json::{Value, json};
     use std::collections::HashMap;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     /// `"Fri Dec 11 12:39:15 2026"`, every fixture session's `procStart`.
     const PROC_START: f64 = 1_796_992_755_000.0;
@@ -745,8 +744,10 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_lister_never_opens_a_key_file() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = test_dir("claude-key");
         fs::write(dir.join("101.json"), "{}").unwrap();
         let key = dir.join("101.abcdef.key");

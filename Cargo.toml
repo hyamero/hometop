@@ -38,7 +38,7 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["gpu"] }
 
 [target.'cfg(windows)'.dependencies]
 crossterm = { version = "0.29", default-features = false, features = ["bracketed-paste", "events", "windows"] }
-windows-sys = { version = "0.61", features = [] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "hooks"] }

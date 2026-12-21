@@ -125,6 +125,7 @@ mod tests {
     use crate::core::json::parse_json;
     use crate::core::time::local_date;
     use crate::core::types::LimitWindow;
+    #[cfg(unix)]
     use crate::providers::fake;
     use serde_json::json;
 
@@ -199,6 +200,7 @@ mod tests {
         assert_eq!(reset_of(json!(20270101)), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_runs_gh_api_and_parses_its_reply() {
         let (env, dir) = fake::tool(
@@ -213,6 +215,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_fails_on_a_failed_command_or_a_bad_reply() {
         let (env, _) = fake::tool("gh", "echo '{}'; echo 'gh auth login' >&2; exit 1");
@@ -223,6 +226,7 @@ mod tests {
         assert_eq!(probe(&env), Err("Unexpected end of JSON input".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_is_killed_at_the_timeout() {
         let (env, _) = fake::tool("gh", "exec /bin/sleep 10");

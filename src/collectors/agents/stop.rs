@@ -107,6 +107,8 @@ mod tests {
     const DOCKER: &str = "/Applications/Docker.app/Contents/MacOS/com.docker.backend";
     #[cfg(target_os = "linux")]
     const DOCKER: &str = "/opt/docker-desktop/bin/com.docker.backend";
+    #[cfg(windows)]
+    const DOCKER: &str = r"C:\Program Files\Docker\Docker\resources\com.docker.backend.exe";
 
     fn server(pid: u32, pgid: u32) -> ProcInfo {
         ProcInfo {

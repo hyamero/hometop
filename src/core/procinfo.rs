@@ -302,6 +302,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_list_carries_group_and_user() {
         let me = live()

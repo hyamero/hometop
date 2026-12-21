@@ -233,8 +233,10 @@ mod tests {
     use crate::core::json::parse_json;
     use crate::core::time::js_date_parse;
     use crate::core::types::{LimitWindow, TokenCounts};
+    #[cfg(unix)]
     use crate::providers::fake;
     use serde_json::json;
+    #[cfg(unix)]
     use std::time::Instant;
 
     const GET_USAGE: &str = include_str!("../../tests/fixtures/claude/get-usage.json");
@@ -426,6 +428,7 @@ mod tests {
         assert!(unparseable.time.is_nan());
     }
 
+    #[cfg(unix)]
     #[test]
     fn usage_roots_follow_claude_config_dir() {
         let Some(UsageSource::Jsonl { roots, .. }) = PROVIDER.usage else {
@@ -438,6 +441,7 @@ mod tests {
         assert_eq!(roots(&env), [PathBuf::from("/elsewhere/projects")]);
     }
 
+    #[cfg(unix)]
     const FAKE_CLAUDE: &str = r#"
 {RECORD_ARGS}
 /usr/bin/env > "$here/env"
@@ -447,6 +451,7 @@ printf '%s\n' 'not json' '{"type":"control_response","response":{"request_id":"i
 /bin/cat "$here/reply"
 exec /bin/sleep 10"#;
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_asks_claude_for_usage_and_nothing_else() {
         let (mut env, dir) = fake::tool(
@@ -498,6 +503,7 @@ exec /bin/sleep 10"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_callers_disable_autoupdater_wins() {
         let env = Env {
@@ -512,6 +518,7 @@ exec /bin/sleep 10"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_fails_when_rate_limits_are_unavailable() {
         let (env, dir) = fake::tool("claude", r#"/bin/cat "$here/reply"; exec /bin/sleep 10"#);
@@ -526,6 +533,7 @@ exec /bin/sleep 10"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_is_killed_at_the_timeout() {
         let (env, dir) = fake::tool("claude", r#"echo $$ > "$here/pid"; exec /bin/sleep 10"#);
@@ -545,6 +553,7 @@ exec /bin/sleep 10"#;
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_fails_without_claude() {
         let (mut env, _) = fake::tool("not-claude", "exit 0");

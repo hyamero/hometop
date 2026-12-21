@@ -1,6 +1,4 @@
 use std::collections::HashMap;
-use std::ffi::CString;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// The parts of the environment hometop reads, so tests can supply their own.
@@ -46,7 +44,10 @@ pub fn cache_dir(env: &Env) -> PathBuf {
     env.cache_home.join("hometop")
 }
 
+#[cfg(unix)]
 fn is_executable_file(path: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
     if !std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return false;
     }
@@ -57,18 +58,77 @@ fn is_executable_file(path: &Path) -> bool {
     unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
 }
 
-/// The first executable `command` on `PATH`, like a shell would run.
-pub fn which(env: &Env, command: &str) -> Option<PathBuf> {
-    which_on(&env.path, command)
+#[cfg(windows)]
+fn is_executable_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
 }
 
-/// The first executable `command` in the `:`-separated directories of `search`.
+/// The first executable `command` on `PATH`, like a shell would run.
+pub fn which(env: &Env, command: &str) -> Option<PathBuf> {
+    which_in(
+        &env.path,
+        command,
+        env.vars.get("PATHEXT").map(String::as_str),
+    )
+}
+
+/// The first executable `command` in the directories of `search`.
 pub fn which_on(search: &str, command: &str) -> Option<PathBuf> {
-    search
-        .split(':')
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| Path::new(dir).join(command))
+    which_in(search, command, process_pathext().as_deref())
+}
+
+#[cfg(unix)]
+fn process_pathext() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn process_pathext() -> Option<String> {
+    std::env::var("PATHEXT").ok()
+}
+
+/// The first executable `command` in the directories of `search`; on Windows a bare name also
+/// tries each of `pathext`'s extensions.
+pub fn which_in(search: &str, command: &str, pathext: Option<&str>) -> Option<PathBuf> {
+    let names = command_names(command, pathext);
+    std::env::split_paths(search)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| is_executable_file(candidate))
+}
+
+#[cfg(unix)]
+fn command_names(command: &str, _pathext: Option<&str>) -> Vec<String> {
+    vec![command.to_string()]
+}
+
+#[cfg(windows)]
+fn command_names(command: &str, pathext: Option<&str>) -> Vec<String> {
+    const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+    pathext_candidates(command, pathext.unwrap_or(DEFAULT_PATHEXT))
+}
+
+/// `command` alone when it already ends in one of `pathext`'s extensions (any case), else
+/// `command` with each extension appended in order.
+#[cfg(any(windows, test))]
+fn pathext_candidates(command: &str, pathext: &str) -> Vec<String> {
+    let extensions: Vec<&str> = pathext.split(';').filter(|ext| !ext.is_empty()).collect();
+    let given = Path::new(command)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str);
+    let has_one = given.is_some_and(|given| {
+        extensions.iter().any(|ext| {
+            ext.strip_prefix('.')
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(given))
+        })
+    });
+    if has_one || extensions.is_empty() {
+        return vec![command.to_string()];
+    }
+    extensions
+        .iter()
+        .map(|ext| format!("{command}{ext}"))
+        .collect()
 }
 
 pub fn exists(path: &Path) -> bool {
@@ -78,7 +138,6 @@ pub fn exists(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn env_with_path(path: &str) -> Env {
         Env {
@@ -90,8 +149,10 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn which_finds_an_executable_on_the_path() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = crate::core::test_dir("which");
         std::fs::write(dir.join("tool"), "#!/bin/sh\n").expect("write tool");
         std::fs::set_permissions(dir.join("tool"), std::fs::Permissions::from_mode(0o755))
@@ -107,6 +168,31 @@ mod tests {
         assert_eq!(which(&env, "folder"), None);
         assert!(exists(&dir.join("plain")));
         assert!(!exists(&dir.join("missing")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn which_finds_a_cmd_through_pathext() {
+        let dir = crate::core::test_dir("which");
+        std::fs::write(dir.join("tool.cmd"), "@echo off\r\n").expect("write tool");
+        std::fs::create_dir(dir.join("folder.CMD")).expect("mkdir");
+        let mut env = env_with_path(&format!(r"C:\nonexistent;;{}", dir.display()));
+        env.vars
+            .insert("PATHEXT".to_string(), ".COM;.EXE;.BAT;.CMD".to_string());
+        assert_eq!(which(&env, "tool"), Some(dir.join("tool.CMD")));
+        assert_eq!(which(&env, "tool.cmd"), Some(dir.join("tool.cmd")));
+        assert_eq!(which(&env, "missing"), None);
+        assert_eq!(which(&env, "folder"), None);
+    }
+
+    #[test]
+    fn pathext_candidates_append_each_extension_unless_one_is_given() {
+        assert_eq!(
+            pathext_candidates("claude", ".COM;.EXE;.BAT;.CMD"),
+            ["claude.COM", "claude.EXE", "claude.BAT", "claude.CMD"]
+        );
+        assert_eq!(pathext_candidates("node.exe", ".COM;.EXE"), ["node.exe"]);
+        assert_eq!(pathext_candidates("x", ""), ["x"]);
     }
 
     #[test]

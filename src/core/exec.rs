@@ -2,9 +2,8 @@
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -71,6 +70,17 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
+#[cfg(unix)]
+fn exit_signal(status: ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal()
+}
+
+#[cfg(windows)]
+fn exit_signal(_status: ExitStatus) -> Option<i32> {
+    None
+}
+
 fn text(bytes: Option<Vec<u8>>) -> String {
     bytes
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
@@ -96,7 +106,7 @@ pub fn run_in(
 /// posix_spawn, and macOS libmalloc then writes a warning from the fork to our terminal before stderr is redirected.
 pub(crate) fn program(command: &str, env: Option<&HashMap<String, String>>) -> PathBuf {
     env.and_then(|env| env.get("PATH"))
-        .filter(|_| !command.contains('/'))
+        .filter(|_| !command.chars().any(std::path::is_separator))
         .and_then(|search| crate::core::paths::which_on(search, command))
         .unwrap_or_else(|| PathBuf::from(command))
 }
@@ -177,7 +187,7 @@ fn run_with_limit(
     } else {
         Err(ExecError::Failed {
             code: status.code(),
-            signal: status.signal(),
+            signal: exit_signal(status),
             stderr: text(stderr),
         })
     }
@@ -191,11 +201,13 @@ pub fn output_or_empty(command: &str, args: &[&str], timeout: Duration) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::path::Path;
     use std::time::Instant;
 
     const SECOND: Duration = Duration::from_secs(1);
 
+    #[cfg(unix)]
     #[test]
     fn a_child_environment_names_the_program_by_its_path_on_that_path() {
         let (env, dir) = crate::providers::fake::tool("probe", "true");
@@ -208,6 +220,7 @@ mod tests {
         assert_eq!(program("probe", None), Path::new("probe"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn nonzero_exit_gives_empty() {
         assert_eq!(
@@ -237,6 +250,7 @@ mod tests {
         assert_eq!(output_or_empty("hometop-no-such-command", &[], SECOND), "");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_slow_command_is_killed_at_the_timeout() {
         let started = Instant::now();
@@ -252,6 +266,23 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_slow_command_is_killed_at_the_timeout() {
+        let started = Instant::now();
+        let result = run(
+            "cmd",
+            &["/c", "ping", "-n", "30", "127.0.0.1"],
+            Duration::from_millis(200),
+        );
+        assert!(
+            matches!(result, Err(ExecError::TimedOut { .. })),
+            "{result:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[cfg(unix)]
     #[test]
     fn run_in_gives_the_child_only_the_given_environment() {
         let env = HashMap::from([
@@ -270,6 +301,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn invalid_utf8_is_replaced() {
         assert_eq!(
@@ -278,6 +310,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn output_over_the_buffer_limit_gives_empty() {
         let result = run_with_limit(

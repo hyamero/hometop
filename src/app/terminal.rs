@@ -5,7 +5,9 @@ use std::io::{self, Write};
 use std::sync::mpsc::Sender;
 use std::thread;
 
+#[cfg(unix)]
 use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP};
+#[cfg(unix)]
 use signal_hook::iterator::Signals;
 
 use crate::event::Event;
@@ -18,6 +20,7 @@ const ENTER: &[u8] =
 
 /// `ENTER` without the kitty level, whose push `LEAVE` pops only once, and without the clear, which
 /// the renderer's full redraw does.
+#[cfg(unix)]
 const RETAKE: &[u8] = b"\x1b[?1049h\x1b[?2004h\x1b[?1007l\x1b[?1003h\x1b[?1006h";
 
 /// Ends a synchronized update a crash or signal caught in the middle of, turns the mouse off, and
@@ -30,8 +33,12 @@ pub fn enter(out: &mut impl Write) -> io::Result<()> {
     out.flush()
 }
 
+/// Whether ctrl+z gives the terminal back to the shell: Windows consoles have no job control.
+pub const SUSPENDS: bool = cfg!(unix);
+
 /// Takes the terminal again after a stop this process didn't ask for, such as SIGSTOP: the shell
 /// that ran meanwhile may have turned raw mode, the alternate screen or the mouse off.
+#[cfg(unix)]
 pub fn retake(out: &mut impl Write) -> io::Result<()> {
     crossterm::terminal::enable_raw_mode()?;
     out.write_all(RETAKE)?;
@@ -57,6 +64,7 @@ pub fn restore_on_panic() {
 }
 
 /// Who a stop reaches.
+#[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stop {
     /// The whole process group, as the tty's ^Z: run through `npx` or the npm launcher, the shell
@@ -68,6 +76,7 @@ pub enum Stop {
 }
 
 /// What the main thread does about a signal the signals thread caught.
+#[cfg(unix)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum SignalAction {
     /// Give the terminal back and exit with this status.
@@ -77,6 +86,7 @@ pub enum SignalAction {
     Resume,
 }
 
+#[cfg(unix)]
 pub fn action_for(signal: i32) -> SignalAction {
     match signal {
         SIGTSTP => SignalAction::Stop(Stop::Process),
@@ -88,6 +98,7 @@ pub fn action_for(signal: i32) -> SignalAction {
 /// Gives the terminal back and stops with SIGTSTP's default action; returns once continued, with
 /// the terminal taken again. A process the system won't stop (an orphaned process group) returns
 /// at once.
+#[cfg(unix)]
 pub fn suspend(out: &mut impl Write, whom: Stop) -> io::Result<()> {
     leave(out);
     stop(whom);
@@ -98,6 +109,7 @@ pub fn suspend(out: &mut impl Write, whom: Stop) -> io::Result<()> {
 /// reports as "suspended", and which the system skips for an orphaned group) is put in place just
 /// for this signal. The stop takes effect as the signal is sent, so the handler goes back once the
 /// process is continued.
+#[cfg(unix)]
 fn stop(whom: Stop) {
     let pid = match whom {
         Stop::Group => 0,
@@ -148,6 +160,7 @@ fn forward_input(
 
 /// The signals whose default action would exit or stop without putting the terminal back, and
 /// SIGCONT, after which whatever ran meanwhile may have changed the terminal.
+#[cfg(unix)]
 pub fn spawn_signals(tx: Sender<Event>) -> io::Result<()> {
     let mut signals = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGCONT])?;
     thread::Builder::new()
@@ -162,6 +175,13 @@ pub fn spawn_signals(tx: Sender<Event>) -> io::Result<()> {
     Ok(())
 }
 
+/// In raw mode ctrl+c arrives as a key, and a closed console ends the process, so there is no
+/// signal to wait for.
+#[cfg(windows)]
+pub fn spawn_signals(_tx: Sender<Event>) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,7 +189,7 @@ mod tests {
     #[test]
     fn a_read_error_is_sent_on_and_ends_the_input_thread() {
         let mut reads = vec![
-            Err(io::Error::from_raw_os_error(libc::EBADF)),
+            Err(io::Error::other("Bad file descriptor")),
             Ok(crossterm::event::Event::FocusGained),
         ];
         let (tx, rx) = std::sync::mpsc::channel();
@@ -183,6 +203,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn signals_exit_with_128_plus_the_signal_stop_only_this_process_or_resume() {
         let mut cases = vec![

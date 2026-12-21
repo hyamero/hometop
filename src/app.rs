@@ -45,6 +45,7 @@ use crate::wallpaper::custom::Library;
 use collectors::{
     Collectors, agents_visible, clock_delay, servers_visible, temps_wanted, wants_processes,
 };
+#[cfg(unix)]
 use terminal::{SignalAction, Stop};
 
 /// `Date.now()`: whole epoch milliseconds, which scene time and the clock are measured in.
@@ -196,7 +197,8 @@ impl Dashboard {
         let mut reaction = self.handled(|state, _| handle_key(state, key));
         reaction.stop = self.state.agents.stop_request.take();
         reaction.job = self.state.agents.job.take();
-        reaction.suspend = !reaction.redraw && matches_shortcut(key, "ctrl+z");
+        reaction.suspend =
+            terminal::SUSPENDS && !reaction.redraw && matches_shortcut(key, "ctrl+z");
         reaction
     }
 
@@ -343,6 +345,7 @@ impl App {
             Event::InputLost(why) => {
                 return Err(io::Error::other(format!("can't read the terminal: {why}")));
             }
+            #[cfg(unix)]
             Event::Signal(signal) => match terminal::action_for(signal) {
                 SignalAction::Exit(status) => return Ok(Turn::Quit(status)),
                 SignalAction::Stop(whom) => self.suspend(whom)?,
@@ -426,6 +429,7 @@ impl App {
         if reaction.quit {
             return Ok(Turn::Quit(0));
         }
+        #[cfg(unix)]
         if reaction.suspend {
             self.suspend(Stop::Group)?;
         }
@@ -511,6 +515,7 @@ impl App {
     }
 
     /// The terminal back to the shell until the process is continued.
+    #[cfg(unix)]
     fn suspend(&mut self, whom: Stop) -> io::Result<()> {
         terminal::suspend(&mut self.out, whom)?;
         self.redraw_all()
@@ -518,6 +523,7 @@ impl App {
 
     /// The whole screen drawn again at whatever size the terminal has now, as something else may
     /// have drawn on it.
+    #[cfg(unix)]
     fn redraw_all(&mut self) -> io::Result<()> {
         let (columns, rows) = crossterm::terminal::size()?;
         if self.dashboard.buf.area != Rect::new(0, 0, columns, rows) {
@@ -862,6 +868,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_exit_signal_ends_the_loop_with_128_plus_the_signal() {
         let turn = app().handle(Event::Signal(signal_hook::consts::SIGTERM));
@@ -900,6 +907,7 @@ mod tests {
         assert!(typed.quit);
     }
 
+    #[cfg(unix)]
     #[test]
     fn ctrl_c_quits_and_an_unhandled_ctrl_z_suspends() {
         let mut dashboard = open(fixture_state());
@@ -911,6 +919,20 @@ mod tests {
         );
         let suspend = dashboard.input(&key(KeyCode::Char('z'), ctrl), Instant::now());
         assert!(suspend.suspend && !suspend.quit);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ctrl_c_quits_and_ctrl_z_does_nothing() {
+        let mut dashboard = open(fixture_state());
+        let ctrl = KeyModifiers::CONTROL;
+        assert!(
+            dashboard
+                .input(&key(KeyCode::Char('c'), ctrl), Instant::now())
+                .quit
+        );
+        let suspend = dashboard.input(&key(KeyCode::Char('z'), ctrl), Instant::now());
+        assert!(!suspend.suspend && !suspend.quit);
     }
 
     #[test]

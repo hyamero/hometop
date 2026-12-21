@@ -46,9 +46,21 @@ fn git_command(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Command {
     command
 }
 
+/// The folder as git names it: macOS's temp folder is behind a link.
+#[cfg(unix)]
+fn as_git_names(dir: PathBuf) -> PathBuf {
+    fs::canonicalize(dir).unwrap()
+}
+
+/// The folder as git names it: canonicalizing would give a `\\?\` path, which git can't take.
+#[cfg(windows)]
+fn as_git_names(dir: PathBuf) -> PathBuf {
+    dir
+}
+
 /// A repo `main` with one commit, inside a fresh test folder that also holds a sibling `wt/`.
 pub fn repo(tag: &str) -> (PathBuf, PathBuf) {
-    let dir = fs::canonicalize(test_dir(tag)).unwrap();
+    let dir = as_git_names(test_dir(tag));
     let main = dir.join("main");
     fs::create_dir_all(&main).unwrap();
     git(&main, &["init", "-q"]);

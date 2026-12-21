@@ -25,6 +25,15 @@ impl<S: Signaller + ?Sized> Signaller for std::sync::Arc<S> {
 /// Sends real signals. Refuses ids at or below 1, which would reach every process or init.
 pub struct LiveSignaller;
 
+#[cfg(windows)]
+impl Signaller for LiveSignaller {
+    fn send(&self, target: &Target, _signal: Signal) -> Result<(), String> {
+        checked_id(target)?;
+        Err("stopping isn't available on Windows yet".to_string())
+    }
+}
+
+#[cfg(unix)]
 impl Signaller for LiveSignaller {
     fn send(&self, target: &Target, signal: Signal) -> Result<(), String> {
         let id = checked_id(target)?;
@@ -57,6 +66,7 @@ fn checked_id(target: &Target) -> Result<i32, String> {
     }
 }
 
+#[cfg(unix)]
 fn last_os_error_text() -> String {
     let text = std::io::Error::last_os_error().to_string();
     match text.rfind(" (os error ") {
@@ -87,8 +97,6 @@ impl Signaller for RecordingSignaller {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::process::{CommandExt, ExitStatusExt};
-    use std::process::{Child, Command, Stdio};
 
     #[test]
     fn ids_that_would_reach_everything_are_refused() {
@@ -106,17 +114,21 @@ mod tests {
         assert_eq!(checked_id(&Target::Group(i32::MAX as u32)), Ok(i32::MAX));
     }
 
-    struct Spawned(Child);
-
-    impl Drop for Spawned {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-
+    #[cfg(unix)]
     #[test]
     fn the_live_signaller_stops_a_spawned_child() {
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
+        use std::process::{Child, Command, Stdio};
+
+        struct Spawned(Child);
+
+        impl Drop for Spawned {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
         let mut child = Spawned(
             Command::new("sleep")
                 .arg("30")

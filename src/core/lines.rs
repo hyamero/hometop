@@ -5,7 +5,6 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{Read, Write};
-use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
@@ -96,7 +95,9 @@ impl fmt::Display for ReplyError {
 impl std::error::Error for ReplyError {}
 
 /// Node's `${signal ?? code}` for an exit.
+#[cfg(unix)]
 fn status_text(status: ExitStatus) -> String {
+    use std::os::unix::process::ExitStatusExt;
     const NAMES: [(i32, &str); 8] = [
         (libc::SIGHUP, "SIGHUP"),
         (libc::SIGINT, "SIGINT"),
@@ -117,7 +118,16 @@ fn status_text(status: ExitStatus) -> String {
     }
 }
 
+/// Node's `${signal ?? code}` for an exit; Windows exits carry no signal.
+#[cfg(windows)]
+fn status_text(status: ExitStatus) -> String {
+    status
+        .code()
+        .map_or_else(|| "null".to_string(), |code| code.to_string())
+}
+
 /// Blocks until `pid` has exited without reaping it, so the caller can still SIGKILL its own child safely.
+#[cfg(unix)]
 fn wait_without_reaping(pid: u32) {
     loop {
         // SAFETY: `info` is plain data for `waitid` to fill in.
@@ -134,6 +144,25 @@ fn wait_without_reaping(pid: u32) {
         {
             return;
         }
+    }
+}
+
+/// Blocks until `pid` has exited. The caller's `Child` still owns a handle to it, so the pid can't be reused
+/// meanwhile.
+#[cfg(windows)]
+fn wait_without_reaping(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    // SAFETY: the handle is checked before use and closed once the wait returns.
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            return;
+        }
+        WaitForSingleObject(process, INFINITE);
+        CloseHandle(process);
     }
 }
 
@@ -262,7 +291,9 @@ pub fn first_json_reply<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{Value, json};
+    use serde_json::Value;
+    #[cfg(unix)]
+    use serde_json::json;
 
     fn sh(script: &str, stdin_lines: &[&str], timeout: Duration) -> Request {
         Request {
@@ -317,6 +348,7 @@ mod tests {
         assert_eq!(lines, ["x", "y"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_grandchild_holding_stdout_does_not_outlast_the_timeout() {
         let started = std::time::Instant::now();
@@ -330,6 +362,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_exited_child_rejects_even_while_a_grandchild_holds_stdout() {
         let started = std::time::Instant::now();
@@ -343,6 +376,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_child_that_never_reads_stdin_does_not_block_the_writes() {
         let started = std::time::Instant::now();
@@ -356,6 +390,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn first_json_reply_resolves_with_the_first_picked_message() {
         let script = r#"echo "starting up"; echo '{"method":"x"}'; read line; echo '{"id":2,"ok":true}'; exec sleep 10"#;
@@ -366,6 +401,7 @@ mod tests {
         assert_eq!(result.expect("reply"), json!({ "id": 2, "ok": true }));
     }
 
+    #[cfg(unix)]
     #[test]
     fn first_json_reply_rejects_on_timeout_and_kills_the_child() {
         let pid_file = crate::core::test_dir("lines").join("pid");
@@ -384,6 +420,7 @@ mod tests {
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn first_json_reply_rejects_when_the_child_exits_before_a_match() {
         let result = first_json_reply(&sh("exit 1", &[], Duration::from_secs(15)), |_: &Value| {
@@ -392,6 +429,23 @@ mod tests {
         assert_eq!(
             result.expect_err("exited").to_string(),
             "/bin/sh exited (1) before answering"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn first_json_reply_rejects_with_the_exit_code_when_the_child_exits_before_a_match() {
+        let request = Request {
+            command: "cmd".to_string(),
+            args: vec!["/c".to_string(), "exit 3".to_string()],
+            env: None,
+            stdin_lines: Vec::new(),
+            timeout: Duration::from_secs(15),
+        };
+        let result = first_json_reply(&request, |_: &Value| Ok(None::<()>));
+        assert_eq!(
+            result.expect_err("exited").to_string(),
+            "cmd exited (3) before answering"
         );
     }
 
@@ -404,6 +458,7 @@ mod tests {
         assert!(first_json_reply(&request, |_: &Value| Ok(None::<()>)).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pick_error_rejects() {
         let result = first_json_reply(

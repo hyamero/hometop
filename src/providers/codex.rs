@@ -260,8 +260,10 @@ mod tests {
     use crate::core::json::parse_json;
     use crate::core::time::js_date_parse;
     use crate::core::types::{LimitWindow, TokenCounts};
+    #[cfg(unix)]
     use crate::providers::fake;
     use serde_json::json;
+    #[cfg(unix)]
     use std::time::Instant;
 
     const ROLLOUT_NAME: &str = "rollout-2026-12-03T03-14-10-abc";
@@ -457,6 +459,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     const FAKE_CODEX: &str = r#"
 {RECORD_ARGS}
 /usr/bin/env > "$here/env"
@@ -466,6 +469,7 @@ printf '%s\n' '{"id":1,"result":{}}' '{"method":"account/rateLimits/updated","id
 /bin/cat "$here/reply"
 exec /bin/sleep 10"#;
 
+    #[cfg(unix)]
     fn fake_codex(reply: &str) -> (Env, std::path::PathBuf) {
         let (env, dir) = fake::tool(
             "codex",
@@ -475,6 +479,7 @@ exec /bin/sleep 10"#;
         (env, dir)
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_asks_the_app_server_for_rate_limits_only() {
         let (mut env, dir) =
@@ -503,6 +508,7 @@ exec /bin/sleep 10"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_error_reply_rejects_with_its_json() {
         let (env, _) = fake_codex(r#"{"id":2,"error":{"message":"no","code":-1}}"#);
@@ -514,6 +520,7 @@ exec /bin/sleep 10"#;
         assert_eq!(probe(&env), Err("codex: null".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_null_message_rejects_like_a_property_read_on_null() {
         let (env, _) = fake_codex("null");
@@ -523,6 +530,7 @@ exec /bin/sleep 10"#;
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_is_killed_at_the_timeout() {
         let (env, _) = fake::tool("codex", "exec /bin/sleep 10");

@@ -73,7 +73,7 @@ fn clipboard_command(vars: &HashMap<String, String>) -> Option<Command> {
 }
 
 /// The clipboard program for the session: Wayland's, else X11's; none over SSH or a console.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn linux_clipboard(
     vars: &HashMap<String, String>,
 ) -> Option<(&'static str, &'static [&'static str])> {
@@ -167,7 +167,7 @@ fn start_opener(vars: &HashMap<String, String>, path: &str) -> bool {
 
 /// Starts `command` with no pipes for it or what it leaves running to hold, and says whether it
 /// exited well or was still running after `wait`; one still running is reaped by a thread.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn launch(vars: &HashMap<String, String>, command: &str, args: &[&str], wait: Duration) -> bool {
     let started = Command::new(crate::core::exec::program(command, Some(vars)))
         .args(args)
@@ -388,6 +388,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_launch_counts_once_it_exits_well_or_keeps_running() {
         let quick = Duration::from_millis(300);
@@ -400,6 +401,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_launch_does_not_wait_for_what_it_left_running() {
         let vars: HashMap<String, String> = std::env::vars().collect();
@@ -413,6 +415,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 
+    #[cfg(unix)]
     fn path_with(programs: &[&str]) -> String {
         use std::os::unix::fs::PermissionsExt;
         let dir = crate::core::test_dir("clipboard-path");
@@ -431,6 +434,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(unix)]
     #[test]
     fn linux_copies_with_the_sessions_clipboard_program() {
         let path = path_with(&["wl-copy", "xclip", "xsel"]);
@@ -465,6 +469,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_linux_sends_copies_through_the_terminal() {
         let job = copy_job();
@@ -489,6 +494,19 @@ mod tests {
         } else {
             assert_eq!(copy, None);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_sends_copies_through_the_terminal() {
+        let headless = vars(&[("PATH", "/nowhere")]);
+        assert_eq!(
+            terminal_copy(&copy_job(), &headless, "/h"),
+            Some(TerminalCopy {
+                escape: osc52("/h/work"),
+                done: Some("sent ~/work to the terminal's clipboard".to_string()),
+            })
+        );
     }
 
     #[cfg(target_os = "linux")]

@@ -6,8 +6,6 @@ use crate::core::types::{TokenCounts, ToolId, UsageRecord};
 use rusqlite::types::{Value as Column, ValueRef};
 use rusqlite::{Connection, OpenFlags, Row};
 use std::borrow::Cow;
-use std::ffi::OsString;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -20,7 +18,10 @@ pub const SESSION_MESSAGES_SINCE: &str = "SELECT id, session_id, time_updated, d
 
 /// A `file:` URI for `path` with `mode=ro`; `?`, `#` and `%` are escaped so SQLite reads them as part of the name.
 /// An absolute path gets an empty authority (`file://`), or a path starting `//` would be read as a host name.
+#[cfg(unix)]
 fn read_only_uri(path: &Path) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let mut uri = if path.is_absolute() {
         b"file://".to_vec()
     } else {
@@ -34,6 +35,25 @@ fn read_only_uri(path: &Path) -> PathBuf {
     }
     uri.extend(b"?mode=ro");
     PathBuf::from(OsString::from_vec(uri))
+}
+
+/// The same URI for SQLite on Windows, which wants `/` separators and `file:///C:/…` for a drive.
+#[cfg(windows)]
+fn read_only_uri(path: &Path) -> PathBuf {
+    let mut uri = String::from(if path.is_absolute() {
+        "file:///"
+    } else {
+        "file:"
+    });
+    for character in path.to_string_lossy().chars() {
+        match character {
+            '?' | '#' | '%' => uri.push_str(&format!("%{:02X}", u32::from(character))),
+            '\\' => uri.push('/'),
+            _ => uri.push(character),
+        }
+    }
+    uri.push_str("?mode=ro");
+    PathBuf::from(uri)
 }
 
 /// A connection [`open_read_only`] made; nothing else can build one, so a writable connection can't be read from.
@@ -675,6 +695,17 @@ mod tests {
         assert!(!missing.exists());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn open_read_only_takes_paths_with_uri_characters() {
+        let dir = crate::core::test_dir("oc-uri").join("a#b%41 d");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::copy(make_db("oc-uri-source"), dir.join("opencode.db")).expect("copy");
+        let db = open_read_only(&dir.join("opencode.db")).expect("open");
+        assert_eq!(read_opencode(&db, 0.0).records.len(), 1);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn open_read_only_takes_paths_with_uri_characters_or_two_leading_slashes() {
         let dir = crate::core::test_dir("oc-uri").join("a?b#c%41 d");

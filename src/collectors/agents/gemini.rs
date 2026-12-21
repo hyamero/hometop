@@ -16,7 +16,6 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 const ENTRY_POINT: &str = "gemini-cli/dist/index.js";
@@ -49,9 +48,7 @@ impl GeminiTracker {
         let mut sessions = Vec::new();
         let mut seen = HashSet::new();
         for (proc, cwd) in running {
-            let chats = tmp
-                .join(sha256_hex(cwd.as_os_str().as_bytes()))
-                .join("chats");
+            let chats = tmp.join(project_hash(&cwd)).join("chats");
             let Some(path) = newest_chat(&chats, proc.start_ms) else {
                 continue;
             };
@@ -72,6 +69,19 @@ impl GeminiTracker {
 
 /// Only the program a process runs counts: a `gemini` binary, or the script `node` is given,
 /// which is the first argument after the interpreter that isn't an option.
+/// The name of a project's folder under `tmp`: the sha256 of its cwd.
+#[cfg(unix)]
+fn project_hash(cwd: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    sha256_hex(cwd.as_os_str().as_bytes())
+}
+
+/// The name of a project's folder under `tmp`: the sha256 of its cwd's UTF-8.
+#[cfg(windows)]
+fn project_hash(cwd: &Path) -> String {
+    sha256_hex(cwd.to_string_lossy().as_bytes())
+}
+
 fn runs_gemini(proc: &ProcInfo, args: &[String], cwd: &Path) -> bool {
     match proc.name.as_str() {
         "gemini" => args.first().is_some_and(|program| is_named_gemini(program)),
@@ -798,6 +808,7 @@ mod tests {
         assert_eq!(session.id, "gemini:5e1f0000-0000-4000-8000-000000000002");
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_the_program_a_process_runs_makes_it_gemini() {
         let env = home("gemini-program");

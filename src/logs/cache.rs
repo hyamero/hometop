@@ -170,7 +170,8 @@ pub(crate) fn write_atomically(
     name: &str,
     write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
 ) -> Result<(), String> {
-    fs::create_dir_all(dir).map_err(|error| node_error(&error, "mkdir", &[dir]))?;
+    fs::create_dir_all(dir)
+        .map_err(|error| node_error(&mkdir_error(error, dir), "mkdir", &[dir]))?;
     let path = dir.join(name);
     let mut temporary = path.clone().into_os_string();
     temporary.push(format!(".{}.tmp", std::process::id()));
@@ -191,6 +192,22 @@ pub(crate) fn write_atomically(
     saved
 }
 
+#[cfg(unix)]
+fn mkdir_error(error: io::Error, _dir: &Path) -> io::Error {
+    error
+}
+
+/// Node's recursive mkdir says ENOTDIR when an ancestor is a file, which Windows reports as
+/// already existing.
+#[cfg(windows)]
+fn mkdir_error(error: io::Error, dir: &Path) -> io::Error {
+    if error.kind() == io::ErrorKind::AlreadyExists && !dir.exists() {
+        io::Error::from_raw_os_error(win32::ERROR_DIRECTORY.cast_signed())
+    } else {
+        error
+    }
+}
+
 /// Node's `${code}: ${description}, ${syscall} '${path}'` (and ` -> '${dest}'`), with libuv's descriptions.
 pub(crate) fn node_error(error: &io::Error, syscall: &str, paths: &[&Path]) -> String {
     let Some((code, description)) = error.raw_os_error().and_then(uv_error) else {
@@ -208,6 +225,48 @@ pub(crate) fn node_error(error: &io::Error, syscall: &str, paths: &[&Path]) -> S
     message
 }
 
+#[cfg(windows)]
+pub(crate) fn uv_error(code: i32) -> Option<(&'static str, &'static str)> {
+    uv_error_windows(code.cast_unsigned())
+}
+
+/// The Win32 error codes libuv gives a name.
+#[cfg(any(windows, test))]
+mod win32 {
+    pub const ERROR_FILE_NOT_FOUND: u32 = 2;
+    pub const ERROR_PATH_NOT_FOUND: u32 = 3;
+    pub const ERROR_TOO_MANY_OPEN_FILES: u32 = 4;
+    pub const ERROR_ACCESS_DENIED: u32 = 5;
+    pub const ERROR_WRITE_PROTECT: u32 = 19;
+    pub const ERROR_SHARING_VIOLATION: u32 = 32;
+    pub const ERROR_LOCK_VIOLATION: u32 = 33;
+    pub const ERROR_HANDLE_DISK_FULL: u32 = 39;
+    pub const ERROR_FILE_EXISTS: u32 = 80;
+    pub const ERROR_DISK_FULL: u32 = 112;
+    pub const ERROR_ALREADY_EXISTS: u32 = 183;
+    pub const ERROR_FILENAME_EXCED_RANGE: u32 = 206;
+    pub const ERROR_DIRECTORY: u32 = 267;
+}
+
+/// The libuv name and description for the Win32 error codes libuv maps to one.
+#[cfg(any(windows, test))]
+fn uv_error_windows(code: u32) -> Option<(&'static str, &'static str)> {
+    use win32::*;
+    Some(match code {
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => ("ENOENT", "no such file or directory"),
+        ERROR_ACCESS_DENIED => ("EPERM", "operation not permitted"),
+        ERROR_FILE_EXISTS | ERROR_ALREADY_EXISTS => ("EEXIST", "file already exists"),
+        ERROR_DISK_FULL | ERROR_HANDLE_DISK_FULL => ("ENOSPC", "no space left on device"),
+        ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION => ("EBUSY", "resource busy or locked"),
+        ERROR_WRITE_PROTECT => ("EROFS", "read-only file system"),
+        ERROR_TOO_MANY_OPEN_FILES => ("EMFILE", "too many open files"),
+        ERROR_FILENAME_EXCED_RANGE => ("ENAMETOOLONG", "name too long"),
+        ERROR_DIRECTORY => ("ENOTDIR", "not a directory"),
+        _ => return None,
+    })
+}
+
+#[cfg(unix)]
 pub(crate) fn uv_error(errno: i32) -> Option<(&'static str, &'static str)> {
     Some(match errno {
         libc::EACCES => ("EACCES", "permission denied"),
@@ -373,6 +432,23 @@ mod tests {
 
     fn temp_dir() -> std::path::PathBuf {
         crate::core::test_dir("cache")
+    }
+
+    #[test]
+    fn uv_error_windows_names_win32_codes_as_libuv_does() {
+        assert_eq!(
+            uv_error_windows(2),
+            Some(("ENOENT", "no such file or directory"))
+        );
+        assert_eq!(
+            uv_error_windows(5),
+            Some(("EPERM", "operation not permitted"))
+        );
+        assert_eq!(
+            uv_error_windows(32),
+            Some(("EBUSY", "resource busy or locked"))
+        );
+        assert_eq!(uv_error_windows(9999), None);
     }
 
     fn write(dir: &Path, name: &str, text: &str) {

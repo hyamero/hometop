@@ -603,6 +603,7 @@ mod tests {
         assert_eq!(session.id, "opencode:ses_new");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_session_in_a_symlinked_folder_matches_the_real_folder() {
         let env = home("oc-symlink");

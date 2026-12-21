@@ -21,6 +21,7 @@ pub trait Zone {
 /// The zone `localtime_r` uses: `TZ`, else `/etc/localtime`.
 pub struct SystemZone;
 
+#[cfg(unix)]
 impl Zone for SystemZone {
     fn offset_ms(&self, utc_ms: f64) -> f64 {
         let seconds = (utc_ms / 1000.0).floor() as i64;
@@ -33,6 +34,13 @@ impl Zone for SystemZone {
                 tm.tm_gmtoff as f64 * 1000.0
             }
         }
+    }
+}
+
+#[cfg(windows)]
+impl Zone for SystemZone {
+    fn offset_ms(&self, _utc_ms: f64) -> f64 {
+        0.0
     }
 }
 

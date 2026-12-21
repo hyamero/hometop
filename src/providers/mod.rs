@@ -137,7 +137,7 @@ fn non_empty(text: Option<&str>) -> Option<&str> {
     text.filter(|text| !text.is_empty())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) mod fake {
     use crate::core::paths::Env;
     use std::collections::HashMap;
@@ -212,9 +212,22 @@ mod tests {
         assert_eq!(detect_tools(&env), [ToolId::Codex, ToolId::Opencode]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn detect_tools_finds_tools_on_the_path() {
         let (mut env, _) = fake::tool("gh", "exit 0");
+        assert_eq!(detect_tools(&env), [ToolId::Copilot]);
+        env.path = String::new();
+        assert!(detect_tools(&env).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn detect_tools_finds_tools_on_the_path_through_pathext() {
+        let mut env = temp_env();
+        let bin = crate::core::test_dir("providers-bin");
+        std::fs::write(bin.join("gh.exe"), "").expect("write gh");
+        env.path = bin.display().to_string();
         assert_eq!(detect_tools(&env), [ToolId::Copilot]);
         env.path = String::new();
         assert!(detect_tools(&env).is_empty());

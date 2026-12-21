@@ -253,9 +253,11 @@ pub fn save_calendar_cache(dir: &Path, value: &CachedCalendar) -> Result<(), Str
 mod tests {
     use super::*;
     use crate::core::paths::Env;
+    #[cfg(unix)]
     use crate::providers::fake;
     use serde_json::json;
     use std::path::PathBuf;
+    #[cfg(unix)]
     use std::time::Instant;
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/github/calendar.json");
@@ -401,6 +403,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn gh_is_asked_with_the_same_query_as_0_1_0() {
         let (env, dir) = fake::tool(
@@ -417,6 +420,7 @@ mod tests {
         assert_eq!(FETCH_TIMEOUT, Duration::from_secs(15));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_signed_out_gh_says_how_to_sign_in() {
         let (env, _) = fake::tool(
@@ -441,6 +445,7 @@ mod tests {
         assert_eq!(fetch(&env), Err("gh not installed".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn other_gh_failures_show_the_first_line_of_stderr() {
         let (env, _) = fake::tool(
@@ -452,6 +457,7 @@ mod tests {
         assert_eq!(fetch(&env), Err("padded".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_silent_failure_names_the_exit_code() {
         let (env, _) = fake::tool("gh", "exit 7");
@@ -460,6 +466,7 @@ mod tests {
         assert_eq!(fetch(&env), Err("gh exited with null".to_string()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_slow_gh_is_killed_at_the_timeout() {
         let (env, _) = fake::tool("gh", "exec /bin/sleep 10");
@@ -469,6 +476,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_reply_that_is_not_json_or_has_no_calendar_is_an_error() {
         let (env, _) = fake::tool("gh", "echo 'oops'");
@@ -486,6 +494,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn gh_runs_with_the_environment_it_was_given() {
         let (env, dir) = fake::tool("gh", "/usr/bin/env > \"$here/env\"\necho '{}'");

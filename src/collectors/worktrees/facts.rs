@@ -379,6 +379,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_reflog_that_is_not_a_file_is_not_read() {
         let (main, path) = with_worktree("facts-fifo");
@@ -490,8 +491,7 @@ mod tests {
             format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
         )
         .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        make_executable(&script);
         git(
             &main,
             &["config", "core.fsmonitor", &script.to_string_lossy()],
@@ -501,6 +501,16 @@ mod tests {
         assert!(!marker.exists(), "the repo's fsmonitor ran");
     }
 
+    #[cfg(unix)]
+    fn make_executable(script: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Git for Windows runs a hook or filter script by its `#!` line.
+    #[cfg(windows)]
+    fn make_executable(_script: &Path) {}
+
     fn evil_filter(main: &Path, path: &Path) -> PathBuf {
         let marker = main.parent().unwrap().join("filtered");
         let script = main.parent().unwrap().join("filter.sh");
@@ -509,8 +519,7 @@ mod tests {
             format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display()),
         )
         .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        make_executable(&script);
         fs::write(path.join(".gitattributes"), "* filter=evil\n").unwrap();
         git(path, &["add", ".gitattributes"]);
         git(path, &["commit", "-q", "-m", "attributes"]);
@@ -556,8 +565,7 @@ mod tests {
             format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
         )
         .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        make_executable(&script);
         for (key, value) in [
             ("core.repositoryformatversion", "1"),
             ("extensions.partialClone", "origin"),

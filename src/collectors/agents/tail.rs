@@ -165,7 +165,6 @@ fn path_stats(path: &std::path::Path) -> io::Result<FileStats> {
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     fn tail_of(tag: &str, contents: &[u8]) -> (LogTail, PathBuf) {
         let path = crate::core::test_dir(tag).join("session.jsonl");
@@ -244,8 +243,10 @@ mod tests {
         assert_eq!(lines[2], "{\"b\":2}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_unchanged_file_is_not_reopened() {
+        use std::os::unix::fs::PermissionsExt;
         let (mut tail, path) = tail_of("tail-unchanged", b"one\n");
         read(&mut tail);
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();

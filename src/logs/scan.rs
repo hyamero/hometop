@@ -9,7 +9,6 @@ use memchr::memmem;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -27,13 +26,42 @@ pub struct FileStats {
 }
 
 /// A regular file's stats, following symlinks.
+#[cfg(unix)]
 pub fn stat_file(path: &str) -> Option<FileStats> {
+    use std::os::unix::fs::MetadataExt;
     let metadata = fs::metadata(path).ok()?;
     metadata.is_file().then(|| FileStats {
         size: metadata.size(),
         mtime_ms: metadata.mtime() as f64 * 1e3 + metadata.mtime_nsec() as f64 / 1e6,
         ino: metadata.ino() as f64,
     })
+}
+
+/// A regular file's stats, following symlinks. `ino` is 0: std's file index APIs are unstable, so
+/// a cursor rests on size and mtime alone.
+#[cfg(windows)]
+pub fn stat_file(path: &str) -> Option<FileStats> {
+    let metadata = fs::metadata(path).ok()?;
+    let since_epoch = metadata
+        .modified()
+        .ok()
+        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+        .unwrap_or_default();
+    metadata.is_file().then(|| FileStats {
+        size: metadata.len(),
+        mtime_ms: since_epoch.as_secs() as f64 * 1e3 + f64::from(since_epoch.subsec_nanos()) / 1e6,
+        ino: 0.0,
+    })
+}
+
+#[cfg(unix)]
+fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buffer, offset)
+}
+
+#[cfg(windows)]
+fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buffer, offset)
 }
 
 struct Listed {
@@ -217,7 +245,7 @@ impl Scan<'_> {
             if buffer.len() < carried + want {
                 buffer.resize(carried + want, 0);
             }
-            let read = file.read_at(&mut buffer[carried..carried + want], position)?;
+            let read = read_at(&file, &mut buffer[carried..carried + want], position)?;
             if read == 0 {
                 break;
             }
@@ -411,9 +439,12 @@ pub fn scan_all(
 mod tests {
     use super::*;
     use crate::core::types::ToolId;
+    #[cfg(unix)]
     use crate::logs::cache::{FILE_NAME, save_cache};
     use crate::logs::testing::*;
+    #[cfg(unix)]
     use serde_json::Value;
+    #[cfg(unix)]
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::sync::atomic::Ordering;
 
@@ -601,6 +632,7 @@ mod tests {
     }
 
     /// The order Node 24 listed this tree in (`readdir(root, { recursive: true })`).
+    #[cfg(unix)]
     #[test]
     fn walk_order_matches_node() {
         let root = crate::core::test_dir("walk");
@@ -654,6 +686,7 @@ mod tests {
         assert!(walk(&root.join("a.jsonl")).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn unreadable_subdir_empties_root() {
         let root = crate::core::test_dir("walk-locked");
@@ -672,7 +705,12 @@ mod tests {
     #[test]
     fn a_file_that_disappears_loses_its_cursor() {
         let Fresh { env, mut cache, .. } = fresh_scan();
-        let path = env.home.join(".claude/projects/p2/b.jsonl");
+        let path = env
+            .home
+            .join(".claude")
+            .join("projects")
+            .join("p2")
+            .join("b.jsonl");
         assert!(cache.files.contains_key(&key(&path)));
         std::fs::remove_file(&path).expect("remove");
         assert_eq!(scan(&env, &mut cache), Some(false));
@@ -699,6 +737,7 @@ mod tests {
 
     /// The home the logs golden was recorded from: the scan tests' fixture home plus
     /// `tests/fixtures/logs` (see tests/golden/README.md).
+    #[cfg(unix)]
     fn golden_home() -> Env {
         fn copy_tree(from: &Path, to: &Path) {
             for entry in std::fs::read_dir(from).expect("read fixture dir") {
@@ -725,6 +764,7 @@ mod tests {
 
     /// The index 0.1.0 saved after scanning the same home: walk order, dedup, NaN days, lossy lines, partial lines,
     /// symlinked projects, tied Codex limits and the OpenCode cursor all show in it.
+    #[cfg(unix)]
     #[test]
     fn scan_matches_0_1_0() {
         let env = golden_home();

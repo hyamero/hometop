@@ -6,7 +6,6 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, Metadata};
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -126,9 +125,7 @@ pub fn scripts(dir: &Path) -> Vec<PathBuf> {
 /// The script at `path`, if it is a regular file, or a link to one. Opened without blocking, so a
 /// FIFO named like a script cannot hold up the scan.
 fn open_script(path: &Path) -> Result<(File, Version), String> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
+    let file = script_options()
         .open(path)
         .map_err(|error| format!("can't open it: {error}"))?;
     let meta = file
@@ -140,6 +137,21 @@ fn open_script(path: &Path) -> Result<(File, Version), String> {
         .modified()
         .map_err(|error| format!("can't read when it changed: {error}"))?;
     Ok((file, (script_id(path), modified)))
+}
+
+#[cfg(unix)]
+fn script_options() -> std::fs::OpenOptions {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = File::options();
+    options.read(true).custom_flags(libc::O_NONBLOCK);
+    options
+}
+
+#[cfg(windows)]
+fn script_options() -> std::fs::OpenOptions {
+    let mut options = File::options();
+    options.read(true);
+    options
 }
 
 fn read_script(file: File) -> Result<Vec<u8>, String> {
@@ -1007,6 +1019,7 @@ pub(crate) mod tests {
         assert_eq!(canvas.pixels, [7]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_fifo_a_device_and_an_oversized_file_are_left_out() {
         let dir = crate::core::test_dir("wallpaper");

@@ -29,6 +29,7 @@ pub struct Own {
 }
 
 impl Own {
+    #[cfg(unix)]
     pub fn current() -> Own {
         // SAFETY: these calls take no arguments and cannot fail.
         unsafe {
@@ -37,6 +38,17 @@ impl Own {
                 pgid: libc::getpgrp() as u32,
                 uid: libc::getuid(),
             }
+        }
+    }
+
+    /// Its own group, with no user id, until the Windows process reader gives them.
+    #[cfg(windows)]
+    pub fn current() -> Own {
+        let pid = std::process::id();
+        Own {
+            pid,
+            pgid: pid,
+            uid: 0,
         }
     }
 }

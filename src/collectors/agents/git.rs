@@ -143,6 +143,7 @@ mod tests {
         assert_eq!(branch(&plain), None);
     }
 
+    #[cfg(unix)]
     fn make_fifo(path: &Path) {
         use std::os::unix::ffi::OsStrExt;
         let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
@@ -150,6 +151,7 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_fifo_named_git_is_not_a_repository_and_does_not_block() {
         let outer = test_dir("git-fifo");
@@ -180,6 +182,7 @@ mod tests {
         assert_eq!(root(&repo), Some(repo));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_fifo_named_git_is_not_a_repo() {
         let dir = test_dir("git-root-fifo");

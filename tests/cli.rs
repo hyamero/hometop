@@ -29,6 +29,7 @@ fn says_plainly_when_there_is_no_terminal() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn says_plainly_when_its_input_is_not_a_terminal() {
     use std::os::fd::{FromRawFd, OwnedFd};
@@ -175,7 +176,7 @@ fn a_mistake_exits_2_and_points_at_help() {
 #[test]
 fn an_agent_can_make_check_look_at_and_pick_a_wallpaper_through_pipes() {
     let sandbox = Sandbox::new("wallpaper");
-    let config = sandbox.0.join("config/hometop");
+    let config = sandbox.0.join("config").join("hometop");
     assert_eq!(
         sandbox.stdout(&["config", "path"]),
         format!("{}\n", config.join("config.json").display())

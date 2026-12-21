@@ -31,7 +31,11 @@ pub(crate) mod testing {
     }
 
     pub fn claude_file(env: &Env) -> PathBuf {
-        env.home.join(".claude/projects/p1/a.jsonl")
+        env.home
+            .join(".claude")
+            .join("projects")
+            .join("p1")
+            .join("a.jsonl")
     }
 
     pub fn fixture_home() -> Env {

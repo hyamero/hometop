@@ -41,7 +41,7 @@ pub struct Readers {
 impl Readers {
     pub fn new() -> Self {
         Self {
-            disk_io: DiskIoReader::default(),
+            disk_io: DiskIoReader,
         }
     }
 
