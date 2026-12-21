@@ -212,10 +212,10 @@ pub fn first_json_reply<T>(
     mut pick: impl FnMut(&Value) -> Result<Option<T>, String>,
 ) -> Result<T, ReplyError> {
     let deadline = Instant::now() + request.timeout;
-    let mut command = Command::new(crate::core::exec::program(
-        &request.command,
-        request.env.as_ref(),
-    ));
+    let mut command = Command::new(
+        crate::core::exec::program(&request.command, request.env.as_ref())
+            .map_err(ReplyError::Spawn)?,
+    );
     command
         .args(&request.args)
         .stdin(Stdio::piped())

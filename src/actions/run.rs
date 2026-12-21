@@ -67,7 +67,7 @@ fn clipboard_command(_vars: &HashMap<String, String>) -> Option<Command> {
 #[cfg(target_os = "linux")]
 fn clipboard_command(vars: &HashMap<String, String>) -> Option<Command> {
     let (name, args) = linux_clipboard(vars)?;
-    let mut command = Command::new(crate::core::exec::program(name, Some(vars)));
+    let mut command = Command::new(crate::core::exec::program(name, Some(vars)).ok()?);
     command.args(args).env_clear().envs(vars);
     Some(command)
 }
@@ -169,7 +169,10 @@ fn start_opener(vars: &HashMap<String, String>, path: &str) -> bool {
 /// exited well or was still running after `wait`; one still running is reaped by a thread.
 #[cfg(any(target_os = "linux", all(test, unix)))]
 fn launch(vars: &HashMap<String, String>, command: &str, args: &[&str], wait: Duration) -> bool {
-    let started = Command::new(crate::core::exec::program(command, Some(vars)))
+    let Ok(program) = crate::core::exec::program(command, Some(vars)) else {
+        return false;
+    };
+    let started = Command::new(program)
         .args(args)
         .env_clear()
         .envs(vars)

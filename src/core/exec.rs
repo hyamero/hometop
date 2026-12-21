@@ -104,11 +104,43 @@ pub fn run_in(
 
 /// `command` as the child runs it. A bare name looked up on a child's own `PATH` makes std fork rather than
 /// posix_spawn, and macOS libmalloc then writes a warning from the fork to our terminal before stderr is redirected.
-pub(crate) fn program(command: &str, env: Option<&HashMap<String, String>>) -> PathBuf {
-    env.and_then(|env| env.get("PATH"))
+#[cfg(unix)]
+pub(crate) fn program(
+    command: &str,
+    env: Option<&HashMap<String, String>>,
+) -> std::io::Result<PathBuf> {
+    Ok(env
+        .and_then(|env| env.get("PATH"))
         .filter(|_| !command.chars().any(std::path::is_separator))
         .and_then(|search| crate::core::paths::which_on(search, command))
-        .unwrap_or_else(|| PathBuf::from(command))
+        .unwrap_or_else(|| PathBuf::from(command)))
+}
+
+/// `command` as the child runs it: a bare name given a child environment is looked up on that
+/// environment's `PATH` alone, as Windows would also look in our own `PATH` and its own folders.
+#[cfg(windows)]
+pub(crate) fn program(
+    command: &str,
+    env: Option<&HashMap<String, String>>,
+) -> std::io::Result<PathBuf> {
+    use crate::core::paths::{env_var, which_in};
+    match env {
+        Some(env) if !command.chars().any(std::path::is_separator) => which_in(
+            env_var(env, "PATH").unwrap_or_default(),
+            command,
+            env_var(env, "PATHEXT"),
+        )
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound)),
+        _ => Ok(PathBuf::from(command)),
+    }
+}
+
+fn spawn_error(error: std::io::Error) -> ExecError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        ExecError::NotFound
+    } else {
+        ExecError::Spawn(error)
+    }
 }
 
 fn run_with_limit(
@@ -119,7 +151,7 @@ fn run_with_limit(
     limit: usize,
 ) -> Result<String, ExecError> {
     let deadline = Instant::now() + timeout;
-    let mut command_line = Command::new(program(command, env));
+    let mut command_line = Command::new(program(command, env).map_err(spawn_error)?);
     command_line
         .args(args)
         .stdin(Stdio::piped())
@@ -128,13 +160,7 @@ fn run_with_limit(
     if let Some(env) = env {
         command_line.env_clear().envs(env);
     }
-    let mut child = command_line.spawn().map_err(|error| {
-        if error.kind() == std::io::ErrorKind::NotFound {
-            ExecError::NotFound
-        } else {
-            ExecError::Spawn(error)
-        }
-    })?;
+    let mut child = command_line.spawn().map_err(spawn_error)?;
     // execFile leaves the child's stdin an open pipe; a command that reads it waits rather than seeing EOF.
     let stdin = child.stdin.take();
     let (sender, receiver) = mpsc::channel();
@@ -211,6 +237,7 @@ mod tests {
     #[test]
     fn a_child_environment_names_the_program_by_its_path_on_that_path() {
         let (env, dir) = crate::providers::fake::tool("probe", "true");
+        let program = |command, env| program(command, env).expect("a program");
         assert_eq!(program("probe", Some(&env.vars)), dir.join("probe"));
         assert_eq!(
             program("/bin/echo", Some(&env.vars)),
@@ -218,6 +245,27 @@ mod tests {
         );
         assert_eq!(program("missing", Some(&env.vars)), Path::new("missing"));
         assert_eq!(program("probe", None), Path::new("probe"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_child_environment_alone_chooses_the_program() {
+        let dir = crate::core::test_dir("exec-program");
+        std::fs::write(dir.join("probe.cmd"), "@exit /b 0\r\n").expect("write probe");
+        let env = HashMap::from([("Path".to_string(), dir.display().to_string())]);
+        assert_eq!(
+            program("probe", Some(&env)).expect("probe"),
+            dir.join("probe.CMD")
+        );
+        assert_eq!(
+            program("cmd", Some(&env)).map_err(|error| error.kind()),
+            Err(std::io::ErrorKind::NotFound)
+        );
+        assert!(matches!(
+            run_in(&env, "cmd", &["/c", "exit"], SECOND * 5),
+            Err(ExecError::NotFound)
+        ));
+        assert_eq!(program("cmd", None).expect("cmd"), PathBuf::from("cmd"));
     }
 
     #[cfg(unix)]

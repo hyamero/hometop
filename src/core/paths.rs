@@ -32,12 +32,30 @@ fn env_from(home: PathBuf, vars: HashMap<String, String>) -> Env {
             .map(PathBuf::from)
     };
     Env {
-        path: vars.get("PATH").cloned().unwrap_or_default(),
+        path: env_var(&vars, "PATH").unwrap_or_default().to_string(),
         cache_home: dir("XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache")),
         data_home: dir("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local").join("share")),
         home,
         vars,
     }
+}
+
+/// The variable `key` in `vars`.
+#[cfg(unix)]
+pub fn env_var<'a>(vars: &'a HashMap<String, String>, key: &str) -> Option<&'a str> {
+    vars.get(key).map(String::as_str)
+}
+
+/// The variable `key` in `vars`, in any case: Windows names `PATH` `Path`.
+#[cfg(windows)]
+pub fn env_var<'a>(vars: &'a HashMap<String, String>, key: &str) -> Option<&'a str> {
+    vars.get(key)
+        .or_else(|| {
+            vars.iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(key))
+                .map(|(_, value)| value)
+        })
+        .map(String::as_str)
 }
 
 pub fn cache_dir(env: &Env) -> PathBuf {
@@ -65,11 +83,7 @@ fn is_executable_file(path: &Path) -> bool {
 
 /// The first executable `command` on `PATH`, like a shell would run.
 pub fn which(env: &Env, command: &str) -> Option<PathBuf> {
-    which_in(
-        &env.path,
-        command,
-        env.vars.get("PATHEXT").map(String::as_str),
-    )
+    which_in(&env.path, command, env_var(&env.vars, "PATHEXT"))
 }
 
 /// The first executable `command` in the directories of `search`.
@@ -193,6 +207,22 @@ mod tests {
         );
         assert_eq!(pathext_candidates("node.exe", ".COM;.EXE"), ["node.exe"]);
         assert_eq!(pathext_candidates("x", ""), ["x"]);
+    }
+
+    #[test]
+    fn a_path_named_in_another_case_counts_only_on_windows() {
+        let vars = HashMap::from([
+            ("Path".to_string(), "/bin".to_string()),
+            ("PathExt".to_string(), ".EXE".to_string()),
+        ]);
+        let found = if cfg!(windows) { Some("/bin") } else { None };
+        assert_eq!(
+            env_from(PathBuf::from("/h"), vars.clone()).path,
+            found.unwrap_or("")
+        );
+        assert_eq!(env_var(&vars, "PATH"), found);
+        assert_eq!(env_var(&vars, "PATHEXT").is_some(), cfg!(windows));
+        assert_eq!(env_var(&vars, "Path"), Some("/bin"));
     }
 
     #[test]
