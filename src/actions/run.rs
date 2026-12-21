@@ -145,11 +145,30 @@ fn start_opener(vars: &HashMap<String, String>, path: &str) -> bool {
 }
 
 #[cfg(windows)]
-const OPENER: &str = "explorer";
+const OPENER: &str = "explorer.exe";
 
+/// Explorer takes backslashes only.
 #[cfg(windows)]
-fn start_opener(_vars: &HashMap<String, String>, _path: &str) -> bool {
-    false
+fn open_args(path: &str) -> Vec<String> {
+    vec![crate::core::paths::git_path(path).display().to_string()]
+}
+
+/// Explorer exits with status 1 even when it opened the folder, so it counts once it has started.
+#[cfg(windows)]
+fn start_opener(_vars: &HashMap<String, String>, path: &str) -> bool {
+    let started = Command::new(OPENER)
+        .args(open_args(path))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = started else {
+        return false;
+    };
+    let _ = std::thread::Builder::new()
+        .name("reaper".to_string())
+        .spawn(move || child.wait());
+    true
 }
 
 #[cfg(target_os = "linux")]
@@ -526,6 +545,22 @@ mod tests {
         assert_eq!(
             run_job(&copy_job(), &desktop, "/h"),
             Ok("sent ~/work to the terminal's clipboard".to_string())
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn explorer_gets_the_folder_as_one_windows_path() {
+        assert_eq!(open_args(r"C:\Users\u\work"), [r"C:\Users\u\work"]);
+        assert_eq!(open_args("C:/Users/u/work"), [r"C:\Users\u\work"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_says_jumping_is_not_available() {
+        assert_eq!(
+            jump(&HashMap::new(), std::process::id()),
+            Err("jumping to a terminal isn't available on Windows".to_string())
         );
     }
 
