@@ -11,6 +11,8 @@ const UNIX_REFUSED: &[u32] = &[0, 1];
 /// The idle process and the System process.
 #[cfg(any(windows, test))]
 const WINDOWS_REFUSED: &[u32] = &[0, 4];
+#[cfg(any(windows, test))]
+const STILL_ACTIVE: u32 = 259;
 #[cfg(unix)]
 const REFUSED: &[u32] = UNIX_REFUSED;
 #[cfg(windows)]
@@ -38,7 +40,8 @@ impl<S: Signaller + ?Sized> Signaller for std::sync::Arc<S> {
     }
 }
 
-/// Sends real signals. Refuses ids at or below 1, which would reach every process or init.
+/// Sends real signals. Refuses the ids in `REFUSED` (0 and init on Unix, 0 and System on Windows),
+/// and on Windows hometop's own pid and any group that holds it.
 pub struct LiveSignaller;
 
 #[cfg(windows)]
@@ -49,7 +52,7 @@ impl Signaller for LiveSignaller {
         let own = std::process::id();
         match target {
             Target::Pid(_) if id == own => Err(format!("refusing to signal {id}")),
-            Target::Pid(_) => terminate(id).map_err(|error| error_text(&error)),
+            Target::Pid(_) => terminate(id, 0.0).map_err(|error| error_text(&error)),
             Target::Group(_) => {
                 use crate::core::procinfo::{LiveProcesses, ProcessTable};
                 stop_all(&stop_plan(&LiveProcesses.list(), own, id)?)
@@ -67,26 +70,71 @@ pub(crate) fn stop_tree(root: u32) {
     }
 }
 
-/// The ids to terminate for the group at `root`, children first; the whole stop is refused when it
-/// would take `own`, since a job root here can be the terminal hometop runs in.
+/// A process to terminate and when it started in the snapshot, 0 when that was unknown.
 #[cfg(any(windows, test))]
-fn stop_plan(list: &[ProcInfo], own: u32, root: u32) -> Result<Vec<u32>, String> {
+type Planned = (u32, f64);
+
+/// What to terminate for the group at `root`, children first. The whole stop is refused when it
+/// would take `own`, or when `root` is one of `own`'s ancestors by raw parent ids: a job root here
+/// can be the terminal hometop runs in, and a broken start-time link must not hide that.
+#[cfg(any(windows, test))]
+fn stop_plan(list: &[ProcInfo], own: u32, root: u32) -> Result<Vec<Planned>, String> {
     let order = tree_order(list, root);
-    if order.contains(&own) {
-        Err(format!("refusing to stop {root}: it holds hometop itself"))
-    } else {
-        Ok(order)
+    if order.contains(&own) || is_ancestor_of(list, root, own) {
+        return Err(format!("refusing to stop {root}: it holds hometop itself"));
     }
+    Ok(order
+        .into_iter()
+        .map(|pid| {
+            let start_ms = list
+                .iter()
+                .find(|proc| proc.pid == pid)
+                .map_or(0.0, |proc| proc.start_ms);
+            (pid, start_ms)
+        })
+        .collect())
+}
+
+#[cfg(any(windows, test))]
+fn is_ancestor_of(list: &[ProcInfo], ancestor: u32, pid: u32) -> bool {
+    let mut seen = std::collections::HashSet::from([pid]);
+    let mut at = pid;
+    while let Some(proc) = list.iter().find(|proc| proc.pid == at) {
+        if proc.ppid == ancestor {
+            return true;
+        }
+        at = proc.ppid;
+        if !seen.insert(at) {
+            break;
+        }
+    }
+    false
+}
+
+/// Whether the process now open under a planned id is the one that was listed: a reused id has a
+/// different start. An unknown start on either side can't tell, so it passes.
+#[cfg(any(windows, test))]
+fn is_planned_process(planned_start_ms: f64, open_start_ms: f64) -> bool {
+    planned_start_ms <= 0.0
+        || open_start_ms <= 0.0
+        || (planned_start_ms - open_start_ms).abs() < 1.0
+}
+
+/// A failed `TerminateProcess` on a process that has exited, which is access denied through a
+/// handle that is still open.
+#[cfg(any(windows, test))]
+fn has_exited(exit_code: u32) -> bool {
+    exit_code != STILL_ACTIVE
 }
 
 /// Terminates every id, skipping one already gone, and reports the first real failure after
 /// trying them all.
 #[cfg(windows)]
-fn stop_all(ids: &[u32]) -> Result<(), String> {
+fn stop_all(plan: &[Planned]) -> Result<(), String> {
     use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
     let mut first = None;
-    for &id in ids {
-        if let Err(error) = terminate(id)
+    for &(id, start_ms) in plan {
+        if let Err(error) = terminate(id, start_ms)
             && error.raw_os_error() != Some(ERROR_INVALID_PARAMETER as i32)
         {
             first.get_or_insert(error);
@@ -95,19 +143,36 @@ fn stop_all(ids: &[u32]) -> Result<(), String> {
     first.map_or(Ok(()), |error| Err(error_text(&error)))
 }
 
+/// Terminates `id`. One that is no longer the listed process, or exited before the call, is done.
 #[cfg(windows)]
-fn terminate(id: u32) -> std::io::Result<()> {
+fn terminate(id: u32, start_ms: f64) -> std::io::Result<()> {
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::Threading::{PROCESS_TERMINATE, TerminateProcess};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess,
+    };
 
-    use crate::core::procinfo::windows::open_process;
+    use crate::core::procinfo::windows::{open_process, process_times};
+    use crate::core::procinfo::windows_parse::filetime_ms;
 
-    let process = open_process(id, PROCESS_TERMINATE).ok_or_else(std::io::Error::last_os_error)?;
+    let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+    let process = open_process(id, access).ok_or_else(std::io::Error::last_os_error)?;
+    let handle = process.as_raw_handle();
+    let open_start_ms = process_times(handle).map_or(0.0, |times| filetime_ms(times.start));
+    if !is_planned_process(start_ms, open_start_ms) {
+        return Ok(());
+    }
     // SAFETY: the handle is open for PROCESS_TERMINATE and lives until the end of this call.
-    if unsafe { TerminateProcess(process.as_raw_handle(), 1) } == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
+    if unsafe { TerminateProcess(handle, 1) } != 0 {
+        return Ok(());
+    }
+    let denied = std::io::Error::last_os_error();
+    let mut exit_code = 0;
+    // SAFETY: a valid handle and a u32 to fill.
+    let read = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
+    if read != 0 && has_exited(exit_code) {
         Ok(())
+    } else {
+        Err(denied)
     }
 }
 
@@ -222,7 +287,7 @@ mod tests {
     #[test]
     fn a_group_stop_plan_is_the_tree_below_the_root() {
         let list = [proc(10, 1, 5.0), proc(11, 10, 6.0), proc(12, 1, 6.0)];
-        assert_eq!(stop_plan(&list, 99, 10), Ok(vec![11, 10]));
+        assert_eq!(stop_plan(&list, 99, 10), Ok(vec![(11, 6.0), (10, 5.0)]));
     }
 
     #[test]
@@ -230,6 +295,36 @@ mod tests {
         let list = [proc(10, 1, 5.0), proc(11, 10, 6.0), proc(99, 11, 7.0)];
         assert!(stop_plan(&list, 99, 10).is_err());
         assert!(stop_plan(&list, 99, 99).is_err());
+    }
+
+    #[test]
+    fn a_group_whose_root_is_an_ancestor_of_hometop_is_refused_despite_a_broken_link() {
+        let list = [proc(10, 1, 50.0), proc(11, 10, 5.0), proc(99, 11, 7.0)];
+        assert!(tree_order(&list, 10).iter().all(|&pid| pid != 99));
+        assert!(stop_plan(&list, 99, 10).is_err());
+        assert!(stop_plan(&list, 99, 11).is_err());
+        assert!(stop_plan(&list, 99, 99).is_err());
+    }
+
+    #[test]
+    fn a_cycle_of_parents_does_not_hang_the_ancestor_walk() {
+        let list = [proc(1, 2, 5.0), proc(2, 1, 5.0), proc(99, 1, 6.0)];
+        assert!(stop_plan(&list, 99, 5).is_ok());
+    }
+
+    #[test]
+    fn a_reused_id_is_not_the_planned_process() {
+        assert!(is_planned_process(100.0, 100.0));
+        assert!(!is_planned_process(100.0, 5000.0));
+        assert!(is_planned_process(0.0, 5000.0));
+        assert!(is_planned_process(100.0, 0.0));
+    }
+
+    #[test]
+    fn only_a_still_active_exit_code_is_a_running_process() {
+        assert!(!has_exited(STILL_ACTIVE));
+        assert!(has_exited(0));
+        assert!(has_exited(1));
     }
 
     #[cfg(windows)]
@@ -263,7 +358,7 @@ mod tests {
             let list = LiveProcesses.list();
             let shell = list.iter().find(|proc| proc.pid == shell_id)?;
             list.iter()
-                .find(|proc| links_to_parent(proc, shell))
+                .find(|proc| links_to_parent(proc, shell) && proc.name.eq_ignore_ascii_case("ping"))
                 .map(|proc| proc.pid)
         };
         let started = Instant::now();

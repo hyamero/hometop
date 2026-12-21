@@ -273,7 +273,11 @@ mod tests {
 
     #[test]
     fn a_tree_skips_a_process_whose_parent_started_after_it() {
-        let list = [proc(1, 0, "root", 50.0), proc(2, 1, "reused", 20.0)];
+        let list = [
+            proc(1, 0, "root", 50.0),
+            proc(2, 1, "reused", 20.0),
+            proc(3, 2, "below", 60.0),
+        ];
         assert_eq!(tree_order(&list, 1), [1]);
     }
 
