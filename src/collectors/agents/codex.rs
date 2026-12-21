@@ -37,8 +37,14 @@ const ROLLOUT_START_SLACK_MS: f64 = 2_000.0;
 pub struct CodexTracker {
     tracked: HashMap<PathBuf, Tracked>,
     index: Option<SessionIndex>,
-    /// Each rollout's `session_meta`, or `None` for a file that has none.
-    metas: HashMap<PathBuf, Option<RolloutMeta>>,
+    metas: HashMap<PathBuf, MetaRead>,
+}
+
+/// A rollout's `session_meta`, or the length a file had when it had none: Codex may not have
+/// written that line yet, so the file is read again once its length changes.
+enum MetaRead {
+    Found(RolloutMeta),
+    Missing { len: u64 },
 }
 
 impl CodexTracker {
@@ -79,26 +85,41 @@ impl CodexTracker {
         sessions
     }
 
-    /// The `session_meta` of each rollout in today's and yesterday's folders, read once per file.
+    /// The `session_meta` of each rollout in today's and yesterday's folders, read once per
+    /// rollout; a file without one is read again when its length changes.
     fn rollout_metas(&mut self, sessions: &Path, now: f64) -> Vec<RolloutMeta> {
-        let paths: Vec<PathBuf> = day_folders(sessions, &local_day(now))
+        let files: Vec<(PathBuf, u64)> = day_folders(sessions, &local_day(now))
             .iter()
             .filter_map(|folder| fs::read_dir(folder).ok())
             .flatten()
-            .filter_map(|entry| Some(entry.ok()?.path()))
-            .filter(|path| {
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                Some((entry.path(), entry.metadata().ok()?.len()))
+            })
+            .filter(|(path, _)| {
                 path.extension()
                     .is_some_and(|extension| extension == "jsonl")
             })
             .collect();
-        self.metas.retain(|path, _| paths.contains(path));
-        paths
+        self.metas
+            .retain(|path, _| files.iter().any(|(listed, _)| listed == path));
+        files
             .into_iter()
-            .filter_map(|path| {
-                self.metas
-                    .entry(path)
-                    .or_insert_with_key(|path| read_meta(path.clone()))
-                    .clone()
+            .filter_map(|(path, len)| {
+                let unread = match self.metas.get(&path) {
+                    Some(MetaRead::Found(_)) => false,
+                    Some(MetaRead::Missing { len: read_at }) => *read_at != len,
+                    None => true,
+                };
+                if unread {
+                    let read =
+                        read_meta(path.clone()).map_or(MetaRead::Missing { len }, MetaRead::Found);
+                    self.metas.insert(path.clone(), read);
+                }
+                match self.metas.get(&path)? {
+                    MetaRead::Found(meta) => Some(meta.clone()),
+                    MetaRead::Missing { .. } => None,
+                }
             })
             .collect()
     }
@@ -1471,28 +1492,44 @@ mod tests {
         assert_eq!(session.pid, CODEX);
     }
 
+    fn first_line(path: &Path) -> String {
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
     #[test]
-    fn a_jsonl_that_is_no_rollout_is_read_once() {
+    fn a_rollout_first_seen_unwritten_is_read_again_once_its_first_line_is() {
+        let home = Home::new("codex-meta-late");
+        let rollout = dated_rollout(&home, COMPLETED_AT, "/p/api-gateway");
+        let meta = first_line(&rollout);
+        let sessions = home.codex.join("sessions");
+        let mut tracker = CodexTracker::default();
+        fs::write(&rollout, "").unwrap();
+        assert!(tracker.rollout_metas(&sessions, COMPLETED_AT).is_empty());
+        fs::write(&rollout, &meta[..meta.len() / 2]).unwrap();
+        assert!(tracker.rollout_metas(&sessions, COMPLETED_AT).is_empty());
+        fs::write(&rollout, format!("{meta}\n")).unwrap();
+        assert_eq!(tracker.rollout_metas(&sessions, COMPLETED_AT).len(), 1);
+    }
+
+    #[test]
+    fn a_jsonl_that_is_no_rollout_is_read_once_while_its_length_holds() {
         let home = Home::new("codex-meta-cache");
         let rollout = dated_rollout(&home, COMPLETED_AT, "/p/api-gateway");
+        let meta = first_line(&rollout);
         let notes = rollout.with_file_name("notes.jsonl");
-        fs::write(&notes, "not json\n").unwrap();
-        let mut tracker = CodexTracker::default();
+        fs::write(&notes, format!("{}\n", "x".repeat(meta.len()))).unwrap();
         let sessions = home.codex.join("sessions");
+        let mut tracker = CodexTracker::default();
         assert_eq!(tracker.rollout_metas(&sessions, COMPLETED_AT).len(), 1);
-        fs::write(
-            &notes,
-            format!(
-                "{}\n",
-                fs::read_to_string(&rollout)
-                    .unwrap()
-                    .lines()
-                    .next()
-                    .unwrap()
-            ),
-        )
-        .unwrap();
+        fs::write(&notes, format!("{meta}\n")).unwrap();
         assert_eq!(tracker.rollout_metas(&sessions, COMPLETED_AT).len(), 1);
+        fs::write(&notes, format!("{meta}\n\n")).unwrap();
+        assert_eq!(tracker.rollout_metas(&sessions, COMPLETED_AT).len(), 2);
         fs::remove_file(&notes).unwrap();
         tracker.rollout_metas(&sessions, COMPLETED_AT);
         assert!(!tracker.metas.contains_key(&notes));
