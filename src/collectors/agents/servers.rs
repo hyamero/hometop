@@ -7,7 +7,7 @@ use super::git;
 use super::model::{AgentSession, DevServer, LaunchedBy, StopTarget};
 use crate::core::platform::{
     is_desktop_app, is_docker, is_shell_name, is_system, is_terminal_name, is_wsl, program_name,
-    program_name_on,
+    program_name_on, without_exe,
 };
 use crate::core::procinfo::{Bind, ProcInfo, ProcessTable, own_ids};
 use crate::core::types::ToolId;
@@ -420,9 +420,14 @@ fn runs_agent_cli(exe: &Path, args: &[String]) -> bool {
 fn runs_agent_cli_on(windows: bool, exe: &Path, args: &[String]) -> bool {
     let args = slashed_on(windows, args);
     let is_agent = |name: &str| AGENT_CLIS.contains(&name) || AGENT_PACKAGES.contains(&name);
-    let title = args
-        .first()
-        .map(|first| program_name_on(windows, &script_name(first)).to_string());
+    let title = args.first().map(|first| {
+        let name = script_name(first);
+        if windows {
+            without_exe(&name).to_string()
+        } else {
+            name
+        }
+    });
     is_agent(&program(windows, exe, &args).0)
         || title.is_some_and(|title| is_agent(&title))
         || args

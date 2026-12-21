@@ -1143,6 +1143,20 @@ fn windows_agent_clis_run_by_node_or_native_are_agents() {
             "{script}"
         );
     }
+    let titled = |windows: bool| {
+        runs_agent_cli_on(
+            windows,
+            Path::new("/usr/bin/node"),
+            &words(&["/x/node_modules/@scope/claude"]),
+        )
+    };
+    assert!(!titled(false));
+    assert!(!titled(true));
+    assert!(runs_agent_cli_on(
+        true,
+        Path::new("/usr/bin/node"),
+        &words(&[r"C:\Users\me\.local\bin\claude.exe"]),
+    ));
     let claude = Path::new(r"C:\Users\me\.local\bin\claude.exe");
     assert!(runs_agent_cli_on(
         true,

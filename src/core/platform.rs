@@ -73,7 +73,11 @@ pub fn program_name_on(windows: bool, path: &str) -> &str {
     if !windows {
         return path.rsplit('/').next().unwrap_or(path);
     }
-    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    without_exe(path.rsplit(['/', '\\']).next().unwrap_or(path))
+}
+
+/// `file` without a `.exe` ending in any case, unless that is all it is.
+pub fn without_exe(file: &str) -> &str {
     file.len()
         .checked_sub(EXE.len())
         .filter(|&at| at > 0)
@@ -127,10 +131,12 @@ mod windows {
     const DOCKER_BACKEND: &str = "com.docker.backend.exe";
     /// Docker Desktop's install, `C:\Program Files\Docker\Docker\`.
     const DOCKER_INSTALL: [&str; 2] = ["docker", "docker"];
-    /// WSL's port forwarder, which listens on Windows for servers inside WSL.
-    const WSL_RELAY: &str = "wslrelay.exe";
-    /// WSL's install, `C:\Program Files\WSL\`, holding its relay, host and service.
-    const WSL_INSTALL: &str = "wsl";
+    /// WSL's port forwarder, which listens on Windows for servers inside WSL, and the host of
+    /// its VMs.
+    const WSL_PROGRAMS: [&str; 2] = ["wslrelay.exe", "wslhost.exe"];
+    /// WSL's install folder, under Program Files.
+    const WSL_INSTALL: &str = "WSL";
+    pub const DEFAULT_PROGRAM_FILES: &str = r"C:\Program Files";
 
     /// The path's parts in lower case, split at either separator.
     fn parts(path: &str) -> Vec<String> {
@@ -180,13 +186,34 @@ mod windows {
             || parts.windows(2).any(|pair| pair == DOCKER_INSTALL)
     }
 
+    #[cfg(windows)]
     pub fn is_wsl(exe: &Path) -> bool {
-        let parts = parts(&exe.to_string_lossy());
-        match &parts[..] {
-            [.., folder, file] => file == WSL_RELAY || folder == WSL_INSTALL,
-            [file] => file == WSL_RELAY,
-            [] => false,
-        }
+        use std::sync::OnceLock;
+        static PROGRAM_FILES: OnceLock<String> = OnceLock::new();
+        let program_files = PROGRAM_FILES.get_or_init(|| {
+            let vars = std::env::vars_os()
+                .map(|(key, value)| {
+                    let text = |text: std::ffi::OsString| text.to_string_lossy().into_owned();
+                    (text(key), text(value))
+                })
+                .collect();
+            crate::core::paths::env_var(&vars, "ProgramFiles")
+                .unwrap_or(DEFAULT_PROGRAM_FILES)
+                .to_string()
+        });
+        is_wsl_in(exe, program_files)
+    }
+
+    /// WSL's relay or host by name, or anything in its install under `program_files`.
+    pub fn is_wsl_in(exe: &Path, program_files: &str) -> bool {
+        let named = parts(&exe.to_string_lossy())
+            .last()
+            .is_some_and(|file| WSL_PROGRAMS.contains(&file.as_str()));
+        let install = format!(
+            "{}\\{WSL_INSTALL}\\",
+            program_files.trim_end_matches(['\\', '/'])
+        );
+        named || with_backslashes(&exe.to_string_lossy()).starts_with(&with_backslashes(&install))
     }
 
     /// Two paths that name one folder, whatever the case, separators or trailing separator.
@@ -462,20 +489,30 @@ mod tests {
     }
 
     #[test]
-    fn windows_wsl_is_its_relay_or_install() {
-        for wsl in [
+    fn windows_wsl_is_its_relay_host_or_install() {
+        let wsl = |exe: &str, program_files: &str| {
+            super::windows::is_wsl_in(Path::new(exe), program_files)
+        };
+        let default = super::windows::DEFAULT_PROGRAM_FILES;
+        for exe in [
             r"C:\Program Files\WSL\wslrelay.exe",
             r"C:\Program Files\WSL\wslhost.exe",
+            r"C:\Program Files\WSL\wslservice.exe",
             r"c:\program files\wsl\WSLRELAY.EXE",
+            r"D:\elsewhere\wslrelay.exe",
         ] {
-            assert!(super::windows::is_wsl(Path::new(wsl)), "{wsl}");
+            assert!(wsl(exe, default), "{exe}");
         }
+        assert!(wsl(r"D:\Apps\WSL\wslservice.exe", r"D:\Apps\"));
+        assert!(!wsl(r"D:\Apps\WSL\wslservice.exe", default));
         for other in [
             r"C:\Program Files\nodejs\node.exe",
             r"C:\Program Files\Docker\Docker\resources\com.docker.backend.exe",
             r"C:\Users\me\wsl\tools\api.exe",
+            r"C:\code\wsl\server.exe",
+            r"C:\Program Files\WSLtools\server.exe",
         ] {
-            assert!(!super::windows::is_wsl(Path::new(other)), "{other}");
+            assert!(!wsl(other, default), "{other}");
         }
     }
 
