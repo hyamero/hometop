@@ -242,7 +242,7 @@ fn has_moved(worktree: &Worktree, branch: &str) -> bool {
 mod tests {
     use super::*;
     use crate::collectors::worktrees::discover::{repo_of, worktrees_of};
-    use crate::collectors::worktrees::testing::{add_worktree, git, git_with, repo};
+    use crate::collectors::worktrees::testing::{add_worktree, git, git_with, repo, unguarded_git};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -492,13 +492,15 @@ mod tests {
         )
         .unwrap();
         make_executable(&script);
-        git(
-            &main,
-            &["config", "core.fsmonitor", &script.to_string_lossy()],
-        );
+        git(&main, &["config", "core.fsmonitor", &config_value(&script)]);
         fs::write(path.join("readme"), "touched\n").unwrap();
         facts(&isolated_env(), &only_worktree(&main));
         assert!(!marker.exists(), "the repo's fsmonitor ran");
+        unguarded_git(&path, &["status", "--porcelain"]);
+        assert!(
+            marker.exists(),
+            "git without the guards never ran the fsmonitor"
+        );
     }
 
     #[cfg(unix)]
@@ -510,6 +512,17 @@ mod tests {
     /// Git for Windows runs a hook or filter script by its `#!` line.
     #[cfg(windows)]
     fn make_executable(_script: &Path) {}
+
+    #[cfg(unix)]
+    fn config_value(script: &Path) -> String {
+        script.to_string_lossy().into_owned()
+    }
+
+    /// Git for Windows runs a command from config through `sh -c`, where a `\` escapes.
+    #[cfg(windows)]
+    fn config_value(script: &Path) -> String {
+        script.to_string_lossy().replace('\\', "/")
+    }
 
     fn evil_filter(main: &Path, path: &Path) -> PathBuf {
         let marker = main.parent().unwrap().join("filtered");
@@ -525,7 +538,7 @@ mod tests {
         git(path, &["commit", "-q", "-m", "attributes"]);
         git(
             main,
-            &["config", "filter.evil.clean", &script.to_string_lossy()],
+            &["config", "filter.evil.clean", &config_value(&script)],
         );
         fs::write(path.join("readme"), "hello\n").unwrap();
         marker
@@ -538,6 +551,11 @@ mod tests {
         let found = facts(&isolated_env(), &only_worktree(&main));
         assert!(!marker.exists(), "the repo's clean filter ran");
         assert_eq!(found.changes, None);
+        unguarded_git(&path, &["status", "--porcelain"]);
+        assert!(
+            marker.exists(),
+            "git without the guards never ran the filter"
+        );
     }
 
     #[test]
@@ -571,7 +589,7 @@ mod tests {
             ("extensions.partialClone", "origin"),
             ("remote.origin.promisor", "true"),
             ("remote.origin.url", "ssh://example.invalid/x"),
-            ("core.sshCommand", &script.to_string_lossy()),
+            ("core.sshCommand", &config_value(&script)),
         ] {
             git(&main, &["config", key, value]);
         }
@@ -579,6 +597,11 @@ mod tests {
         fs::remove_file(main.join(".git/objects").join(&head[..2]).join(&head[2..])).unwrap();
         facts(&isolated_env(), &only_worktree(&main));
         assert!(!marker.exists(), "a lazy fetch ran the repo's ssh command");
+        unguarded_git(&path, &["log", "-1"]);
+        assert!(
+            marker.exists(),
+            "git without the guards never ran the ssh command"
+        );
     }
 
     #[test]

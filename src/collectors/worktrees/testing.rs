@@ -22,6 +22,11 @@ pub fn git_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
+/// Runs `git` in `dir` as a plain user would, without hometop's guards; its outcome is ignored.
+pub fn unguarded_git(dir: &Path, args: &[&str]) {
+    git_command(dir, args, &[]).output().expect("run git");
+}
+
 fn git_command(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Command {
     let mut command = Command::new("git");
     for key in REPO_OVERRIDES {
