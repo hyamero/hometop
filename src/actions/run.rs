@@ -155,7 +155,8 @@ fn explorer_refuses(path: &str) -> Option<&'static str> {
         return Some("Explorer can't open a folder with a comma in its name");
     }
     let is_shell_folder = path.split(['\\', '/']).any(|part| {
-        part.rsplit_once('.')
+        part.trim_end_matches(['.', ' '])
+            .rsplit_once('.')
             .is_some_and(|(_, ext)| ext.starts_with('{'))
     });
     is_shell_folder.then_some("Explorer can't open a shell folder")
@@ -164,7 +165,9 @@ fn explorer_refuses(path: &str) -> Option<&'static str> {
 /// By absolute path, so a look-alike `explorer.exe` in the working folder never runs.
 #[cfg(any(windows, test))]
 fn explorer_program(vars: &HashMap<String, String>) -> std::path::PathBuf {
-    let root = crate::core::paths::env_var(vars, "SystemRoot").unwrap_or(r"C:\Windows");
+    let root = crate::core::paths::env_var(vars, "SystemRoot")
+        .filter(|root| !root.is_empty())
+        .unwrap_or(r"C:\Windows");
     Path::new(root).join("explorer.exe")
 }
 
@@ -248,6 +251,13 @@ fn open(vars: &HashMap<String, String>, path: &str, home: &str) -> Result<String
     if !folder.is_absolute() || !folder.is_dir() {
         return Err("the folder is gone".to_string());
     }
+    // Win32 drops a trailing dot or space, so what is checked is the folder's real name, the one
+    // Explorer is then given.
+    #[cfg(windows)]
+    let path = &match crate::core::paths::canonical(folder) {
+        Ok(real) => real.to_string_lossy().into_owned(),
+        Err(_) => return Err("the folder is gone".to_string()),
+    };
     #[cfg(windows)]
     if let Some(reason) = explorer_refuses(path) {
         return Err(reason.to_string());
@@ -591,6 +601,14 @@ mod tests {
         assert!(explorer_refuses(&format!(r"C:\x\foo.{clsid}")).is_some());
         assert!(explorer_refuses(&format!(r"C:\a.{clsid}\sub")).is_some());
         assert!(explorer_refuses(&format!("C:/a.{clsid}/sub")).is_some());
+        for tricked in [
+            format!(r"C:\x\a.{clsid}."),
+            format!(r"C:\x\a.{clsid} "),
+            format!(r"C:\x\a.{clsid}.\sub"),
+            format!(r"C:\x\a.{clsid}.."),
+        ] {
+            assert!(explorer_refuses(&tricked).is_some(), "{tricked}");
+        }
         assert_eq!(explorer_refuses(r"C:\code\site.io"), None);
         assert_eq!(explorer_refuses(r"C:\Users\u\work"), None);
     }
@@ -602,8 +620,25 @@ mod tests {
             Path::new(r"D:\Win").join("explorer.exe")
         );
         assert_eq!(
+            explorer_program(&vars(&[("SystemRoot", "")])),
+            Path::new(r"C:\Windows").join("explorer.exe")
+        );
+        assert_eq!(
             explorer_program(&HashMap::new()),
             Path::new(r"C:\Windows").join("explorer.exe")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_shell_folder_is_refused_even_named_with_a_trailing_dot() {
+        let dir = crate::core::test_dir("explorer-shell-folder");
+        let shell = dir.join("t.{21EC2020-3AEA-1069-A2DD-08002B30309D}");
+        fs::create_dir(&shell).unwrap();
+        let tricked = format!("{}.", shell.display());
+        assert_eq!(
+            open(&HashMap::new(), &tricked, "/"),
+            Err("Explorer can't open a shell folder".to_string())
         );
     }
 
