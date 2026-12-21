@@ -132,6 +132,34 @@ pub fn own_uid(user: Option<u32>) -> u32 {
         .unwrap_or(UNKNOWN_OWN_USER)
 }
 
+/// What a call that fills a buffer of UTF-16 units answered.
+pub enum Filled {
+    Units(usize),
+    TooSmall,
+    Failed,
+}
+
+/// The units `fill` writes into a buffer of `first` units that doubles, up to `max`, while
+/// `fill` finds it too small.
+pub fn read_growing(
+    first: usize,
+    max: usize,
+    mut fill: impl FnMut(&mut [u16]) -> Filled,
+) -> Option<Vec<u16>> {
+    let mut len = first.min(max);
+    loop {
+        let mut units = vec![0u16; len];
+        match fill(&mut units) {
+            Filled::Units(count) if count <= len => {
+                units.truncate(count);
+                return Some(units);
+            }
+            Filled::TooSmall if len < max => len = (len * 2).min(max),
+            _ => return None,
+        }
+    }
+}
+
 /// A path from UTF-16 units, without a trailing `\` unless it is a root such as `C:\`.
 pub fn utf16_path(units: &[u16]) -> PathBuf {
     let units = match units {
@@ -466,6 +494,38 @@ mod tests {
                 assert_ne!(listed_uid(user), own_uid(own), "{own:?} {user:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_buffer_doubles_until_the_units_fit_or_it_reaches_its_cap() {
+        let fill = |needed: usize, sizes: &mut Vec<usize>| {
+            read_growing(261, 32_768, |units| {
+                sizes.push(units.len());
+                if units.len() < needed {
+                    return Filled::TooSmall;
+                }
+                units[..needed].fill(u16::from(b'x'));
+                Filled::Units(needed)
+            })
+        };
+        let mut sizes = Vec::new();
+        assert_eq!(fill(40, &mut sizes), Some(vec![u16::from(b'x'); 40]));
+        assert_eq!(sizes, [261]);
+
+        sizes.clear();
+        assert_eq!(fill(600, &mut sizes).map(|units| units.len()), Some(600));
+        assert_eq!(sizes, [261, 522, 1044]);
+
+        sizes.clear();
+        assert_eq!(fill(40_000, &mut sizes), None);
+        assert_eq!(sizes, [261, 522, 1044, 2088, 4176, 8352, 16_704, 32_768]);
+
+        sizes.clear();
+        let failed = read_growing(261, 32_768, |units| {
+            sizes.push(units.len());
+            Filled::Failed
+        });
+        assert_eq!((failed, sizes), (None, vec![261]));
     }
 
     #[test]

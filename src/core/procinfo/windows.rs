@@ -1,6 +1,7 @@
 //! The Windows process table: a Toolhelp snapshot, each process's times and token, and its
 //! command line and folder read from its own memory.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::mem::{MaybeUninit, size_of};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -30,12 +31,14 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::windows_parse::{
-    TcpRow, filetime_ms, job_roots, listed_uid, listeners, own_uid, process_name,
-    split_command_line, uid_of_sid, utf16_path,
+    Filled, TcpRow, filetime_ms, job_roots, listed_uid, listeners, own_uid, process_name,
+    read_growing, split_command_line, uid_of_sid, utf16_path,
 };
 use super::{Listener, LiveProcesses, ProcInfo, ProcessTable};
 use crate::core::platform::is_terminal_name;
 
+/// `MAX_PATH` and its NUL, which nearly every image path fits, in UTF-16 units.
+const FIRST_IMAGE_PATH: usize = 261;
 /// The longest path `QueryFullProcessImageNameW` can give, in UTF-16 units.
 const MAX_IMAGE_PATH: usize = 32_768;
 /// A token's `TOKEN_USER` is a SID (at most 68 bytes) after a pointer and flags.
@@ -358,6 +361,23 @@ fn v6_rows() -> Vec<TcpRow> {
         .collect()
 }
 
+fn tcp_rows() -> Vec<TcpRow> {
+    v4_rows().into_iter().chain(v6_rows()).collect()
+}
+
+/// This thread's TCP listener rows. A `list` begins a scan that asks every process for its
+/// listeners, so the scan's first `listening` reads both tables and the rest reuse them; outside
+/// a scan each call reads them afresh.
+enum TcpScan {
+    NotBegun,
+    Unread,
+    Read(Vec<TcpRow>),
+}
+
+thread_local! {
+    static TCP_SCAN: RefCell<TcpScan> = const { RefCell::new(TcpScan::NotBegun) };
+}
+
 impl ProcessTable for LiveProcesses {
     /// Every process in the snapshot; one that can't be opened keeps an unknown start and user.
     fn list(&self) -> Vec<ProcInfo> {
@@ -381,26 +401,34 @@ impl ProcessTable for LiveProcesses {
             })
             .collect();
         job_roots(&mut list, is_terminal_name);
+        TCP_SCAN.set(TcpScan::Unread);
         list
     }
 
     fn path(&self, pid: u32) -> Option<PathBuf> {
         let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
-        let mut units = vec![0u16; MAX_IMAGE_PATH];
-        let mut size = units.len() as u32;
-        // SAFETY: `units` holds `size` units, which the call shrinks to what it wrote.
-        let read = unsafe {
-            QueryFullProcessImageNameW(
-                process.as_raw_handle(),
-                PROCESS_NAME_WIN32,
-                units.as_mut_ptr(),
-                &mut size,
-            )
-        };
-        if read == 0 {
-            return None;
-        }
-        units.get(..size as usize).map(utf16_path)
+        let units = read_growing(FIRST_IMAGE_PATH, MAX_IMAGE_PATH, |units| {
+            let mut size = units.len() as u32;
+            // SAFETY: `units` holds `size` units, which the call shrinks to what it wrote.
+            let read = unsafe {
+                QueryFullProcessImageNameW(
+                    process.as_raw_handle(),
+                    PROCESS_NAME_WIN32,
+                    units.as_mut_ptr(),
+                    &mut size,
+                )
+            };
+            let too_small = || {
+                std::io::Error::last_os_error().raw_os_error()
+                    == Some(ERROR_INSUFFICIENT_BUFFER as i32)
+            };
+            match read {
+                0 if too_small() => Filled::TooSmall,
+                0 => Filled::Failed,
+                _ => Filled::Units(size as usize),
+            }
+        })?;
+        Some(utf16_path(&units))
     }
 
     fn args(&self, pid: u32) -> Vec<String> {
@@ -416,8 +444,15 @@ impl ProcessTable for LiveProcesses {
     }
 
     fn listening(&self, pid: u32) -> Vec<Listener> {
-        let rows: Vec<TcpRow> = v4_rows().into_iter().chain(v6_rows()).collect();
-        listeners(&rows, pid)
+        TCP_SCAN.with_borrow_mut(|scan| {
+            if matches!(scan, TcpScan::Unread) {
+                *scan = TcpScan::Read(tcp_rows());
+            }
+            match scan {
+                TcpScan::Read(rows) => listeners(rows, pid),
+                _ => listeners(&tcp_rows(), pid),
+            }
+        })
     }
 }
 

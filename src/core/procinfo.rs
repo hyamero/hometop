@@ -318,6 +318,26 @@ mod tests {
         assert!(!live().listening(own_pid()).iter().any(|l| l.port == port));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_reads_the_listeners_once_a_scan() {
+        let procs = live();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let listed = || {
+            procs
+                .listening(own_pid())
+                .iter()
+                .any(|listener| listener.port == port)
+        };
+        procs.list();
+        assert!(listed());
+        drop(listener);
+        assert!(listed(), "read again within the scan");
+        procs.list();
+        assert!(!listed(), "kept past the scan");
+    }
+
     /// Linux's `[::]` socket is dual-stack and already holds the IPv4 port, so this pair can't
     /// be bound there.
     #[cfg(target_os = "macos")]
