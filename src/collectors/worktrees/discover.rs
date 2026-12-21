@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::Worktree;
 use crate::collectors::agents::git::{find_repo, head_branch, read_small};
+use crate::core::paths::{canonical, git_path};
 
 /// Enough for the `packed-refs` of any repo a person works in; past it a ref reads as absent.
 const MAX_PACKED_REFS_BYTES: u64 = 16 * 1024 * 1024;
@@ -29,7 +30,7 @@ pub fn repo_of(seed: &Path) -> Option<Repo> {
             .lines()
             .find_map(|line| line.strip_prefix("gitdir:"))?
             .trim();
-        common_of(&top.join(gitdir))
+        common_of(&top.join(git_path(gitdir)))
     };
     Repo::from_common(&common)
 }
@@ -37,7 +38,7 @@ pub fn repo_of(seed: &Path) -> Option<Repo> {
 impl Repo {
     /// The repo whose shared git dir is `common`, while it exists.
     pub fn from_common(common: &Path) -> Option<Repo> {
-        let common = fs::canonicalize(common).ok()?;
+        let common = canonical(common).ok()?;
         let root = match common.file_name() {
             Some(name) if name == ".git" => common.parent()?.to_path_buf(),
             _ => common.clone(),
@@ -50,7 +51,7 @@ impl Repo {
 /// without one is the shared one.
 fn common_of(admin: &Path) -> PathBuf {
     match read_small(&admin.join("commondir")) {
-        Some(text) => admin.join(text.trim()),
+        Some(text) => admin.join(git_path(text.trim())),
         None => admin.to_path_buf(),
     }
 }
@@ -67,13 +68,13 @@ pub fn worktrees_of(repo: &Repo) -> Vec<Worktree> {
         .filter_map(|entry| {
             let admin = entry.path();
             let gitdir = read_small(&admin.join("gitdir"))?;
-            let gitdir = admin.join(gitdir.trim_end_matches(['\n', '\r']));
+            let gitdir = admin.join(git_path(gitdir.trim_end_matches(['\n', '\r'])));
             let path = gitdir.parent()?.to_path_buf();
             let missing = !gitdir.exists();
             let real_path = if missing {
                 path.clone()
             } else {
-                fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
+                canonical(&path).unwrap_or_else(|_| path.clone())
             };
             Some(Worktree {
                 path: path.to_string_lossy().into_owned(),
@@ -198,10 +199,7 @@ mod tests {
     use std::fs;
 
     fn real(path: &Path) -> String {
-        fs::canonicalize(path)
-            .unwrap()
-            .to_string_lossy()
-            .into_owned()
+        canonical(path).unwrap().to_string_lossy().into_owned()
     }
 
     #[test]
@@ -254,7 +252,7 @@ mod tests {
     #[test]
     fn a_deleted_folder_is_missing() {
         let (dir, main) = repo("wt-missing");
-        let path = dir.join("wt/gone");
+        let path = dir.join("wt").join("gone");
         add_worktree(&main, &path, "gone");
         fs::remove_dir_all(&path).unwrap();
         let found = worktrees_of(&repo_of(&main).unwrap());
@@ -275,14 +273,14 @@ mod tests {
         );
         assert_eq!(
             repo_of(&path).unwrap().common,
-            fs::canonicalize(main.join(".git")).unwrap()
+            canonical(&main.join(".git")).unwrap()
         );
     }
 
     #[test]
     fn a_path_with_spaces_is_found() {
         let (dir, main) = repo("wt-spaces");
-        let path = dir.join("wt/with space");
+        let path = dir.join("wt").join("with space");
         add_worktree(&main, &path, "spaced");
         let found = worktrees_of(&repo_of(&path).unwrap());
         assert_eq!(found[0].path, path.to_string_lossy());

@@ -182,8 +182,9 @@ mod tests {
     }
 
     fn claude_session(env: &Env, pid: u32, cwd: &str) {
+        let cwd = serde_json::to_string(cwd).unwrap();
         let file = format!(
-            r#"{{"pid":{pid},"sessionId":"s{pid}","cwd":"{cwd}","startedAt":{},"procStart":"Fri Dec 11 12:39:15 2026","status":"idle"}}"#,
+            r#"{{"pid":{pid},"sessionId":"s{pid}","cwd":{cwd},"startedAt":{},"procStart":"Fri Dec 11 12:39:15 2026","status":"idle"}}"#,
             PROC_START + 600.0
         );
         fs::write(env.home.join(format!(".claude/sessions/{pid}.json")), file).unwrap();

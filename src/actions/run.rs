@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn a_clean_worktree_is_removed() {
         let (dir, main) = repo("action-remove");
-        let path = dir.join("wt/done");
+        let path = dir.join("wt").join("done");
         add_worktree(&main, &path, "done");
         let said = remove(
             &test_git_env(),
@@ -327,7 +327,8 @@ mod tests {
             &path.to_string_lossy(),
             &dir.to_string_lossy(),
         );
-        assert_eq!(said, Ok("removed ~/wt/done".to_string()));
+        let shown = Path::new("~").join("wt").join("done");
+        assert_eq!(said, Ok(format!("removed {}", shown.display())));
         assert!(!path.exists());
     }
 

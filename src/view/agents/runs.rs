@@ -117,10 +117,10 @@ pub(super) fn call_runs<'a>(call: &'a ToolCall, name: u32, arg: u32) -> Vec<Run<
 
 /// `cwd` as `~` and the path below it when it is under `home`, else as the empty root and `cwd`.
 pub(crate) fn split_home<'a>(cwd: &'a str, home: &str) -> (&'static str, &'a str) {
-    let home = home.trim_end_matches('/');
-    let in_home = cwd
-        .strip_prefix(home)
-        .filter(|rest| !home.is_empty() && (rest.is_empty() || rest.starts_with('/')));
+    let home = home.trim_end_matches(std::path::is_separator);
+    let in_home = cwd.strip_prefix(home).filter(|rest| {
+        !home.is_empty() && (rest.is_empty() || rest.starts_with(std::path::is_separator))
+    });
     match in_home {
         Some(rest) => ("~", rest),
         None => ("", cwd),
@@ -147,6 +147,9 @@ mod tests {
             ("", "/Users/octopus/x")
         );
         assert_eq!(split_home("/x", ""), ("", "/x"));
+        let below = format!("/h{}x", std::path::MAIN_SEPARATOR);
+        let home = format!("/h{}", std::path::MAIN_SEPARATOR);
+        assert_eq!(split_home(&below, &home), ("~", &below[2..]));
     }
 
     #[test]

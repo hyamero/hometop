@@ -65,7 +65,13 @@ fn is_chat_file(path: &str, extension: &str) -> bool {
         .unwrap_or(path);
     last_line
         .strip_suffix(extension)
-        .is_some_and(|stem| stem.contains("/chats/"))
+        .is_some_and(has_chats_folder)
+}
+
+/// Whether a `chats` folder sits between two separators, as `/\/chats\//` asks of `/` paths.
+fn has_chats_folder(stem: &str) -> bool {
+    let pieces: Vec<&str> = stem.split(std::path::is_separator).collect();
+    pieces.len() > 2 && pieces[1..pieces.len() - 1].contains(&"chats")
 }
 
 fn is_chat_document(path: &str) -> bool {
@@ -193,5 +199,8 @@ mod tests {
         assert!(is_chat_log("/chats/x.jsonl"));
         assert!(!is_chat_log("/chats/x\r.jsonl"));
         assert!(!is_chat_log("/chats/x.json"));
+        let separator = std::path::MAIN_SEPARATOR;
+        assert!(is_chat_log(&format!("h{separator}chats{separator}x.jsonl")));
+        assert!(!is_chat_log(&format!("h{separator}chats.jsonl")));
     }
 }

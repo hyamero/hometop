@@ -145,6 +145,45 @@ fn pathext_candidates(command: &str, pathext: &str) -> Vec<String> {
         .collect()
 }
 
+/// `path` with its links resolved, as `fs::canonicalize` gives it.
+#[cfg(unix)]
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path)
+}
+
+/// `path` with its links resolved, as a drive or share path: git can't take the `\\?\` form
+/// `fs::canonicalize` gives on Windows.
+#[cfg(windows)]
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path).map(|path| without_verbatim(&path))
+}
+
+#[cfg(any(windows, test))]
+fn without_verbatim(path: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{share}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(drive) if drive.as_bytes().get(1) == Some(&b':') => PathBuf::from(drive),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// A path git wrote, with this OS's separators: git writes `/` on Windows too.
+#[cfg(unix)]
+pub fn git_path(text: &str) -> PathBuf {
+    PathBuf::from(text)
+}
+
+/// A path git wrote, with this OS's separators: git writes `/` on Windows too.
+#[cfg(windows)]
+pub fn git_path(text: &str) -> PathBuf {
+    PathBuf::from(text.replace('/', "\\"))
+}
+
 pub fn exists(path: &Path) -> bool {
     std::fs::metadata(path).is_ok()
 }
@@ -223,6 +262,18 @@ mod tests {
         assert_eq!(env_var(&vars, "PATH"), found);
         assert_eq!(env_var(&vars, "PATHEXT").is_some(), cfg!(windows));
         assert_eq!(env_var(&vars, "Path"), Some("/bin"));
+    }
+
+    #[test]
+    fn a_verbatim_drive_or_share_path_loses_its_prefix() {
+        let plain = |text: &str| without_verbatim(Path::new(text));
+        assert_eq!(plain(r"\\?\C:\Users\me"), PathBuf::from(r"C:\Users\me"));
+        assert_eq!(
+            plain(r"\\?\UNC\server\share\x"),
+            PathBuf::from(r"\\server\share\x")
+        );
+        assert_eq!(plain(r"\\?\Volume{1}\x"), PathBuf::from(r"\\?\Volume{1}\x"));
+        assert_eq!(plain("/home/me"), PathBuf::from("/home/me"));
     }
 
     #[test]

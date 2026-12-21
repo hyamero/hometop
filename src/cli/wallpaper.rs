@@ -201,7 +201,8 @@ pub fn new(env: &Env, name: &str, out: &mut dyn Write) -> Result<(), String> {
 /// `custom:` id, in the wallpapers folder.
 fn script_path(dir: &Path, target: &str) -> PathBuf {
     let given = Path::new(target);
-    if target.contains('/') || (target.ends_with(".luau") && given.is_file()) {
+    if target.chars().any(std::path::is_separator) || (target.ends_with(".luau") && given.is_file())
+    {
         return given.to_path_buf();
     }
     let name = target.strip_prefix(CUSTOM_PREFIX).unwrap_or(target);
@@ -481,7 +482,7 @@ pub fn set(env: &Env, id: &str, out: &mut dyn Write) -> Result<(), String> {
         let name = id.strip_prefix(CUSTOM_PREFIX).unwrap_or(id);
         let dir = wallpapers_dir(env);
         let path = dir.join(format!("{name}.{EXTENSION}"));
-        if name.contains('/') || !path.is_file() {
+        if name.chars().any(std::path::is_separator) || !path.is_file() {
             return Err(format!(
                 "no wallpaper '{id}': `hometop wallpaper list` shows the ids; your own scripts go in {}",
                 dir.display()

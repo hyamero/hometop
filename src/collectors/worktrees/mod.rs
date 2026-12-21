@@ -15,7 +15,7 @@ use std::time::{Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::core::paths::{Env, cache_dir};
+use crate::core::paths::{Env, cache_dir, canonical};
 use cache::{Cache, Measured, load_cache, save_cache};
 use discover::{Repo, main_checkout, repo_of, seeds_under, worktrees_of};
 use facts::{facts, git_env};
@@ -158,7 +158,7 @@ impl WorktreesCollector {
         let mut list: Vec<Worktree> = repos.iter().flat_map(worktrees_of).collect();
         let seeds: Vec<PathBuf> = seeds
             .iter()
-            .filter_map(|seed| fs::canonicalize(seed).ok())
+            .filter_map(|seed| canonical(seed).ok())
             .collect();
         let worked_in = repos
             .iter()
@@ -437,13 +437,13 @@ mod tests {
 
     #[test]
     fn worktrees_under_the_home_folder_are_found() {
-        let home = fs::canonicalize(test_dir("wt-home")).unwrap();
+        let home = canonical(&test_dir("wt-home")).unwrap();
         let (_, main) = repo("wt-home-repo");
         add_worktree(&main, &home.join(".worktrees/proj/feat-x"), "feat-x");
         let cancel = AtomicBool::new(false);
         let found = WorktreesCollector::new(test_env(&home)).run(&[], NOW, &cancel);
         assert_eq!(found.len(), 1);
-        assert!(found[0].path.ends_with("proj/feat-x"));
+        assert!(Path::new(&found[0].path).ends_with("proj/feat-x"));
     }
 
     #[test]
