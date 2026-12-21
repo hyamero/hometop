@@ -3,6 +3,9 @@
 
 use crate::core::num::{js_number_string, js_to_number, js_trim, pad_start};
 
+#[cfg(any(windows, test))]
+mod windows_zone;
+
 const MS_PER_DAY: f64 = 86_400_000.0;
 const MINUTE: f64 = 60_000.0;
 const HOUR: f64 = 60.0 * MINUTE;
@@ -18,7 +21,8 @@ pub trait Zone {
     fn offset_ms(&self, utc_ms: f64) -> f64;
 }
 
-/// The zone `localtime_r` uses: `TZ`, else `/etc/localtime`.
+/// The machine's zone: on Unix the one `localtime_r` uses (`TZ`, else `/etc/localtime`), on Windows the
+/// time-zone rules the system sets.
 pub struct SystemZone;
 
 #[cfg(unix)]
@@ -39,8 +43,8 @@ impl Zone for SystemZone {
 
 #[cfg(windows)]
 impl Zone for SystemZone {
-    fn offset_ms(&self, _utc_ms: f64) -> f64 {
-        0.0
+    fn offset_ms(&self, utc_ms: f64) -> f64 {
+        windows_zone::system_offset_ms(utc_ms)
     }
 }
 
