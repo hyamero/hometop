@@ -76,7 +76,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Git Bash would rewrite /s as a path.
       - run: tzutil /s "UTC"
+        shell: pwsh
 
       - run: |
           rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
