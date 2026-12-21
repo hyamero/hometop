@@ -1650,6 +1650,57 @@ mod tests {
         assert_eq!(needs_you(&state), 1);
     }
 
+    /// Docker Desktop's backend keeps the folder it was started from; on Windows its ports must
+    /// not hold the worktree that happens to be.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_forwarder_never_holds_a_worktree() {
+        use crate::collectors::agents::servers::{Launches, Own, scan};
+        use crate::core::procinfo::{Bind, FakeProcesses, Listener, ProcInfo};
+        let docker = r"C:\Program Files\Docker\Docker\resources\com.docker.backend.exe";
+        let wsl = r"C:\Program Files\WSL\wslrelay.exe";
+        let mut fake = FakeProcesses::default();
+        for (pid, exe, port) in [(100, docker, 5432), (101, wsl, 22)] {
+            fake.procs.push(ProcInfo {
+                pid,
+                ppid: 1,
+                pgid: pid,
+                uid: 501,
+                name: crate::core::platform::program_name(exe).to_string(),
+                start_ms: 1.0,
+            });
+            fake.paths.insert(pid, exe.into());
+            fake.cwds.insert(pid, r"C:\wt\a".into());
+            fake.listeners.insert(
+                pid,
+                vec![Listener {
+                    port,
+                    bind: Bind::Loopback,
+                }],
+            );
+        }
+        let own = Own {
+            pid: 9000,
+            pgid: 9000,
+            uid: 501,
+        };
+        let servers = scan(
+            &fake,
+            &fake.procs,
+            &[],
+            &HashSet::new(),
+            std::path::Path::new(r"C:\Users\me"),
+            &own,
+            &mut Launches::default(),
+        );
+        assert_eq!(servers.len(), 2);
+        assert!(servers.iter().all(|server| server.cwd.is_empty()
+            && server.project.is_empty()
+            && server.branch.is_none()));
+        let state = with_servers(servers);
+        assert_eq!(uses(&state, &worktree(r"C:\wt\a", None, false)), []);
+    }
+
     #[test]
     fn a_worktree_is_in_use_by_an_agent_of_an_unticked_tool() {
         let mut state = fixture_state();

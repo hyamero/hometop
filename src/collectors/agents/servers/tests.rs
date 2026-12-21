@@ -1261,3 +1261,27 @@ fn windows_claude_and_its_search_helper_are_not_servers() {
     listen(&mut fake, 13636, &[51001]);
     assert!(scan_once(&fake, &[]).is_empty());
 }
+
+#[test]
+fn only_windows_forwarders_keep_their_launch_folder_off_their_rows() {
+    let dir = repo_at(&test_dir("servers-forwarder-place").join("hometop"));
+    fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let unread = || -> Option<PathBuf> { panic!("a Windows forwarder's folder is never read") };
+    let empty = place(true, true, unread);
+    assert_eq!(
+        (
+            empty.cwd.as_str(),
+            empty.project.as_str(),
+            empty.branch,
+            empty.root
+        ),
+        ("", "", None, None)
+    );
+    for (windows, forwarded) in [(false, true), (true, false), (false, false)] {
+        let kept = place(windows, forwarded, || Some(dir.clone()));
+        assert_eq!(kept.cwd, dir.to_string_lossy(), "{windows} {forwarded}");
+        assert_eq!(kept.project, "hometop");
+        assert_eq!(kept.branch.as_deref(), Some("main"));
+        assert_eq!(kept.root.as_deref(), Some(dir.as_path()));
+    }
+}

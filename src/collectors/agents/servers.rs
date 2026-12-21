@@ -73,11 +73,13 @@ pub fn scan(
         if listeners.is_empty() {
             continue;
         }
-        let cwd = procs.cwd(proc.pid).unwrap_or_default();
-        let (root, branch) =
-            git::repo(&cwd).map_or((None, None), |repo| (Some(repo.root), repo.branch));
-        let project = project_name(&root.as_deref().unwrap_or(&cwd).to_string_lossy());
-        let cwd = cwd.to_string_lossy().into_owned();
+        let runner = forwarder(&exe);
+        let Place {
+            cwd,
+            project,
+            branch,
+            root,
+        } = place(cfg!(windows), runner.is_some(), || procs.cwd(proc.pid));
         let base = DevServer {
             pid: proc.pid,
             start_ms: proc.start_ms,
@@ -94,7 +96,7 @@ pub fn scan(
             stop: StopTarget::Never,
         };
 
-        if let Some((runner, name)) = forwarder(&exe) {
+        if let Some((runner, name)) = runner {
             servers.extend(listeners.into_iter().map(|listener| DevServer {
                 name: name.into(),
                 ports: vec![listener.port],
@@ -138,6 +140,37 @@ pub fn scan(
         });
     }
     servers
+}
+
+/// Where a listener runs: its folder, the name shown for it (its repo's, else the folder's), the
+/// repo's branch and root.
+struct Place {
+    cwd: String,
+    project: String,
+    branch: Option<String>,
+    root: Option<PathBuf>,
+}
+
+/// On Windows Docker's and WSL's backends keep the folder they were started from, which is not
+/// where their servers run, so a forwarder's row has no place and its folder isn't read.
+fn place(windows: bool, forwarded: bool, cwd: impl FnOnce() -> Option<PathBuf>) -> Place {
+    if windows && forwarded {
+        return Place {
+            cwd: String::new(),
+            project: String::new(),
+            branch: None,
+            root: None,
+        };
+    }
+    let cwd = cwd().unwrap_or_default();
+    let (root, branch) =
+        git::repo(&cwd).map_or((None, None), |repo| (Some(repo.root), repo.branch));
+    Place {
+        project: project_name(&root.as_deref().unwrap_or(&cwd).to_string_lossy()),
+        cwd: cwd.to_string_lossy().into_owned(),
+        branch,
+        root,
+    }
 }
 
 /// A repo below home and outside its dot folders: services and tools keep theirs elsewhere, so an
