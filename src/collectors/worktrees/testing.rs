@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::facts::REPO_OVERRIDES;
+use crate::core::paths::canonical;
 use crate::core::test_dir;
 
 /// Runs `git` in `dir` and returns its trimmed stdout; panics on failure.
@@ -51,16 +52,10 @@ fn git_command(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Command {
     command
 }
 
-/// The folder as git names it: macOS's temp folder is behind a link.
-#[cfg(unix)]
+/// The folder as git names it: macOS's temp folder is behind a link, and a Windows temp folder
+/// can be an 8.3 short name (`RUNNER~1`) that git reports in full.
 fn as_git_names(dir: PathBuf) -> PathBuf {
-    fs::canonicalize(dir).unwrap()
-}
-
-/// The folder as git names it: canonicalizing would give a `\\?\` path, which git can't take.
-#[cfg(windows)]
-fn as_git_names(dir: PathBuf) -> PathBuf {
-    dir
+    canonical(&dir).unwrap()
 }
 
 /// A repo `main` with one commit, inside a fresh test folder that also holds a sibling `wt/`.
