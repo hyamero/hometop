@@ -246,22 +246,27 @@ fn launch(vars: &HashMap<String, String>, command: &str, args: &[&str], wait: Du
     }
 }
 
+/// Win32 drops a trailing dot or space, so what is checked is the folder's real name, the one
+/// Explorer is then given.
+#[cfg(windows)]
+fn explorer_folder(folder: &Path) -> Result<String, String> {
+    let real = crate::core::paths::canonical(folder)
+        .map_err(|_| "the folder is gone".to_string())?
+        .to_string_lossy()
+        .into_owned();
+    match explorer_refuses(&real) {
+        Some(reason) => Err(reason.to_string()),
+        None => Ok(real),
+    }
+}
+
 fn open(vars: &HashMap<String, String>, path: &str, home: &str) -> Result<String, String> {
     let folder = Path::new(path);
     if !folder.is_absolute() || !folder.is_dir() {
         return Err("the folder is gone".to_string());
     }
-    // Win32 drops a trailing dot or space, so what is checked is the folder's real name, the one
-    // Explorer is then given.
     #[cfg(windows)]
-    let path = &match crate::core::paths::canonical(folder) {
-        Ok(real) => real.to_string_lossy().into_owned(),
-        Err(_) => return Err("the folder is gone".to_string()),
-    };
-    #[cfg(windows)]
-    if let Some(reason) = explorer_refuses(path) {
-        return Err(reason.to_string());
-    }
+    let path = &explorer_folder(folder)?;
     let search = vars.get("PATH").map_or("", String::as_str);
     if cfg!(target_os = "linux") && which_on(search, OPENER).is_none() {
         return Err(format!("{OPENER} isn't installed"));
@@ -632,12 +637,19 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_shell_folder_is_refused_even_named_with_a_trailing_dot() {
-        let dir = crate::core::test_dir("explorer-shell-folder");
-        let shell = dir.join("t.{21EC2020-3AEA-1069-A2DD-08002B30309D}");
+        struct Removed(std::path::PathBuf);
+        impl Drop for Removed {
+            fn drop(&mut self) {
+                let verbatim = format!(r"\\?\{}", self.0.display());
+                let _ = fs::remove_dir_all(verbatim);
+            }
+        }
+        let dir = Removed(crate::core::test_dir("explorer-shell-folder"));
+        let shell = dir.0.join("t.{21EC2020-3AEA-1069-A2DD-08002B30309D}");
         fs::create_dir(&shell).unwrap();
         let tricked = format!("{}.", shell.display());
         assert_eq!(
-            open(&HashMap::new(), &tricked, "/"),
+            explorer_folder(Path::new(&tricked)),
             Err("Explorer can't open a shell folder".to_string())
         );
     }
