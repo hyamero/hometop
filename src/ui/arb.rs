@@ -84,3 +84,28 @@ pub(crate) fn config(cases: u32) -> ProptestConfig {
         ..ProptestConfig::default()
     }
 }
+/// Text another program could have written: mostly plain, with a hostile character mixed in.
+pub(crate) fn foreign_text() -> impl Strategy<Value = String> {
+    prop::collection::vec(
+        prop_oneof![
+            8 => proptest::char::range('a', 'z'),
+            2 => prop::sample::select(WIDE_OR_SYMBOL),
+            1 => prop::sample::select(JOINING),
+            2 => prop::sample::select(HOSTILE),
+        ],
+        1..24,
+    )
+    .prop_map(String::from_iter)
+}
+
+/// Whether `ch` would act on the terminal rather than be drawn: a C0 or C1 control, or a bidi
+/// control that reorders what follows.
+pub(crate) fn is_hostile(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}'
+        )
+        || ('\u{202a}'..='\u{202e}').contains(&ch)
+        || ('\u{2066}'..='\u{2069}').contains(&ch)
+}
