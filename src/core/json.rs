@@ -467,4 +467,140 @@ mod tests {
         };
         assert_eq!(total_tokens(&counts), 10.0);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn any_value() -> impl Strategy<Value = Value> {
+            let leaf = prop_oneof![
+                Just(Value::Null),
+                any::<bool>().prop_map(Value::Bool),
+                any::<i64>().prop_map(Value::from),
+                any::<u64>().prop_map(Value::from),
+                any::<f64>()
+                    .prop_filter("finite", |n| n.is_finite())
+                    .prop_map(Value::from),
+                "[a\"\\\\/\u{0}-\u{1f}é😀\u{2028}]{0,6}".prop_map(Value::String),
+            ];
+            leaf.prop_recursive(4, 48, 6, |inner| {
+                prop_oneof![
+                    prop::collection::vec(inner.clone(), 0..6).prop_map(Value::Array),
+                    prop::collection::btree_map("[a-c\"é]{0,3}", inner, 0..6)
+                        .prop_map(|map| Value::Object(map.into_iter().collect())),
+                ]
+            })
+        }
+
+        const TOKENS: &[&str] = &[
+            "{",
+            "}",
+            "[",
+            "]",
+            ",",
+            ":",
+            " ",
+            "\t\n",
+            "\"a\"",
+            "\"\\u00e9\"",
+            "\"\\ud800\"",
+            "\"\\udc00x\"",
+            "\"\\ud83d\\ude00\"",
+            "\"\\ud800\\u0041\"",
+            "\"\\\\\"",
+            "\"\\/\"",
+            "\"x",
+            "\"\u{1}\"",
+            "\\",
+            "1",
+            "-0",
+            "0.5",
+            "1e400",
+            "-1e400",
+            "1e-400",
+            "01",
+            "1.",
+            "-",
+            "18446744073709551616",
+            "-9223372036854775809",
+            "true",
+            "nul",
+            "null",
+            "e5",
+            ".",
+        ];
+
+        /// Token soup, and JSON with one token spliced in or one character cut out, so that both
+        /// near misses and valid documents with odd escapes and numbers come up.
+        fn soup() -> impl Strategy<Value = String> {
+            let spliced = (
+                any_value(),
+                any::<prop::sample::Index>(),
+                prop::sample::select(TOKENS),
+                any::<bool>(),
+            )
+                .prop_map(|(value, at, token, cut)| {
+                    let text = exact(&value);
+                    let boundaries: Vec<usize> = text
+                        .char_indices()
+                        .map(|(at, _)| at)
+                        .chain([text.len()])
+                        .collect();
+                    let at = boundaries[at.index(boundaries.len())];
+                    match text[at..].chars().next() {
+                        Some(ch) if cut => {
+                            format!("{}{}", &text[..at], &text[at + ch.len_utf8()..])
+                        }
+                        _ => format!("{}{token}{}", &text[..at], &text[at..]),
+                    }
+                });
+            prop_oneof![
+                prop::collection::vec(prop::sample::select(TOKENS), 1..12)
+                    .prop_map(|parts| parts.concat()),
+                spliced,
+            ]
+        }
+
+        /// Text serde_json refuses but `JSON.parse` takes: an unpaired surrogate escape or a number
+        /// beyond f64.
+        fn only_json_parse_takes(text: &str) -> bool {
+            text.contains("1e400") || text.contains("\\ud8") || text.contains("\\udc")
+        }
+
+        fn exact(value: &Value) -> String {
+            serde_json::to_string(value).expect("a value serializes")
+        }
+
+        proptest! {
+            #[test]
+            fn the_lenient_reader_reads_what_serde_json_writes(value in any_value(), pretty in any::<bool>()) {
+                let text = if pretty {
+                    serde_json::to_string_pretty(&value).unwrap()
+                } else {
+                    exact(&value)
+                };
+                let read = lenient(&text);
+                prop_assert_eq!(read.as_ref().map(exact), Some(exact(&value)));
+            }
+
+            #[test]
+            fn the_lenient_reader_agrees_with_serde_json_wherever_serde_json_answers(text in soup()) {
+                match serde_json::from_str::<Value>(&text) {
+                    Ok(strict) => prop_assert_eq!(lenient(&text).as_ref().map(exact), Some(exact(&strict))),
+                    Err(_) => {
+                        if lenient(&text).is_some() {
+                            prop_assert!(only_json_parse_takes(&text), "{text:?}");
+                        }
+                    }
+                }
+            }
+
+            #[test]
+            fn stringify_reads_back_to_the_same_text(value in any_value()) {
+                let once = js_stringify(&value);
+                let read = parse_json(&once).expect("JSON.stringify writes JSON");
+                prop_assert_eq!(js_stringify(&read), once);
+            }
+        }
+    }
 }
