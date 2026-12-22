@@ -151,4 +151,66 @@ mod tests {
             DiskRates::default()
         );
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+        use std::collections::HashSet;
+
+        fn readings() -> impl Strategy<Value = HashMap<u64, Counters>> {
+            prop::collection::hash_map(0u64..5, (0u64..1 << 40, 0u64..1 << 40), 0..5).prop_map(
+                |counts| {
+                    counts
+                        .into_iter()
+                        .map(|(driver, (read, written))| (driver, Counters { read, written }))
+                        .collect()
+                },
+            )
+        }
+
+        proptest! {
+            #[test]
+            fn rates_are_never_negative_and_each_disk_counts_once_in_the_totals(
+                owners in prop::collection::btree_map(prop::sample::select(vec!["/", "/home", "/data", "/mnt"]), 0u64..5, 0..4),
+                before in readings(),
+                after in readings(),
+                seconds in 0.1..10.0f64,
+            ) {
+                let owners: Vec<(String, u64)> = owners.into_iter().map(|(mount, driver)| (mount.to_string(), driver)).collect();
+                let rates = rates(&owners, &before, &after, seconds);
+                let rate = |driver: &u64| {
+                    let (then, now) = (before.get(driver)?, after.get(driver)?);
+                    Some((
+                        now.read.saturating_sub(then.read) as f64 / seconds,
+                        now.written.saturating_sub(then.written) as f64 / seconds,
+                    ))
+                };
+                for (mount, driver) in &owners {
+                    prop_assert_eq!(rates.volumes.get(mount).copied(), rate(driver).map(|(read, write)| read + write));
+                }
+                let drivers: HashSet<u64> = owners.iter().map(|(_, driver)| *driver).collect();
+                let (read, write) = drivers.iter().filter_map(rate).fold((0.0, 0.0), |(r, w), (read, write)| (r + read, w + write));
+                prop_assert!((rates.read - read).abs() <= 1e-6 * read.max(1.0));
+                prop_assert!((rates.write - write).abs() <= 1e-6 * write.max(1.0));
+                prop_assert!(rates.read >= 0.0 && rates.write >= 0.0);
+                prop_assert!(rates.volumes.values().all(|rate| *rate >= 0.0));
+            }
+
+            #[test]
+            fn a_mount_keeps_its_id_and_no_two_mounts_share_one(
+                listings in prop::collection::vec(prop::collection::vec(prop::sample::select(vec!["C:", "D:", "E:", "F:"]), 0..4), 1..6),
+            ) {
+                let mut ids = MountIds::default();
+                let mut given: HashMap<String, u64> = HashMap::new();
+                for listing in listings {
+                    let mounts: Vec<String> = listing.iter().map(|mount| mount.to_string()).collect();
+                    for (mount, id) in ids.owners(&mounts) {
+                        prop_assert_eq!(*given.entry(mount).or_insert(id), id);
+                    }
+                }
+                let distinct: HashSet<u64> = given.values().copied().collect();
+                prop_assert_eq!(distinct.len(), given.len());
+            }
+        }
+    }
 }
