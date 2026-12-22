@@ -389,7 +389,6 @@ fn draw_cpu(
             name: "CPU".to_string(),
             color: GREEN,
             values: state.cpu_history.clone(),
-            legend: None,
         };
         history_chart(out, chart, state, sample, series, CPU_STYLE, look);
         let side = Rect {
@@ -516,7 +515,6 @@ fn draw_gpu(
             name: "GPU".to_string(),
             color: PURPLE,
             values: state.gpu_history.clone(),
-            legend: None,
         };
         history_chart(out, chart, state, sample, series, GPU_STYLE, look);
     }

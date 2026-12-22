@@ -53,8 +53,7 @@ pub fn legend(series: &[Series]) -> Vec<Segment<'static>> {
             text: Cow::Borrowed("● "),
             color: entry.color,
         });
-        let name = entry.legend.as_ref().unwrap_or(&entry.name);
-        segments.push(Segment::muted(name.clone()));
+        segments.push(Segment::muted(entry.name.clone()));
     }
     segments
 }

@@ -1,4 +1,4 @@
-//! Line charts drawn as braille dots, with axes, a legend and a hover crosshair.
+//! Line charts drawn as braille dots, with axes and a hover crosshair.
 
 use std::collections::BTreeMap;
 
@@ -10,8 +10,6 @@ use crate::core::jsmath;
 use crate::core::num::{js_max, js_round, js_sort_by};
 use crate::ui::text::{text, width_of};
 use crate::view::braille::{braille_bits, braille_glyph};
-use crate::view::clicks::Clicks;
-use crate::view::frame::{BoxTitle, draw_box_frame};
 use crate::view::hover::{Hover, Tip, TipLine};
 use crate::view::palette::{BACKGROUND, GRID_DOTS, Inks, PANEL, WHITE, color_ink};
 
@@ -24,7 +22,6 @@ pub struct Series {
     pub name: String,
     pub color: u32,
     pub values: Vec<f64>,
-    pub legend: Option<String>,
 }
 
 pub struct ChartSpec<'a> {
@@ -505,52 +502,6 @@ pub fn plot_chart(buf: &mut Buffer, hover: &mut Hover, area: Rect, spec: &ChartS
     }
 }
 
-pub fn draw_legend(buf: &mut Buffer, rect: Rect, title_end: i32, series: &[Series], look: &Inks) {
-    let name_of = |entry: &Series| entry.legend.clone().unwrap_or_else(|| entry.name.clone());
-    let width: i32 = series
-        .iter()
-        .map(|entry| i32::from(width_of(&name_of(entry))) + 4)
-        .sum::<i32>()
-        + 1;
-    let mut x = i32::from(rect.x) + i32::from(rect.width) - 2 - width;
-    if x < title_end + 1 {
-        return;
-    }
-    let y = i32::from(rect.y);
-    for entry in series {
-        x = text(buf, x, y, "  ", &look.muted, None);
-        x = text(buf, x, y, "●", &color_ink(entry.color), None);
-        x = text(
-            buf,
-            x,
-            y,
-            &format!(" {}", name_of(entry)),
-            &look.muted,
-            None,
-        );
-    }
-    text(buf, x, y, " ", &look.muted, None);
-}
-
-pub fn draw_chart(
-    buf: &mut Buffer,
-    clicks: &mut Clicks,
-    hover: &mut Hover,
-    rect: Rect,
-    title: &BoxTitle,
-    spec: &ChartSpec,
-    look: &Inks,
-) {
-    let inner = draw_box_frame(buf, rect, title, look, clicks);
-    draw_legend(buf, rect, inner.title_end, &spec.series, look);
-    let area = Rect {
-        y: inner.rect.y + 1,
-        height: inner.rect.height.saturating_sub(1),
-        ..inner.rect
-    };
-    plot_chart(buf, hover, area, spec, look);
-}
-
 #[cfg(test)]
 mod tests {
     use ratatui::buffer::Buffer;
@@ -559,9 +510,9 @@ mod tests {
     use super::*;
     use crate::ui::draw::rgb_of;
     use crate::ui::screen::Screen;
-    use crate::view::clicks::Clicks;
+
     use crate::view::expected::assert_scene;
-    use crate::view::frame::BoxTitle;
+
     use crate::view::hover::{Hover, TipLine};
     use crate::view::palette::{BLUE, GREEN, inks};
 
@@ -600,7 +551,6 @@ mod tests {
             name: "a".to_string(),
             color: 0x52a8ff,
             values: vec![50.0; 20],
-            legend: None,
         }];
         (series, vec!["old".to_string(), "new".to_string()])
     }
@@ -611,13 +561,11 @@ mod tests {
                 name: "Claude".to_string(),
                 color: 0xffb224,
                 values: vec![1.0, 5.0, 3.0, 8.0, 2.0, 9.0, 4.0, 6.0, 7.0, 3.0],
-                legend: None,
             },
             Series {
                 name: "Codex".to_string(),
                 color: 0x52a8ff,
                 values: vec![0.0, 2.0, 1.0, 1.0, 4.0, 3.0],
-                legend: Some("Codex".to_string()),
             },
         ]
     }
@@ -708,50 +656,6 @@ mod tests {
         assert_scene(&buf, "charts", "two_hover");
     }
 
-    fn chart_scene(columns: u16, name: &str, pointer: Option<(u16, u16)>) -> Buffer {
-        let mut buf = Buffer::empty(Rect::new(0, 0, columns, 12));
-        let mut hover = Hover::default();
-        let mut clicks = Clicks::default();
-        hover.begin(pointer);
-        let title = BoxTitle {
-            number: (columns == 40).then_some(2),
-            name,
-            ..BoxTitle::default()
-        };
-        let area = buf.area;
-        draw_chart(
-            &mut buf,
-            &mut clicks,
-            &mut hover,
-            area,
-            &title,
-            &spec_two(),
-            inks(),
-        );
-        hover.draw_tip(&mut buf, inks());
-        buf
-    }
-
-    #[test]
-    fn a_chart_sits_in_a_titled_box() {
-        let buf = chart_scene(40, "tokens · per day", None);
-        assert_scene(&buf, "charts", "chart");
-    }
-
-    #[test]
-    fn the_legend_sits_at_the_right_of_the_title_row_when_it_fits() {
-        let buf = chart_scene(70, "tok", None);
-        assert_scene(&buf, "charts", "chart_wide");
-    }
-
-    #[test]
-    fn the_legend_never_covers_a_charts_title() {
-        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 3));
-        let area = buf.area;
-        draw_legend(&mut buf, area, 20, &two_series(), inks());
-        assert_eq!(Screen::from_buffer(&buf).text[0], "");
-    }
-
     #[test]
     fn a_short_chart_labels_each_axis_row_once() {
         let spec = ChartSpec {
@@ -759,7 +663,6 @@ mod tests {
                 name: "a".to_string(),
                 color: 0xffffff,
                 values: vec![10.0; 8],
-                legend: None,
             }],
             format: &format_plain,
             point_label: &point_label,
@@ -778,7 +681,6 @@ mod tests {
         let mut series = two_series();
         series[0].values = vec![60.0; 110];
         series[1].values = vec![60.0; 40];
-        series[1].legend = None;
         let spec = ChartSpec {
             series,
             ceiling: Some(100.0),
@@ -817,7 +719,6 @@ mod tests {
                 name: format!("s{index}"),
                 color,
                 values: vec![4.0; 8],
-                legend: None,
             })
             .collect();
         ChartSpec {
@@ -851,7 +752,6 @@ mod tests {
                 name: "a".to_string(),
                 color: GREEN,
                 values: vec![10.0; 8],
-                legend: None,
             }],
             format: &format_plain,
             point_label: &point_label,
@@ -907,7 +807,6 @@ mod tests {
             name: format!("{color:06x}"),
             color,
             values,
-            legend: None,
         };
         let spec = ChartSpec {
             series: vec![
