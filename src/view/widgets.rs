@@ -130,10 +130,6 @@ pub fn card_title(tool: ToolId, resolved: &ResolvedLimits) -> String {
     parts.join(" · ")
 }
 
-pub fn has_usage(tool: ToolId) -> bool {
-    tool.has_usage()
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WeekStyle {
     pub width: i32,
