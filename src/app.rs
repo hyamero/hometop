@@ -1237,7 +1237,7 @@ mod tests {
             "nothing under the header follows the pointer"
         );
         assert_eq!(dashboard.pointer, Some((x, y)));
-        let is_window = |at| at == Some(crate::view::Action::NextScene);
+        let is_window = |at| at == Some(crate::view::clicks::Action::NextScene);
         let area = dashboard.buf.area;
         let (wx, wy) = area
             .positions()
