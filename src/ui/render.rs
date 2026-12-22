@@ -339,12 +339,7 @@ fn row(out: &mut Output, next: &[Cell], previous: Option<&[Cell]>, y: usize, col
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn fnv(values: impl IntoIterator<Item = u32>) -> u32 {
-        values.into_iter().fold(0x811c_9dc5_u32, |hash, value| {
-            (hash ^ value).wrapping_mul(0x0100_0193)
-        })
-    }
+    use crate::ui::fnv;
 
     fn sample() -> impl Iterator<Item = u32> {
         (0..4096_u32).map(|i| (i * 4093 + 7) % 0x0100_0000)

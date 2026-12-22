@@ -271,7 +271,7 @@ mod tests {
     use crate::state::{Selected, fixture_state};
     use crate::ui::draw::rgb_of;
     use crate::view::agents::fixtures::{
-        FOUR, SIX, drawn, find, lines, with_agents, with_worktrees,
+        FOUR, SIX, drawn, fg, find, lines, with_agents, with_worktrees,
     };
     use crate::view::palette::RAISED;
     use crate::view::palette::{CLAY, inks};
@@ -280,12 +280,6 @@ mod tests {
         drawn(columns, rows, |out, rect| {
             draw_worktrees(out, rect, 4, state, inks())
         })
-    }
-
-    fn fg(buf: &Buffer, needle: &str) -> Option<u32> {
-        let (x, y) =
-            find(buf, needle).unwrap_or_else(|| panic!("{needle}\n{}", lines(buf).join("\n")));
-        rgb_of(buf[(x, y)].fg)
     }
 
     fn row_text(buf: &Buffer, needle: &str) -> String {

@@ -1257,7 +1257,7 @@ mod tests {
     use super::percent_cell;
     use crate::state::{State, fixture_state};
     use crate::ui::text::width_of;
-    use crate::view::testing::App;
+    use crate::view::testing::{App, followed_by};
 
     fn system_state() -> State {
         let mut state = fixture_state();
@@ -1274,12 +1274,6 @@ mod tests {
             .lines()
             .find(|line| line.contains(needle))
             .unwrap_or_else(|| panic!("no line with {needle:?} in\n{screen}"))
-    }
-
-    /// Whether `from` is followed, after any spaces, by `next`.
-    fn followed_by(text: &str, from: &str, next: &str) -> bool {
-        text.match_indices(from)
-            .any(|(at, _)| text[at + from.len()..].trim_start().starts_with(next))
     }
 
     #[test]

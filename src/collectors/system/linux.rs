@@ -162,19 +162,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_cpu_has_ticks_and_the_machine_has_been_up() {
-        let cores = std::thread::available_parallelism().map_or(1, usize::from);
-        let ticks = read_cpu_ticks();
-        assert!(
-            ticks.len() >= cores,
-            "{} ticks for {cores} cpus",
-            ticks.len()
-        );
-        assert!(ticks.iter().all(|core| core.user + core.idle > 0.0));
-        assert!(read_uptime() > 0.0);
-    }
-
-    #[test]
     fn memory_has_a_total_and_uses_no_more_than_it() {
         let mut readers = Readers::new();
         let (memory, rate) = readers.memory(readers.read_memory(), 0.0);

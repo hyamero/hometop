@@ -225,13 +225,8 @@ fn is_keycap_base(code_point: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::fnv;
     use proptest::prelude::*;
-
-    fn fnv(values: impl IntoIterator<Item = u32>) -> u32 {
-        values.into_iter().fold(0x811c_9dc5_u32, |hash, value| {
-            (hash ^ value).wrapping_mul(0x0100_0193)
-        })
-    }
 
     // The hash of `codePointWidth(cp) | (isPictographic(cp) ? 4 : 0)` over every code point, from
     // tui under Node.
