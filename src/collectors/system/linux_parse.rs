@@ -180,15 +180,14 @@ fn is_system_mount(mount: &str) -> bool {
 }
 
 /// The mount points worth a row: one per block device, `/` first whatever it is mounted from
-/// (a ZFS pool, a container's overlay), leaving out boot partitions. Only the last line at `/`
-/// is the root; older kernels list the boot `rootfs` before it.
+/// (a ZFS pool, a container's overlay), leaving out boot partitions. Only the last line at a
+/// mount point is what it shows; older kernels list the boot `rootfs` before the root.
 pub fn pick_mounts(mounts: &[(String, String)]) -> Vec<String> {
-    let root = source_of(mounts, "/");
     let real: Vec<&(String, String)> = mounts
         .iter()
         .filter(|(source, mount)| {
-            let is_root = mount == "/" && root == Some(source.as_str());
-            (is_root || (source.starts_with("/dev/") && mount != "/")) && !is_system_mount(mount)
+            let shown = source_of(mounts, mount) == Some(source.as_str());
+            shown && (mount == "/" || source.starts_with("/dev/")) && !is_system_mount(mount)
         })
         .collect();
     let mut seen = HashSet::new();
@@ -429,6 +428,12 @@ mod tests {
     fn snap_images_and_efi_partitions_are_not_volumes() {
         let text = "/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/nvme0n1p1 /efi vfat rw 0 0\n/dev/loop4 /var/lib/snapd/snap/core22/1380 squashfs ro 0 0\n/dev/sdb1 /data xfs rw 0 0\n";
         assert_eq!(pick_mounts(&mounts(text)), ["/", "/data"]);
+    }
+
+    #[test]
+    fn a_disk_mounted_over_another_is_the_one_row_at_its_mount_point() {
+        let text = "/dev/sda1 /data ext4 rw 0 0\n/dev/sda2 /data ext4 rw 0 0\n";
+        assert_eq!(pick_mounts(&mounts(text)), ["/data"]);
     }
 
     #[test]
