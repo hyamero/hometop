@@ -550,4 +550,71 @@ mod tests {
         };
         assert_eq!(calendar_stats(&quiet, "2026-12-09"), none);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn count() -> impl Strategy<Value = f64> {
+            prop_oneof![3 => Just(0.0), 4 => (1u32..40).prop_map(f64::from), 1 => -1e300..1e300f64]
+        }
+
+        /// Days from 2026-02-20 on, one per date, across a month end.
+        fn days() -> impl Strategy<Value = Vec<CalendarDay>> {
+            prop::collection::vec((count(), 0u8..5), 0..20).prop_map(|rows| {
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(offset, (count, level))| CalendarDay {
+                        date: day_offset("2026-02-20", offset as i64),
+                        count,
+                        level,
+                    })
+                    .collect()
+            })
+        }
+
+        proptest! {
+            #[test]
+            fn calendar_stats_count_runs_of_active_days_and_the_first_busiest(
+                days in days(),
+                today_offset in 0usize..22,
+            ) {
+                let today = day_offset("2026-02-20", today_offset as i64);
+                let calendar = Calendar { login: String::new(), total: 0.0, days: days.clone() };
+                let stats = calendar_stats(&calendar, &today);
+
+                let active: Vec<bool> = days.iter().map(|day| day.count > 0.0).collect();
+                let longest = active.split(|&on| !on).map(<[bool]>::len).max().unwrap_or(0);
+                prop_assert_eq!(stats.longest as usize, longest);
+
+                let mut through = active.clone();
+                through.resize(today_offset + 1, false);
+                let ends = if through[today_offset] { today_offset + 1 } else { today_offset };
+                let current = through[..ends].iter().rev().take_while(|&&on| on).count();
+                prop_assert_eq!(stats.current as usize, current);
+
+                let top = days.iter().map(|day| day.count).fold(0.0, f64::max);
+                let busiest = days.iter().find(|day| day.count > 0.0 && day.count == top);
+                prop_assert_eq!(
+                    stats.busiest,
+                    busiest.map(|day| Busiest { date: day.date.clone(), count: day.count })
+                );
+            }
+
+            #[test]
+            fn a_saved_calendar_loads_back_unchanged(
+                at in -1e15..1e15f64,
+                login in "[a-zA-Z0-9\"\\\\é😀\u{1}-]{0,10}",
+                total in count(),
+                days in days(),
+            ) {
+                let dir = crate::core::test_dir("gh-cache-prop");
+                let value = CachedCalendar { at, calendar: Calendar { login, total, days } };
+                save_calendar_cache(&dir, &value).expect("save");
+                let loaded = load_calendar_cache(&dir);
+                let _ = fs::remove_dir_all(&dir);
+                prop_assert_eq!(loaded, Some(value));
+            }
+        }
+    }
 }
