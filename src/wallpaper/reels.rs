@@ -261,4 +261,80 @@ mod tests {
         assert_eq!(held.next_change_ms(0.0), 3.0 * 450.0);
         assert_eq!(held.next_change_ms(3.0 * 450.0 + 50.0), 400.0);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Every way to play three frames in up to six steps.
+        fn sequences() -> Vec<&'static [u8]> {
+            (1..=6u32)
+                .flat_map(|len| {
+                    (0..3usize.pow(len)).map(move |code| {
+                        let steps: Vec<u8> = (0..len)
+                            .map(|at| (code / 3usize.pow(at) % 3) as u8)
+                            .collect();
+                        &*Vec::leak(steps)
+                    })
+                })
+                .collect()
+        }
+
+        #[test]
+        fn a_reel_wakes_when_its_frame_next_changes_but_never_sooner_than_a_millisecond() {
+            for sequence in sequences() {
+                for slot_ms in [1, 7, 450] {
+                    let reel = Reel {
+                        sequence,
+                        slot_ms,
+                        ..REELS[0]
+                    };
+                    let slot = f64::from(slot_ms);
+                    let loop_ms = slot * sequence.len() as f64;
+                    for ms in [
+                        0.0,
+                        0.5,
+                        slot - 0.5,
+                        slot,
+                        loop_ms - 0.25,
+                        loop_ms,
+                        3.0 * loop_ms + slot * 1.5,
+                    ] {
+                        let shown = reel.frame_at(ms);
+                        let steady = sequence.iter().all(|&frame| usize::from(frame) == shown);
+                        let step_start = (ms / slot).floor() * slot;
+                        let change = if steady {
+                            step_start + loop_ms
+                        } else {
+                            let mut at = step_start + slot;
+                            while reel.frame_at(at) == shown {
+                                at += slot;
+                            }
+                            at
+                        };
+                        let soonest = ms + 1.0;
+                        assert_eq!(
+                            ms + reel.next_change_ms(ms),
+                            change.max(soonest),
+                            "{sequence:?} every {slot_ms} ms, at {ms}"
+                        );
+                    }
+                }
+            }
+        }
+
+        proptest! {
+            #[test]
+            fn the_shipped_reels_wake_when_their_frame_changes(index in 0..REELS.len(), ms in 0u32..200_000) {
+                let reel = &REELS[index];
+                let ms = f64::from(ms);
+                let shown = reel.frame_at(ms);
+                let wake = ms + reel.next_change_ms(ms);
+                prop_assert!(wake > ms);
+                prop_assert_eq!(reel.frame_at(wake - 1e-6), shown);
+                let steady = reel.sequence.iter().all(|&frame| usize::from(frame) == shown);
+                prop_assert_eq!(reel.frame_at(wake) == shown, steady);
+            }
+        }
+    }
 }
