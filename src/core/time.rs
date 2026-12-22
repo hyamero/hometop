@@ -837,4 +837,143 @@ mod tests {
         }
         assert_eq!(js_date_parse("2026-12-09T18:00:00"), 1_796_839_200_000.0);
     }
+
+    /// Every day a `Date` can hold, which is ±10^8 days around the epoch.
+    const DATE_DAYS: i64 = 100_000_001;
+
+    fn is_leap(year: i64) -> bool {
+        year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    }
+
+    fn month_length(year: i64, month: u32) -> u32 {
+        match month {
+            2 if is_leap(year) => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        }
+    }
+
+    /// Walks `from..=to` a day at a time, checking each date against the one before it.
+    fn check_days(from: i64, to: i64) {
+        let (mut year, mut month, mut day) = civil_from_days(from);
+        assert_eq!(days_from_civil(year, month, day), from);
+        for days in from + 1..=to {
+            if day < month_length(year, month) {
+                day += 1;
+            } else if month < 12 {
+                (month, day) = (month + 1, 1);
+            } else {
+                (year, month, day) = (year + 1, 1, 1);
+            }
+            assert_eq!(civil_from_days(days), (year, month, day), "day {days}");
+            assert_eq!(days_from_civil(year, month, day), days);
+        }
+    }
+
+    #[test]
+    fn days_and_civil_dates_are_inverse_and_each_day_follows_the_last_over_the_date_range() {
+        let pieces = 16;
+        let step = 2 * DATE_DAYS / pieces;
+        std::thread::scope(|scope| {
+            for piece in 0..pieces {
+                let from = -DATE_DAYS + piece * step;
+                let to = if piece == pieces - 1 {
+                    DATE_DAYS
+                } else {
+                    from + step
+                };
+                scope.spawn(move || check_days(from, to));
+            }
+        });
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+    }
+
+    struct Offset(f64);
+
+    impl Zone for Offset {
+        fn offset_ms(&self, _: f64) -> f64 {
+            self.0
+        }
+    }
+
+    /// `toISOString`'s form of an instant's fields in `zone`, without a zone designator.
+    fn iso_fields(zone: &dyn Zone, ms: f64, legacy: bool) -> String {
+        let at = local_in(zone, ms).expect("an instant in range");
+        let year = if (0..=9999).contains(&at.year) {
+            format!("{:04}", at.year)
+        } else {
+            format!(
+                "{}{:06}",
+                if at.year < 0 { '-' } else { '+' },
+                at.year.abs()
+            )
+        };
+        let separator = if legacy { ' ' } else { 'T' };
+        format!(
+            "{year}-{:02}-{:02}{separator}{:02}:{:02}:{:02}.{:03}",
+            at.month + 1,
+            at.date,
+            at.hours,
+            at.minutes,
+            at.seconds,
+            at.millis
+        )
+    }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Where New York's clocks went back in 2026: the hour after it repeats the hour before.
+        const FALL_BACK: f64 = 1_793_512_800_000.0;
+
+        fn instant() -> impl Strategy<Value = f64> {
+            prop_oneof![
+                (-8_640_000_000_000_000i64..=8_640_000_000_000_000).prop_map(|ms| ms as f64),
+                (1_767_225_600_000i64..1_798_761_600_000).prop_map(|ms| ms as f64),
+                (-62_198_755_200_000i64..-58_000_000_000_000).prop_map(|ms| ms as f64),
+                (-7_200_000i64..7_200_000).prop_map(|ms| (ms as f64) + FALL_BACK),
+                (-7_200_000i64..7_200_000).prop_map(|ms| (ms as f64) + 1_772_953_200_000.0),
+            ]
+        }
+
+        proptest! {
+            #[test]
+            fn an_iso_string_in_utc_parses_back_to_its_instant(ms in instant(), legacy in any::<bool>()) {
+                prop_assume!(!legacy || (0..=9999).contains(&local_in(&Offset(0.0), ms).unwrap().year));
+                let text = format!("{}Z", iso_fields(&Offset(0.0), ms, legacy));
+                prop_assert_eq!(parse_in(&NewYork2026, &text), ms, "{}", text);
+            }
+
+            #[test]
+            fn an_iso_string_with_an_offset_parses_back_to_its_instant(
+                ms in instant(),
+                minutes in -(23 * 60 + 59)..=(23 * 60 + 59i64),
+            ) {
+                let offset = minutes as f64 * MINUTE;
+                prop_assume!(local_in(&Offset(offset), ms).is_some());
+                let sign = if minutes < 0 { '-' } else { '+' };
+                let text = format!(
+                    "{}{sign}{:02}:{:02}",
+                    iso_fields(&Offset(offset), ms, false),
+                    minutes.abs() / 60,
+                    minutes.abs() % 60
+                );
+                prop_assert_eq!(parse_in(&NewYork2026, &text), ms, "{}", text);
+            }
+
+            #[test]
+            fn a_local_iso_string_parses_back_to_its_instant_or_the_earlier_of_a_repeated_hour(
+                ms in instant(),
+                legacy in any::<bool>(),
+            ) {
+                prop_assume!(!legacy || (0..=9999).contains(&local_in(&NewYork2026, ms).unwrap().year));
+                let text = iso_fields(&NewYork2026, ms, legacy);
+                let repeated = (FALL_BACK..FALL_BACK + HOUR).contains(&ms);
+                let want = if repeated { ms - HOUR } else { ms };
+                prop_assert_eq!(parse_in(&NewYork2026, &text), want, "{}", text);
+            }
+        }
+    }
 }
