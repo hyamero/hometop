@@ -19,11 +19,6 @@ pub struct SummaryFilter<'a> {
     pub model: Option<&'a str>,
 }
 
-/// What an entry cost, 0 when its model has no price.
-pub fn cost_of(entry: &RollupEntry) -> f64 {
-    price_for(&entry.model).map_or(0.0, |price| price.cost(&entry.counts))
-}
-
 pub fn summarize(entries: &[RollupEntry], filter: &SummaryFilter) -> Summary {
     let mut summary = Summary::default();
     for entry in entries {
@@ -155,14 +150,6 @@ mod tests {
                 .to_bits(),
             want.to_bits()
         );
-        assert_eq!(
-            cost_of(&entries[0]),
-            entries[0].counts.input * opus().input
-                + 0.7 * opus().output
-                + 10.0 * opus().cache_write
-                + 100.0 * opus().cache_read
-        );
-        assert_eq!(cost_of(&entry("2026-12-09", "mystery", 5.0, 5.0)), 0.0);
     }
 
     mod props {

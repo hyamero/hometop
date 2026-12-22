@@ -484,7 +484,7 @@ mod tests {
     }
 
     use crate::ui::color::packed;
-    use crate::ui::draw::put;
+    use crate::ui::draw::set_cell;
     use crate::ui::text::text;
     use proptest::prelude::*;
     use ratatui::layout::Rect;
@@ -510,7 +510,7 @@ mod tests {
     #[test]
     fn the_first_frame_clears_the_screen_and_leaves_blank_cells_out() {
         let mut buf = blank(3, 1);
-        put(&mut buf, 1, 0, "a", &red());
+        set_cell(&mut buf, 1, 0, 'a', &red());
         let mut renderer = Renderer::new(ColorDepth::True);
         let expected = format!("{BEGIN}\x1b[0m\x1b[2J\x1b[1;2H\x1b[0;38;2;255;0;0ma{END}");
         assert_eq!(rendered(&mut renderer, &buf), expected);
@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn an_unchanged_frame_writes_only_its_marks() {
         let mut buf = blank(3, 2);
-        put(&mut buf, 1, 1, "a", &red());
+        set_cell(&mut buf, 1, 1, 'a', &red());
         let mut renderer = Renderer::new(ColorDepth::True);
         rendered(&mut renderer, &buf);
         assert_eq!(rendered(&mut renderer, &buf), format!("{BEGIN}{END}"));
@@ -530,7 +530,7 @@ mod tests {
         let mut buf = blank(10, 1);
         let mut renderer = Renderer::new(ColorDepth::True);
         rendered(&mut renderer, &buf);
-        put(&mut buf, 5, 0, "b", &Ink::default());
+        set_cell(&mut buf, 5, 0, 'b', &Ink::default());
         let expected = format!("{BEGIN}\x1b[1;6H\x1b[0mb{END}");
         assert_eq!(rendered(&mut renderer, &buf), expected);
     }
@@ -540,8 +540,8 @@ mod tests {
         let mut buf = blank(10, 1);
         let mut renderer = Renderer::new(ColorDepth::True);
         rendered(&mut renderer, &buf);
-        put(&mut buf, 1, 0, "x", &Ink::default());
-        put(&mut buf, 4, 0, "y", &Ink::default());
+        set_cell(&mut buf, 1, 0, 'x', &Ink::default());
+        set_cell(&mut buf, 4, 0, 'y', &Ink::default());
         let expected = format!("{BEGIN}\x1b[1;2H\x1b[0mx  y{END}");
         assert_eq!(rendered(&mut renderer, &buf), expected);
     }
@@ -582,7 +582,7 @@ mod tests {
             packed(0x000000, 0xffffff, 0.0, 0.0),
         ];
         for (x, ink) in inks.iter().enumerate() {
-            put(&mut buf, x as i32, 0, "▀", ink);
+            set_cell(&mut buf, x as i32, 0, '▀', ink);
         }
         let [a, b, c, d] = inks.map(|ink| (ink.fg.unwrap_or(0), ink.bg.unwrap_or(0)));
         let rgb = |value: u32| format!("{};{};{}", value >> 16, (value >> 8) & 0xff, value & 0xff);
@@ -602,7 +602,7 @@ mod tests {
     #[test]
     fn colours_are_written_at_the_detected_depth() {
         let mut buf = blank(1, 1);
-        put(&mut buf, 0, 0, "a", &red());
+        set_cell(&mut buf, 0, 0, 'a', &red());
         let mut renderer = Renderer::new(ColorDepth::Ansi256);
         let expected = format!("{BEGIN}\x1b[0m\x1b[2J\x1b[1;1H\x1b[0;38;5;196ma{END}");
         assert_eq!(rendered(&mut renderer, &buf), expected);

@@ -209,7 +209,6 @@ mod tests {
     use super::*;
     use crate::ui::arb::{config, tricky_text};
     use crate::ui::draw::tests::{ink, row, row_text, screen};
-    use crate::ui::width::width_of_cluster;
     use proptest::prelude::*;
 
     #[test]
@@ -419,7 +418,7 @@ mod tests {
             let parts = clusters(&text);
             let taken = clusters(kept).len();
             prop_assert_eq!(&parts[..taken].concat(), kept);
-            let next = width_of_cluster(parts[taken]);
+            let next = width_of(parts[taken]);
             prop_assert!(i32::from(width_of(kept)) + i32::from(next) > columns - 1);
         }
 
@@ -435,7 +434,7 @@ mod tests {
                 let fits = i32::from(width_of(line)) <= room;
                 let visible = clusters(line)
                     .into_iter()
-                    .filter(|cluster| width_of_cluster(cluster) > 0)
+                    .filter(|cluster| width_of(cluster) > 0)
                     .count();
                 prop_assert!(fits || visible == 1, "{:?} over {}", line, room);
             }

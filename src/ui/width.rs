@@ -222,15 +222,6 @@ fn is_keycap_base(code_point: u32) -> bool {
     (0x30..=0x39).contains(&code_point) || code_point == 0x23 || code_point == 0x2a
 }
 
-/// Columns the cluster at the start of `cluster` takes.
-pub fn width_of_cluster(cluster: &str) -> u8 {
-    if cluster.is_empty() {
-        0
-    } else {
-        scan(cluster, 0).1
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,12 +318,5 @@ mod tests {
                 index = end;
             }
         }
-    }
-
-    #[test]
-    fn width_of_cluster_reads_the_first_cluster() {
-        assert_eq!(width_of_cluster("日"), 2);
-        assert_eq!(width_of_cluster("a\u{301}"), 1);
-        assert_eq!(width_of_cluster(""), 0);
     }
 }
