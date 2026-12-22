@@ -357,4 +357,76 @@ mod tests {
             "wallpaper preview: unknown option '--fast'"
         );
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn preview() -> impl Strategy<Value = Preview> {
+            (
+                "[a-z][a-z0-9./]{0,6}",
+                prop_oneof![Just(0.0), Just(MAX_AT_SECONDS), 0.0..=MAX_AT_SECONDS],
+                2..=MAX_COLUMNS,
+                prop::option::of("[a-z][a-z0-9./ ]{0,6}"),
+            )
+                .prop_map(|(target, at, columns, png)| Preview {
+                    target,
+                    at,
+                    columns,
+                    png: png.map(PathBuf::from),
+                })
+        }
+
+        proptest! {
+            #[test]
+            fn a_preview_written_out_in_any_order_and_flag_form_parses_back(
+                preview in preview(),
+                order in Just((0..4).collect::<Vec<usize>>()).prop_shuffle(),
+                inline in [any::<bool>(), any::<bool>(), any::<bool>()],
+            ) {
+                let flag = |name: &str, value: String, inline: bool| {
+                    if inline { vec![format!("{name}={value}")] } else { vec![name.to_string(), value] }
+                };
+                let mut parts = [
+                    vec![preview.target.clone()],
+                    flag("--at", preview.at.to_string(), inline[0]),
+                    flag("--width", preview.columns.to_string(), inline[1]),
+                    preview.png.as_ref().map_or_else(Vec::new, |png| flag("--png", png.display().to_string(), inline[2])),
+                ];
+                let mut args = vec!["wallpaper".to_string(), "preview".to_string()];
+                for at in order {
+                    args.append(&mut parts[at]);
+                }
+                prop_assert_eq!(parse(&args), Ok(Parsed::Run(Command::WallpaperPreview(preview))));
+            }
+
+            #[test]
+            fn any_command_line_parses_or_says_why_without_panicking(
+                args in prop::collection::vec(
+                    prop::sample::select(vec![
+                        "wallpaper", "preview", "list", "--json", "new", "check", "set", "dir", "guide",
+                        "config", "path", "help", "-h", "--help", "-v", "--version", "--demo",
+                        "--at", "--at=", "--at=601", "--at=nan", "--width", "--width=1", "--width=1000",
+                        "--png", "--png=x.png", "-x", "x", "5", "-1",
+                    ]),
+                    0..6,
+                ),
+            ) {
+                let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+                if let Err(error) = parse(&args) {
+                    prop_assert!(!error.is_empty());
+                }
+            }
+
+            #[test]
+            fn printable_text_keeps_every_character_but_the_controls(text in "[a\n\r\t\u{1b}\u{7f}\u{85}é😀]{0,12}") {
+                let shown = printable(&text);
+                prop_assert_eq!(shown.chars().count(), text.chars().count());
+                for (before, after) in text.chars().zip(shown.chars()) {
+                    let kept = !before.is_control() || before == '\n';
+                    prop_assert_eq!(after, if kept { before } else { '\u{fffd}' });
+                }
+            }
+        }
+    }
 }
