@@ -128,7 +128,7 @@ fn non_empty(text: Option<&str>) -> Option<&str> {
 
 #[cfg(all(test, unix))]
 pub(crate) mod fake {
-    use crate::core::paths::Env;
+    use crate::core::paths::{Env, env_from};
     use std::collections::HashMap;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
@@ -141,13 +141,10 @@ pub(crate) mod fake {
             .expect("write tool");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let search = dir.display().to_string();
-        let env = Env {
-            home: dir.join("home"),
-            path: search.clone(),
-            cache_home: dir.join("home/.cache"),
-            data_home: dir.join("home/.local/share"),
-            vars: HashMap::from([("PATH".to_string(), search)]),
-        };
+        let env = env_from(
+            dir.join("home"),
+            HashMap::from([("PATH".to_string(), search)]),
+        );
         (env, dir)
     }
 
@@ -178,17 +175,11 @@ pub(crate) mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::paths::env_from;
     use std::collections::HashMap;
 
     fn temp_env() -> Env {
-        let home = crate::core::test_dir("providers-home");
-        Env {
-            path: String::new(),
-            cache_home: home.join(".cache"),
-            data_home: home.join(".local").join("share"),
-            vars: HashMap::new(),
-            home,
-        }
+        env_from(crate::core::test_dir("providers-home"), HashMap::new())
     }
 
     #[test]

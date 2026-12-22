@@ -367,13 +367,7 @@ mod tests {
 
     #[test]
     fn the_config_lives_under_xdg_config_home_else_dot_config() {
-        let env = |vars: HashMap<String, String>| crate::core::paths::Env {
-            home: PathBuf::from("/h"),
-            path: String::new(),
-            cache_home: PathBuf::from("/h/.cache"),
-            data_home: PathBuf::from("/h/.local/share"),
-            vars,
-        };
+        let env = |vars| crate::core::paths::env_from(PathBuf::from("/h"), vars);
         let xdg = env(HashMap::from([(
             "XDG_CONFIG_HOME".to_string(),
             "/x".to_string(),

@@ -203,6 +203,7 @@ mod tests {
     use super::*;
     use crate::collectors::agents::model::LaunchedBy;
     use crate::collectors::agents::testing::{PROC_START, claude_proc};
+    use crate::core::paths::env_from;
     use crate::core::procinfo::{Bind, FakeProcesses, Listener, ProcInfo};
     use crate::core::test_dir;
     use std::fs;
@@ -215,13 +216,7 @@ mod tests {
     fn home(tag: &str) -> Env {
         let dir = test_dir(tag);
         fs::create_dir_all(dir.join(".claude/sessions")).unwrap();
-        Env {
-            home: dir.clone(),
-            path: String::new(),
-            cache_home: dir.join(".cache"),
-            data_home: dir.join(".local/share"),
-            vars: HashMap::new(),
-        }
+        env_from(dir.clone(), HashMap::new())
     }
 
     fn claude_session(env: &Env, pid: u32, cwd: &str) {
