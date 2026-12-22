@@ -527,6 +527,7 @@ mod tests {
         FOUR, SIX, drawn, find, lines, with_agents, with_worktrees,
     };
     use crate::view::palette::{CLAY, inks};
+    use proptest::prelude::*;
 
     fn list(state: &State, columns: u16, rows: u16) -> Buffer {
         drawn(columns, rows, |out, rect| {
@@ -665,5 +666,59 @@ mod tests {
             .find(|&at| buf[(at, y)].symbol() == "c" && buf[(at + 1, y)].symbol() == "l")
             .expect("the tool");
         assert_eq!(fg(&buf, tool_x, y), Some(mix(CLAY, PANEL, IDLE_TOOL_FADE)));
+    }
+
+    static DEMO_SESSIONS: std::sync::LazyLock<Vec<AgentSession>> = std::sync::LazyLock::new(|| {
+        crate::demo::state(1_796_841_720_000.0, None)
+            .agents
+            .snapshot
+            .expect("a snapshot")
+            .sessions
+    });
+
+    proptest! {
+        #![proptest_config(crate::ui::arb::config(128))]
+
+        #[test]
+        fn columns_fit_in_order_and_give_way_only_as_the_box_narrows(
+            picks in prop::collection::vec((any::<prop::sample::Index>(), crate::ui::arb::tricky_text(40)), 1..8),
+        ) {
+            let sessions: Vec<AgentSession> = picks
+                .into_iter()
+                .map(|(pick, project)| AgentSession {
+                    project,
+                    ..pick.get(&DEMO_SESSIONS).clone()
+                })
+                .collect();
+            let order: Vec<&AgentSession> = sessions.iter().collect();
+            let now = sessions.iter().map(|session| session.state_since).fold(0.0, f64::max) + 90_000.0;
+            let shown = |columns: &Columns| {
+                [columns.folder.is_some(), columns.meter.is_some(), columns.now.is_some(), columns.group > 0]
+            };
+            let mut wider: Option<[bool; 4]> = None;
+            for width in (0..200).rev() {
+                let columns = columns_for(&order, width, now);
+                let mut spans = vec![columns.task];
+                spans.extend(columns.folder);
+                spans.push(columns.agent);
+                spans.push((columns.share_end - 1, 1));
+                spans.push((columns.age_end - columns.age, columns.age));
+                spans.extend(columns.now);
+                for pair in spans.windows(2) {
+                    prop_assert!(pair[0].0 + pair[0].1 < pair[1].0, "{:?} at {}", spans, width);
+                }
+                if columns.now.is_some() {
+                    let (start, room) = columns.now.expect("now");
+                    prop_assert!(start + room <= width && room >= 0, "now runs off at {}", width);
+                }
+                let flags = shown(&columns);
+                if let Some(wider) = wider {
+                    for (narrow, wide) in flags.iter().zip(wider) {
+                        prop_assert!(!narrow || wide, "a column came back at {}", width);
+                    }
+                }
+                wider = Some(flags);
+            }
+        }
     }
 }
