@@ -424,6 +424,11 @@ impl App {
     }
 
     fn react(&mut self, input: &Input) -> io::Result<Turn> {
+        // A terminal may cut or reflow lines while it is another size, even if it ends up back at
+        // the size last drawn.
+        if let Input::Resize(..) = input {
+            self.renderer.invalidate();
+        }
         self.dashboard.state.now = now_ms();
         let reaction = self.dashboard.input(input, Instant::now());
         if reaction.quit {
@@ -1070,6 +1075,18 @@ mod tests {
             events: tx,
         };
         (app, rx, dir)
+    }
+
+    #[test]
+    fn a_resize_back_to_the_drawn_size_draws_the_whole_screen_again() {
+        let (mut app, _rx, _dir) = demo_app();
+        app.dashboard.resize(40, 12);
+        app.renderer.render(&app.dashboard.buf);
+        for (columns, rows) in [(30, 10), (40, 12)] {
+            app.react(&Input::Resize(columns, rows)).unwrap();
+        }
+        let bytes = app.renderer.render(&app.dashboard.buf);
+        assert!(bytes.windows(4).any(|window| window == b"\x1b[2J"));
     }
 
     #[test]
