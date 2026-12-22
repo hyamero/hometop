@@ -20,6 +20,8 @@ pub mod overview;
 pub mod palette;
 pub mod pixels;
 pub mod proc;
+#[cfg(test)]
+mod properties;
 pub mod root;
 pub mod still;
 pub mod summaries;
