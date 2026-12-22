@@ -343,4 +343,122 @@ mod tests {
             })
         );
     }
+
+    /// Every `SYSTEM_POWER_STATUS` the three byte fields can hold, with the seconds left at each
+    /// boundary that matters: none, under a minute, a whole minute, and unknown.
+    #[test]
+    fn every_power_status_reads_as_its_flags_say() {
+        let seconds = [0, 59, 60, 3599, u32::MAX - 1, u32::MAX];
+        std::thread::scope(|scope| {
+            for ac_line in 0..=u8::MAX {
+                scope.spawn(move || {
+                    for flag in 0..=u8::MAX {
+                        for percent in 0..=u8::MAX {
+                            for seconds in seconds {
+                                let read = battery(ac_line, flag, percent, seconds);
+                                let known = flag != 255 && flag & 128 == 0 && percent <= 100;
+                                assert_eq!(read.is_some(), known, "{ac_line} {flag} {percent}");
+                                let Some(read) = read else { continue };
+                                let charging = flag & 8 != 0;
+                                let draining = !charging && ac_line != 1 && seconds != u32::MAX;
+                                assert_eq!(read.percent, f64::from(percent));
+                                assert_eq!(read.charging, charging);
+                                assert_eq!(
+                                    read.minutes_left,
+                                    draining.then_some(f64::from(seconds / 60))
+                                );
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn page_counts(
+            pages: impl Strategy<Value = u64> + Clone,
+        ) -> impl Strategy<Value = (u64, [u64; 6])> {
+            (
+                prop::sample::select(vec![4096u64, 16_384, 65_536]),
+                [
+                    pages.clone(),
+                    pages.clone(),
+                    pages.clone(),
+                    pages.clone(),
+                    pages.clone(),
+                    pages,
+                ],
+            )
+        }
+
+        fn perf_info((page_size, pages): (u64, [u64; 6])) -> PerfInfo {
+            let [
+                physical_total,
+                physical_available,
+                system_cache,
+                kernel_nonpaged,
+                commit_total,
+                commit_limit,
+            ] = pages;
+            PerfInfo {
+                page_size,
+                physical_total,
+                physical_available,
+                system_cache,
+                kernel_nonpaged,
+                commit_total,
+                commit_limit,
+            }
+        }
+
+        proptest! {
+            #[test]
+            fn memory_splits_into_used_cached_and_free_and_swap_never_exceeds_its_total(
+                counts in page_counts(0u64..1 << 36),
+            ) {
+                let (memory, swap) = memory(&perf_info(counts));
+                prop_assert_eq!(memory.used + memory.cached + memory.free, memory.total);
+                prop_assert!(memory.app <= memory.used && memory.used <= memory.total);
+                prop_assert!(swap.used <= swap.total);
+                prop_assert_eq!((memory.swap_used, memory.swap_total), (swap.used, swap.total));
+            }
+
+            #[test]
+            fn memory_never_overflows_whatever_windows_answers(counts in page_counts(any::<u64>())) {
+                let (memory, swap) = memory(&perf_info(counts));
+                prop_assert!(memory.used <= memory.total && swap.used <= swap.total);
+            }
+
+            #[test]
+            fn the_system_drive_is_the_main_volume_and_the_rest_keep_their_order(
+                drives in prop::collection::vec(
+                    (
+                        prop::sample::select(vec!["C:\\", "c:\\", "D:\\", "E:\\"]),
+                        prop::sample::select(vec![DriveKind::Fixed, DriveKind::Removable, DriveKind::Other]),
+                        prop::option::of((0u64..1000, 0u64..1000)),
+                    ),
+                    0..6,
+                ),
+            ) {
+                let drives: Vec<Drive> = drives
+                    .into_iter()
+                    .map(|(root, kind, space)| Drive { root: root.to_string(), kind, space })
+                    .collect();
+                let disks = pick_drives(&drives, "C:\\");
+                let counted = |drive: &&Drive| drive.space.is_some() && drive.kind != DriveKind::Other;
+                let is_system = |drive: &&Drive| drive.root.eq_ignore_ascii_case("C:\\");
+                let main = drives.iter().filter(is_system).find(counted);
+                prop_assert_eq!(disks.main.as_ref().map(|volume| &volume.mount), main.map(|drive| &drive.root));
+                let user: Vec<&String> = drives.iter().filter(|drive| !is_system(drive)).filter(counted).map(|drive| &drive.root).collect();
+                prop_assert_eq!(disks.user.iter().map(|volume| &volume.mount).collect::<Vec<_>>(), user);
+                for volume in disks.main.iter().chain(&disks.user) {
+                    prop_assert!(volume.used <= volume.size);
+                }
+            }
+        }
+    }
 }
