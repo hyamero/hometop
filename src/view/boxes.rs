@@ -593,6 +593,7 @@ pub fn layout_with_title_gaps(
 mod tests {
     use super::*;
     use crate::tabs::TABS;
+    use proptest::prelude::*;
 
     const AREA: Rect = Rect::new(0, 0, 100, 30);
 
@@ -836,5 +837,85 @@ mod tests {
             (Rows::Fixed(8), Some(11), 5)
         );
         assert_eq!(grow(6, 20, 2).with_title_gap().max_rows, None);
+    }
+
+    fn box_size() -> impl Strategy<Value = BoxSize> {
+        (
+            0..12_i32,
+            0..90_i32,
+            prop_oneof![(0..20_i32).prop_map(Rows::Fixed), Just(Rows::Grow)],
+            prop::option::of(0..30_i32),
+            prop::option::of(1..5_i32),
+        )
+            .prop_map(|(min_rows, min_columns, rows, max_rows, weight)| BoxSize {
+                min_rows,
+                min_columns,
+                rows,
+                max_rows,
+                weight,
+            })
+    }
+
+    fn overlaps_only_at_a_shared_wall(a: &Placed, b: &Placed) -> bool {
+        let shared = a.rect.intersection(b.rect);
+        if shared.area() == 0 {
+            return true;
+        }
+        let wall = |left: &Placed, right: &Placed| {
+            right.joins == Some(left.id)
+                && left.rect.right() == right.rect.x + 1
+                && shared.width == 1
+        };
+        wall(a, b) || wall(b, a)
+    }
+
+    proptest! {
+        #![proptest_config(crate::ui::arb::config(2048))]
+
+        #[test]
+        fn placed_boxes_stay_in_the_area_and_never_overlap_but_at_a_joined_wall(
+            tab in 0..TABS.len(),
+            area in (0..4_u16, 0..4_u16, 0..260_u16, 0..90_u16)
+                .prop_map(|(x, y, width, height)| Rect::new(x, y, width, height)),
+            sizes in prop::collection::vec(box_size(), 8),
+            narrow_rows in 0..4_i32,
+            hidden in prop::collection::vec(any::<bool>(), 8),
+        ) {
+            let spec = &TABS[tab];
+            let ids: Vec<&str> = spec.rows.iter().flat_map(|row| row.iter().copied()).collect();
+            let hidden: HashSet<&str> = ids
+                .iter()
+                .zip(&hidden)
+                .filter(|(_, hide)| **hide)
+                .map(|(id, _)| *id)
+                .collect();
+            let sizer = |id: &str, columns: i32| {
+                let at = ids.iter().position(|known| *known == id).expect("a box of the tab");
+                let size = sizes[at];
+                let squeezed = (100 - columns).clamp(0, 100) * narrow_rows / 100;
+                BoxSize {
+                    min_rows: size.min_rows + squeezed,
+                    ..size
+                }
+            };
+            let layout = layout_boxes(area, spec, &hidden, sizer);
+            for (index, placed) in layout.placed.iter().enumerate() {
+                prop_assert!(!hidden.contains(placed.id), "{} is hidden", placed.id);
+                prop_assert!(!layout.dropped.contains(&placed.id), "{} is dropped", placed.id);
+                if placed.rect.area() > 0 {
+                    prop_assert_eq!(placed.rect.intersection(area), placed.rect, "{}", placed.id);
+                }
+                for other in &layout.placed[index + 1..] {
+                    prop_assert!(placed.id != other.id);
+                    prop_assert!(
+                        overlaps_only_at_a_shared_wall(placed, other),
+                        "{} {:?} and {} {:?}", placed.id, placed.rect, other.id, other.rect
+                    );
+                }
+            }
+            for id in &layout.dropped {
+                prop_assert!(spec.drop.contains(id), "{} dropped", id);
+            }
+        }
     }
 }
