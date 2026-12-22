@@ -239,7 +239,6 @@ fn sessions_dir(env: &Env) -> PathBuf {
 
 pub const PROVIDER: Provider = Provider {
     id: ToolId::Codex,
-    name: "Codex",
     detect: |env| which(env, "codex").is_some() || exists(&sessions_dir(env)),
     limits: Some(LimitsSpec {
         probe,

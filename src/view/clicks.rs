@@ -9,7 +9,6 @@ pub enum Action {
     SelectTab(usize),
     ToggleBox(&'static str),
     CycleSort,
-    ReverseProcs,
     /// A row of the agents list, as an index into `agent_order`.
     SelectAgent(usize),
     /// The menu's backdrop: takes the click so nothing beneath it runs.

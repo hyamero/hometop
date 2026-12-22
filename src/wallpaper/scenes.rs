@@ -1,7 +1,7 @@
 //! What a wallpaper scene is, and the registry of built-in and custom scenes.
 
 use crate::wallpaper::canvas::Canvas;
-use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes, scene_choices};
+use crate::wallpaper::catalog::{NO_SCENE_ID, SceneInfo, builtin_scenes};
 use crate::wallpaper::reels::{self, REELS, Reel};
 
 /// How wide a canvas a wallpaper script paints at most; a wider window widens its pixels.
@@ -26,11 +26,6 @@ pub trait Scene {
     /// steps; one that moves all the time is drawn at the wallpaper's frame rate.
     fn next_change_ms(&self, _seconds: f64) -> Option<f64> {
         None
-    }
-    /// Which load of its script a custom scene is. A scan that finds the file unchanged hands back
-    /// the same scene, so the same number; built-ins are never reloaded.
-    fn loading(&self) -> u64 {
-        0
     }
     /// Why a custom scene stopped drawing, once it has.
     fn failure(&self) -> Option<&str> {
@@ -131,11 +126,6 @@ impl Scenes {
         builtin_scenes().into_iter().chain(customs).collect()
     }
 
-    /// What the scene option steps through: the built-ins, the customs, then none.
-    pub fn choices(&self) -> Vec<SceneInfo> {
-        scene_choices(&self.listed())
-    }
-
     /// `none` shows nothing; an id that matches no scene falls back on the first built-in.
     pub fn find(&mut self, id: &str) -> Option<&mut dyn Scene> {
         if id == NO_SCENE_ID {
@@ -157,14 +147,6 @@ impl Scenes {
         scene.map(|scene| scene.as_mut() as &mut dyn Scene)
     }
 
-    /// The custom scene `id`, with no fallback.
-    pub fn custom(&self, id: &str) -> Option<&dyn Scene> {
-        self.customs
-            .iter()
-            .find(|scene| scene.id() == id)
-            .map(|scene| scene.as_ref())
-    }
-
     pub fn set_custom(&mut self, scenes: Vec<Box<dyn Scene>>) {
         self.customs = scenes;
     }
@@ -173,7 +155,7 @@ impl Scenes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wallpaper::catalog::no_scene;
+    use crate::wallpaper::catalog::{no_scene, scene_choices};
 
     struct Flat {
         id: &'static str,
@@ -257,7 +239,7 @@ mod tests {
     fn choices_list_the_builtins_then_customs_then_none() {
         let mut scenes = Scenes::new();
         scenes.set_custom(vec![flat("custom:lava", "Lava")]);
-        let choices = scenes.choices();
+        let choices = scene_choices(&scenes.listed());
         let mut expected: Vec<String> = builtin_scenes().into_iter().map(|info| info.id).collect();
         expected.extend(["custom:lava".to_string(), "none".to_string()]);
         assert_eq!(ids(&choices), expected);

@@ -72,10 +72,6 @@ impl Hover {
         }
     }
 
-    pub fn pointer(&self) -> (i32, i32) {
-        self.pointer
-    }
-
     /// The pointer when it is over `rect`.
     pub fn pointer_in(&mut self, rect: Rect) -> Option<(i32, i32)> {
         self.watched.push(rect);

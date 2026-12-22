@@ -63,16 +63,6 @@ pub enum UsageSource {
     },
 }
 
-impl UsageSource {
-    pub fn kind(&self) -> &'static str {
-        match self {
-            UsageSource::Jsonl { .. } => "jsonl",
-            UsageSource::Json { .. } => "json",
-            UsageSource::Sqlite { .. } => "sqlite",
-        }
-    }
-}
-
 /// When a limits probe runs again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pace {
@@ -91,7 +81,6 @@ pub struct LimitsSpec {
 #[derive(Clone, Copy, Debug)]
 pub struct Provider {
     pub id: ToolId,
-    pub name: &'static str,
     pub detect: fn(&Env) -> bool,
     pub limits: Option<LimitsSpec>,
     pub usage: Option<UsageSource>,
@@ -240,7 +229,6 @@ mod tests {
             assert_eq!(provider.id, tool);
             assert_eq!(tool.has_limits(), provider.limits.is_some(), "{tool:?}");
             assert_eq!(tool.has_usage(), provider.usage.is_some(), "{tool:?}");
-            assert_eq!(tool.display_name(), provider.name, "{tool:?}");
         }
     }
 }

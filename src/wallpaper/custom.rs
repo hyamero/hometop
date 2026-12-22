@@ -8,7 +8,6 @@ use std::fs::{File, Metadata};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
@@ -178,7 +177,6 @@ fn load_script(
     Ok(CustomScene {
         id: version.0.clone(),
         name: exports.name.unwrap_or_else(|| stem.to_string()),
-        loading: LOADINGS.fetch_add(1, Ordering::Relaxed),
         running: RefCell::new(Running {
             script,
             guard: Guard::default(),
@@ -186,9 +184,6 @@ fn load_script(
         failure: OnceCell::new(),
     })
 }
-
-/// Counts every load of a script, so each loaded scene is told apart from the one before it.
-static LOADINGS: AtomicU64 = AtomicU64::new(1);
 
 /// A script's own VM and what it handed back. The runner goes first so its watchdog is joined
 /// before the VM it interrupts is closed.
@@ -579,7 +574,6 @@ fn too_slow(ms: f64) -> String {
 struct CustomScene {
     id: String,
     name: String,
-    loading: u64,
     running: RefCell<Running>,
     failure: OnceCell<String>,
 }
@@ -596,10 +590,6 @@ impl Scene for Rc<CustomScene> {
 
     fn name(&self) -> &str {
         &self.name
-    }
-
-    fn loading(&self) -> u64 {
-        self.loading
     }
 
     fn draw(&mut self, canvas: &mut Canvas, seconds: f64) {
@@ -1113,12 +1103,10 @@ pub(crate) mod tests {
             [("custom:count", "count")],
             "a removed file goes"
         );
-        assert_eq!(again[0].loading(), first[0].loading());
         again[0].draw(&mut canvas, 0.0);
         assert_eq!(canvas.pixels, [2], "the same VM, its top level run once");
         touch(&path);
         let mut edited = library.scan(&dir);
-        assert_ne!(edited[0].loading(), first[0].loading());
         edited[0].draw(&mut canvas, 0.0);
         assert_eq!(canvas.pixels, [1], "an edited script starts afresh");
     }

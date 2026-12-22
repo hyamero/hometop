@@ -212,7 +212,6 @@ fn projects_dir(env: &Env) -> PathBuf {
 
 pub const PROVIDER: Provider = Provider {
     id: ToolId::Claude,
-    name: "Claude",
     detect: |env| which(env, "claude").is_some() || exists(&projects_dir(env)),
     limits: Some(LimitsSpec {
         probe,
