@@ -87,6 +87,4 @@ mod tests {
         assert_eq!(quantize(0xffffff, 0.0), 0xffffff);
         assert_eq!(quantize(0, 0.999_999), 0);
     }
-
-    // Expected colours from tui's `drawShader` under Node, with the same `shade`.
 }

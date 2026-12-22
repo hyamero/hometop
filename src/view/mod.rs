@@ -18,7 +18,6 @@ pub mod machine;
 pub mod menu;
 pub mod overview;
 pub mod palette;
-pub mod pixels;
 pub mod proc;
 #[cfg(test)]
 mod properties;
