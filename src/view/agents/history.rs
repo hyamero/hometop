@@ -246,14 +246,13 @@ pub(super) fn draw_history(
 
 #[cfg(test)]
 mod tests {
-    use ratatui::buffer::Buffer;
 
     use super::*;
     use crate::state::{fixture_state, visible_tools};
-    use crate::ui::screen::Screen;
+
+    use crate::view::agents::fixtures::{drawn, lines};
     use crate::view::ai::model_rows;
-    use crate::view::clicks::Clicks;
-    use crate::view::hover::Hover;
+
     use crate::view::palette::inks;
 
     fn screen_at(columns: u16) -> String {
@@ -262,20 +261,10 @@ mod tests {
 
     fn screen_of(state: &State, columns: u16) -> String {
         let models = model_rows(state, &visible_tools(state));
-        let mut buf = Buffer::empty(Rect::new(0, 0, columns, 12));
-        let (mut clicks, mut hover) = (Clicks::default(), Hover::default());
-        let mut out = Surface {
-            buf: &mut buf,
-            clicks: &mut clicks,
-            hover: &mut hover,
-            greeted: false,
-            proc_offset: None,
-            window: None,
-            title_gap: false,
-        };
-        let rect = out.buf.area;
-        draw_history(&mut out, rect, 4, state, &models, inks());
-        Screen::from_buffer(&buf).text.join("\n")
+        let buf = drawn(columns, 12, |out, rect| {
+            draw_history(out, rect, 4, state, &models, inks())
+        });
+        lines(&buf).join("\n")
     }
 
     fn periods_on(screen: &str) -> Vec<&'static str> {

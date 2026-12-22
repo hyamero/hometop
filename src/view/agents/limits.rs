@@ -316,8 +316,8 @@ mod tests {
     use crate::state::{LimitsState, fixture_state, visible_tools};
     use crate::ui::draw::rgb_of;
     use crate::ui::screen::Screen;
-    use crate::view::clicks::Clicks;
-    use crate::view::hover::Hover;
+    use crate::view::agents::fixtures;
+
     use crate::view::palette::{CLAY, inks};
 
     fn drawn(state: &State, columns: u16) -> Buffer {
@@ -331,20 +331,9 @@ mod tests {
     }
 
     fn drawn_tools(state: &State, tools: &[ToolId], columns: u16, rows: u16) -> Buffer {
-        let mut buf = Buffer::empty(Rect::new(0, 0, columns, rows));
-        let (mut clicks, mut hover) = (Clicks::default(), Hover::default());
-        let mut out = Surface {
-            buf: &mut buf,
-            clicks: &mut clicks,
-            hover: &mut hover,
-            greeted: false,
-            proc_offset: None,
-            window: None,
-            title_gap: false,
-        };
-        let rect = out.buf.area;
-        draw_limits(&mut out, rect, 3, state, tools, inks());
-        buf
+        fixtures::drawn(columns, rows, |out, rect| {
+            draw_limits(out, rect, 3, state, tools, inks())
+        })
     }
 
     fn text_of(buf: &Buffer) -> String {
