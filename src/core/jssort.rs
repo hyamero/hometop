@@ -684,4 +684,48 @@ mod tests {
         js_sort_by(&mut items, |_, _| f64::NAN);
         assert_eq!(items, [3, 1, 2]);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Keys in ascending and descending runs of every length, so the sort's run finding,
+        /// merging and galloping all take part.
+        fn keys() -> impl Strategy<Value = Vec<i32>> {
+            let run = (
+                any::<bool>(),
+                0i32..40,
+                prop::collection::vec(0i32..4, 0..120),
+            )
+                .prop_map(|(descending, start, steps)| {
+                    let mut key = start;
+                    let mut run: Vec<i32> = steps
+                        .iter()
+                        .map(|step| {
+                            key += step;
+                            key
+                        })
+                        .collect();
+                    if descending {
+                        run.reverse();
+                    }
+                    run
+                });
+            prop_oneof![
+                prop::collection::vec(run, 0..16).prop_map(|runs| runs.concat()),
+                prop::collection::vec(0i32..8, 0..1500),
+            ]
+        }
+
+        proptest! {
+            #[test]
+            fn a_consistent_comparator_sorts_stably(keys in keys()) {
+                let mut tagged: Vec<(i32, usize)> = keys.iter().copied().zip(0..).collect();
+                let mut stable = tagged.clone();
+                stable.sort_by_key(|&(key, _)| key);
+                js_sort_by(&mut tagged, |a, b| f64::from(a.0) - f64::from(b.0));
+                prop_assert_eq!(tagged, stable);
+            }
+        }
+    }
 }
