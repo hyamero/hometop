@@ -889,6 +889,27 @@ mod tests {
     }
 
     #[test]
+    fn a_usage_error_replaces_the_indexing_note_until_a_scan_finds_usage() {
+        let mut app = app();
+        let found = app.dashboard.state.usage.clone().expect("fixture usage");
+        assert!(!found.entries.is_empty());
+        app.handle(Event::UsageProgress { done: 1, total: 4 })
+            .unwrap();
+        app.handle(Event::UsageError("cache not saved: denied".to_string()))
+            .unwrap();
+        assert!(app.dashboard.state.indexing.is_none());
+        let empty = crate::state::UsageSnapshot::new(Vec::new(), Default::default(), None);
+        app.handle(Event::Usage(empty)).unwrap();
+        assert_eq!(
+            app.dashboard.state.usage_error.as_deref(),
+            Some("cache not saved: denied"),
+            "a scan that found nothing keeps the error"
+        );
+        app.handle(Event::Usage(found)).unwrap();
+        assert_eq!(app.dashboard.state.usage_error, None);
+    }
+
+    #[test]
     fn losing_the_terminal_input_ends_the_loop_with_an_error() {
         let turn = app().handle(Event::InputLost("Bad file descriptor".to_string()));
         let error = turn.expect_err("no keyboard left to quit with");
