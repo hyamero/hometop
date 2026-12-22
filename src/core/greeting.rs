@@ -139,7 +139,7 @@ mod tests {
     use crate::core::time::local_time;
 
     fn on(day: f64, hour: f64) -> f64 {
-        local_time(2026.0, 11.0, day, hour, 30.0, 0.0, 0.0)
+        local_time(2026.0, 11.0, day, hour, 30.0)
     }
 
     fn at(hour: f64) -> f64 {
@@ -276,7 +276,7 @@ mod tests {
         for day in 1..=14 {
             for hour in [3.0, 6.0, 10.0, 15.0, 20.0] {
                 ours.push(greeting(
-                    local_time(2026.0, 11.0, day as f64, hour, 0.0, 0.0, 0.0),
+                    local_time(2026.0, 11.0, day as f64, hour, 0.0),
                     "octo",
                 ));
             }
@@ -287,10 +287,7 @@ mod tests {
     #[test]
     fn the_name_goes_in_like_string_replace() {
         assert_eq!(
-            greeting(
-                local_time(2026.0, 11.0, 9.0, 19.0, 0.0, 0.0, 0.0),
-                "a$&b$$c$'d$`e"
-            ),
+            greeting(local_time(2026.0, 11.0, 9.0, 19.0, 0.0), "a$&b$$c$'d$`e"),
             "evening, a{name}b$cdevening, e"
         );
     }
