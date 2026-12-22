@@ -603,7 +603,7 @@ fn subagent_calls(path: &Path) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentState, Outcome, ToolCall};
-    use crate::collectors::agents::testing::only;
+    use crate::collectors::agents::testing::{PROC_START, claude_proc, only};
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::types::TokenCounts;
@@ -613,8 +613,6 @@ mod tests {
     use std::collections::HashMap;
     use std::fs;
 
-    /// `"Fri Dec 11 12:39:15 2026"`, every fixture session's `procStart`.
-    const PROC_START: f64 = 1_796_992_755_000.0;
     /// `2026-12-11T12:41:10Z`, when the pending fixtures call their tool.
     const PENDING_AT: f64 = 1_796_992_870_000.0;
     /// The idle fixture's `statusUpdatedAt`.
@@ -705,16 +703,6 @@ mod tests {
                 .open(self.transcript_path(name))
                 .unwrap();
             writeln!(file, "{line}").unwrap();
-        }
-    }
-
-    fn claude_proc(pid: u32) -> ProcInfo {
-        ProcInfo {
-            pid,
-            ppid: 1,
-            name: "claude".to_string(),
-            start_ms: PROC_START + 400.0,
-            ..ProcInfo::default()
         }
     }
 

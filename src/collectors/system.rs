@@ -280,7 +280,7 @@ mod tests {
         assert!(platform::read_uptime() > 0.0);
     }
 
-    fn fixture(name: &str) -> String {
+    pub(super) fn fixture(name: &str) -> String {
         let path = format!(
             "{}/tests/fixtures/system/{name}",
             env!("CARGO_MANIFEST_DIR")
