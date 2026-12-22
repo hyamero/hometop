@@ -453,4 +453,142 @@ mod tests {
         assert_eq!(to_int32(-1.9), -1);
         assert_eq!(to_int32(4294967296.0 + 5.0), 5);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn any_double() -> impl Strategy<Value = f64> {
+            prop_oneof![
+                any::<u64>().prop_map(f64::from_bits),
+                -1e6..1e6f64,
+                (-4096i64..4096).prop_map(|n| n as f64 / 8.0),
+            ]
+        }
+
+        /// The exact decimal digits of `|x|` after the point, from Rust's exact formatter.
+        fn exact_fraction(x: f64) -> String {
+            let exact = format!("{:.1100}", x.abs());
+            let fraction = exact.split_once('.').map_or("", |(_, fraction)| fraction);
+            fraction.trim_end_matches('0').to_string()
+        }
+
+        proptest! {
+            #[test]
+            fn js_round_is_the_nearest_integer_with_halves_up(x in any_double()) {
+                let rounded = js_round(x);
+                if !x.is_finite() {
+                    prop_assert_eq!(rounded.to_bits(), x.to_bits());
+                } else {
+                    prop_assert_eq!(rounded, rounded.trunc());
+                    let gap = x - rounded;
+                    prop_assert!((-0.5..0.5).contains(&gap), "{x} -> {rounded}");
+                    if rounded == 0.0 {
+                        prop_assert_eq!(rounded.is_sign_negative(), x.is_sign_negative());
+                    }
+                }
+            }
+
+            #[test]
+            fn to_fixed_is_the_exact_value_rounded_half_up(x in any_double(), digits in 0usize..21) {
+                prop_assume!(x.is_finite() && x.abs() < 1e21);
+                let text = to_fixed(x, digits);
+                let magnitude = text.strip_prefix('-').unwrap_or(&text);
+                prop_assert_eq!(text.starts_with('-'), x < 0.0);
+                let fraction = exact_fraction(x);
+                let tie = fraction.len() == digits + 1 && fraction.ends_with('5');
+                if tie {
+                    let shown: f64 = magnitude.parse().unwrap();
+                    prop_assert!(shown > x.abs(), "{x}.toFixed({digits}) = {text}");
+                } else {
+                    prop_assert_eq!(magnitude, format!("{:.digits$}", x.abs()));
+                }
+            }
+
+            #[test]
+            fn number_strings_read_back_as_the_same_number(x in any_double()) {
+                let back = js_to_number(&js_number_string(x));
+                if x.is_nan() {
+                    prop_assert!(back.is_nan());
+                } else if x == 0.0 {
+                    prop_assert_eq!(back.to_bits(), 0.0f64.to_bits());
+                } else {
+                    prop_assert_eq!(back.to_bits(), x.to_bits(), "{}", js_number_string(x));
+                }
+            }
+
+            #[test]
+            fn to_int32_is_the_truncated_value_modulo_two_to_the_32(x in any_double()) {
+                let want = if !x.is_finite() || x.abs() >= 2f64.powi(84) {
+                    0
+                } else {
+                    (x.trunc() as i128).rem_euclid(1 << 32) as u32 as i32
+                };
+                prop_assert_eq!(to_int32(x), want);
+            }
+
+            #[test]
+            fn grouped_puts_a_comma_before_every_third_digit_from_the_right(n in any::<u64>()) {
+                let text = grouped(n);
+                prop_assert_eq!(text.replace(',', ""), n.to_string());
+                let groups: Vec<&str> = text.split(',').collect();
+                prop_assert!((1..=3).contains(&groups[0].len()));
+                prop_assert!(groups[1..].iter().all(|group| group.len() == 3));
+            }
+
+            #[test]
+            fn padding_reaches_the_width_in_utf16_units_and_keeps_the_text(
+                text in "[a😀·]{0,6}",
+                fill in "[ab😀]{0,3}",
+                width in 0usize..16,
+            ) {
+                let len = utf16_len(&text);
+                for (padded, at_end) in [(pad_start(&text, width, &fill), false), (pad_end(&text, width, &fill), true)] {
+                    if fill.is_empty() || width <= len {
+                        prop_assert_eq!(&padded, &text);
+                    } else {
+                        prop_assert_eq!(utf16_len(&padded), width);
+                        if at_end {
+                            prop_assert!(padded.starts_with(&text));
+                        } else {
+                            prop_assert!(padded.ends_with(&text));
+                        }
+                    }
+                }
+            }
+
+            #[test]
+            fn slices_count_utf16_units_and_rejoin_at_any_cut_outside_a_pair(
+                text in "[ab😀é]{0,8}",
+                start in -10i64..10,
+                end in proptest::option::of(-10i64..10),
+            ) {
+                let len = utf16_len(&text) as i64;
+                let clamp = |index: i64| if index < 0 { (len + index).max(0) } else { index.min(len) };
+                let (from, to) = (clamp(start), clamp(end.unwrap_or(len)));
+                prop_assert_eq!(utf16_len(&slice16(&text, start, end)) as i64, (to - from).max(0));
+                let units: Vec<u16> = text.encode_utf16().collect();
+                let inside_pair = from > 0 && from < len && (0xDC00..0xE000).contains(&units[from as usize]);
+                if !inside_pair {
+                    prop_assert_eq!(slice16(&text, 0, Some(from)) + &slice16(&text, from, None), text);
+                }
+            }
+
+            #[test]
+            fn js_max_and_min_pick_an_argument_and_commute(a in any_double(), b in any_double()) {
+                for (pick, other) in [(js_max(a, b), js_max(b, a)), (js_min(a, b), js_min(b, a))] {
+                    if a.is_nan() || b.is_nan() {
+                        prop_assert!(pick.is_nan() && other.is_nan());
+                    } else {
+                        prop_assert_eq!(pick.to_bits(), other.to_bits());
+                        prop_assert!(pick.to_bits() == a.to_bits() || pick.to_bits() == b.to_bits());
+                    }
+                }
+                if !a.is_nan() && !b.is_nan() {
+                    prop_assert!(js_max(a, b) >= a && js_max(a, b) >= b);
+                    prop_assert!(js_min(a, b) <= a && js_min(a, b) <= b);
+                }
+            }
+        }
+    }
 }
