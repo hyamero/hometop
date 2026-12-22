@@ -225,4 +225,43 @@ mod tests {
         .unwrap();
         assert_eq!(branch(&repo).as_deref(), Some("feat/\u{e9}t\u{e9}"));
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn a_head_shows_only_a_printable_branch_or_a_short_hash(
+                head in prop_oneof![
+                    "ref: refs/heads/[a-z/é \t\u{1}\u{7f}\u{85}\u{2028}~^:?*\\[\\\\]{0,8}\n?",
+                    "[0-9a-fA-Fg \n]{0,12}",
+                ],
+            ) {
+                let dir = test_dir("git-head-prop");
+                let path = dir.join("HEAD");
+                fs::write(&path, &head).unwrap();
+                let shown = head_branch(&path);
+                let _ = fs::remove_dir_all(&dir);
+                if let Some(shown) = shown {
+                    prop_assert!(!shown.is_empty());
+                    prop_assert!(shown.chars().all(|c| !c.is_control() && !c.is_whitespace() && !FORBIDDEN_IN_REF.contains(c)), "{shown:?}");
+                    let trimmed = head.trim();
+                    match trimmed.strip_prefix("ref: refs/heads/") {
+                        Some(name) => prop_assert_eq!(shown.as_str(), name),
+                        None => {
+                            prop_assert_eq!(shown.len(), SHORT_HASH);
+                            prop_assert!(trimmed.starts_with(&shown));
+                        }
+                    }
+                }
+            }
+
+            #[test]
+            fn a_folder_that_is_not_absolute_has_no_branch(folder in "[a-z./]{0,8}") {
+                prop_assume!(!Path::new(&folder).is_absolute());
+                prop_assert_eq!(branch(Path::new(&folder)), None);
+            }
+        }
+    }
 }
