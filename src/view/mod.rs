@@ -30,5 +30,4 @@ mod testing;
 pub mod wallpaper;
 pub mod widgets;
 
-pub use clicks::Action;
 pub use root::{Drawn, Ui};

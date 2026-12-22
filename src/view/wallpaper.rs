@@ -371,7 +371,7 @@ mod tests {
     use super::*;
     use crate::state::fixture_state;
     use crate::ui::draw::rgb_of;
-    use crate::view::Action;
+    use crate::view::clicks::Action;
     use crate::view::testing::App;
     use crate::wallpaper::custom::Library;
     use crate::wallpaper::reels::REELS;
