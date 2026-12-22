@@ -57,14 +57,21 @@ const ODD_NUMBERS: &[f64] = &[
 struct Poison {
     texts: Vec<String>,
     numbers: Vec<f64>,
+    /// Readings that failed, so their errors show in place of their data.
+    failed: Vec<bool>,
 }
 
 fn poison() -> impl Strategy<Value = Poison> {
     (
         prop::collection::vec(foreign_text(), 1..6),
         prop::collection::vec(prop::sample::select(ODD_NUMBERS), 0..6),
+        prop::collection::vec(any::<bool>(), 4),
     )
-        .prop_map(|(texts, numbers)| Poison { texts, numbers })
+        .prop_map(|(texts, numbers, failed)| Poison {
+            texts,
+            numbers,
+            failed,
+        })
 }
 
 struct Spread<'a, T> {
@@ -231,6 +238,24 @@ fn spread_numbers(state: &mut State, numbers: &[f64]) {
     }
 }
 
+fn fail_readings(state: &mut State, failed: &[bool]) {
+    if failed[0] {
+        state.github.calendar = None;
+    }
+    if failed[1] {
+        state.usage = None;
+    }
+    if failed[2] {
+        for limits in state.limits.values_mut() {
+            limits.value = None;
+        }
+    }
+    if failed[3] {
+        state.system = None;
+        state.agents.snapshot = None;
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Input {
     Key(&'static str),
@@ -362,6 +387,7 @@ proptest! {
         if let Some(poison) = &poison {
             spread_texts(&mut state, &poison.texts);
             spread_numbers(&mut state, &poison.numbers);
+            fail_readings(&mut state, &poison.failed);
         }
         let mut app = App::open(state, columns, rows);
         assert_screen_is_safe(&app);
