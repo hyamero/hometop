@@ -164,4 +164,86 @@ mod tests {
         );
         assert_eq!(cost_of(&entry("2026-12-09", "mystery", 5.0, 5.0)), 0.0);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn entries() -> impl Strategy<Value = Vec<RollupEntry>> {
+            let entry = (
+                1u32..10,
+                prop::sample::select(ToolId::ALL.to_vec()),
+                prop::sample::select(vec!["claude-opus-5-5", "claude-haiku-4-5", "made-up-model"]),
+                [0u32..1000, 0u32..1000, 0u32..1000, 0u32..1000, 0u32..1000],
+            )
+                .prop_map(|(day, tool, model, counts)| RollupEntry {
+                    counts: TokenCounts {
+                        input: f64::from(counts[0]),
+                        output: f64::from(counts[1]),
+                        cache_write: f64::from(counts[2]),
+                        cache_read: f64::from(counts[3]),
+                        reasoning: f64::from(counts[4]),
+                    },
+                    day: format!("2026-12-0{day}"),
+                    tool,
+                    model: model.to_string(),
+                });
+            prop::collection::vec(entry, 0..12)
+        }
+
+        fn combined(parts: &[Summary]) -> Summary {
+            let mut sum = Summary::default();
+            for part in parts {
+                sum.counts.input += part.counts.input;
+                sum.counts.output += part.counts.output;
+                sum.counts.cache_write += part.counts.cache_write;
+                sum.counts.cache_read += part.counts.cache_read;
+                sum.counts.reasoning += part.counts.reasoning;
+                sum.tokens += part.tokens;
+                sum.cost += part.cost;
+                sum.unpriced |= part.unpriced;
+            }
+            sum
+        }
+
+        fn assert_same(whole: Summary, parts: Summary) -> Result<(), TestCaseError> {
+            prop_assert_eq!(whole.counts, parts.counts);
+            prop_assert_eq!(whole.tokens, parts.tokens);
+            prop_assert_eq!(whole.unpriced, parts.unpriced);
+            prop_assert!((whole.cost - parts.cost).abs() <= 1e-12 * whole.cost.max(1.0));
+            Ok(())
+        }
+
+        proptest! {
+            #[test]
+            fn a_range_split_at_any_day_sums_to_the_whole_range(entries in entries(), split in 1u32..9) {
+                let whole = summarize(&entries, &range("2026-12-01", "2026-12-09"));
+                let before = format!("2026-12-0{split}");
+                let after = format!("2026-12-0{}", split + 1);
+                let parts = [
+                    summarize(&entries, &range("2026-12-01", &before)),
+                    summarize(&entries, &range(&after, "2026-12-09")),
+                ];
+                assert_same(whole, combined(&parts))?;
+            }
+
+            #[test]
+            fn the_tools_or_the_models_one_at_a_time_sum_to_all_of_them(entries in entries()) {
+                let whole = summarize(&entries, &range("2026-12-01", "2026-12-09"));
+                let by_tool: Vec<Summary> = ToolId::ALL
+                    .iter()
+                    .map(|tool| summarize(&entries, &SummaryFilter { tool: Some(*tool), ..range("2026-12-01", "2026-12-09") }))
+                    .collect();
+                assert_same(whole, combined(&by_tool))?;
+                let by_model: Vec<Summary> = ["claude-opus-5-5", "claude-haiku-4-5", "made-up-model"]
+                    .iter()
+                    .map(|model| summarize(&entries, &SummaryFilter { model: Some(model), ..range("2026-12-01", "2026-12-09") }))
+                    .collect();
+                assert_same(whole, combined(&by_model))?;
+                let empty_model = summarize(&entries, &SummaryFilter { model: Some(""), ..range("2026-12-01", "2026-12-09") });
+                prop_assert_eq!(empty_model, whole);
+                prop_assert_eq!(whole.tokens, total_tokens(&whole.counts));
+            }
+        }
+    }
 }
