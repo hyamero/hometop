@@ -3,32 +3,15 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::core::cost::{Summary, SummaryFilter};
-use crate::core::format::{compact_tokens, meter_tone, money};
 use crate::core::num::{js_max, js_min, js_number_string, js_round, pad_start};
-use crate::core::time::{
-    day_offset, day_parts, format_day, local, local_date, local_day, month_of_day, weekday_name,
-};
+use crate::core::time::{day_parts, format_day, local, local_date, month_of_day, weekday_name};
 use crate::core::types::{LimitWindow, Limits, ToolId};
 use crate::state::{Calendar, State};
 use crate::ui::draw::Ink;
 use crate::ui::text::text;
-use crate::view::braille::heat_color;
 use crate::view::hover::{Hover, Tip, TipLine};
-use crate::view::palette::{CONTRIBUTION_GREENS, Inks, METER_EMPTY, PANEL, heat, ink, tone_color};
-use crate::view::summaries::summary_of;
+use crate::view::palette::{CONTRIBUTION_GREENS, Inks, METER_EMPTY, PANEL, heat, ink};
 
-pub fn tone_ink(used_percent: f64, background: u32) -> Ink {
-    ink(
-        tone_color(meter_tone(used_percent)),
-        background,
-        false,
-        false,
-    )
-}
-
-/// Only the middle two of braille's four dot rows, so a meter reads as a thin dotted line rather than a block.
-const DOT_METER_CELL: &str = "⠶";
 /// A rect from cell numbers that may reach left of or above the screen; the part past the origin is cut.
 fn cells(x: i32, y: i32, columns: i32, rows: i32) -> Rect {
     let (left, top) = (x.max(0), y.max(0));
@@ -61,32 +44,6 @@ pub fn meter(buf: &mut Buffer, rect: Rect, share: f64, background: u32) {
     }
 }
 
-/// A dotted meter: each filled cell takes its colour from where it sits, so a full meter runs green to red.
-pub fn dot_meter(buf: &mut Buffer, rect: Rect, share: f64, look: &Inks) {
-    let columns = f64::from(rect.width);
-    let filled = js_round(js_max(0.0, js_min(1.0, share)) * columns);
-    for cell in 0..i32::from(rect.width) {
-        let style = if f64::from(cell) < filled {
-            let at = if columns > 1.0 {
-                f64::from(cell) / (columns - 1.0)
-            } else {
-                0.0
-            };
-            ink(heat_color(at), PANEL, false, false)
-        } else {
-            look.track
-        };
-        text(
-            buf,
-            i32::from(rect.x) + cell,
-            i32::from(rect.y),
-            DOT_METER_CELL,
-            &style,
-            None,
-        );
-    }
-}
-
 const PERCENT_WIDTH: i32 = 4;
 /// The window has reset since its percentage was read, so that percentage is out of date.
 pub fn has_reset(window: &LimitWindow, now: f64) -> bool {
@@ -108,41 +65,25 @@ pub struct ResolvedLimits<'a> {
     pub limits: Option<&'a Limits>,
     pub from_logs: bool,
     pub stale: bool,
-    pub error: Option<&'a str>,
 }
 
 pub fn limits_for(tool: ToolId, state: &State) -> ResolvedLimits<'_> {
-    let probed = state.limits.get(&tool);
-    let error = probed.and_then(|probed| probed.error.as_deref());
-    if let Some(limits) = probed.and_then(|probed| probed.value.as_ref()) {
+    if let Some(probed) = state.limits.get(&tool)
+        && let Some(limits) = &probed.value
+    {
         return ResolvedLimits {
             limits: Some(limits),
             from_logs: false,
-            stale: error.is_some(),
-            error,
+            stale: probed.error.is_some(),
         };
     }
-    let logged = if tool == ToolId::Codex {
-        state
-            .usage
-            .as_ref()
-            .and_then(|usage| usage.codex_limits.as_ref())
-    } else {
-        None
-    };
-    match logged {
-        Some(logged) => ResolvedLimits {
-            limits: Some(&logged.limits),
-            from_logs: true,
-            stale: false,
-            error,
-        },
-        None => ResolvedLimits {
-            limits: None,
-            from_logs: false,
-            stale: false,
-            error,
-        },
+    let logged = (tool == ToolId::Codex)
+        .then(|| state.usage.as_ref()?.codex_limits.as_ref())
+        .flatten();
+    ResolvedLimits {
+        limits: logged.map(|logged| &logged.limits),
+        from_logs: logged.is_some(),
+        stale: false,
     }
 }
 
@@ -191,25 +132,6 @@ pub fn card_title(tool: ToolId, resolved: &ResolvedLimits) -> String {
 
 pub fn has_usage(tool: ToolId) -> bool {
     tool.has_usage()
-}
-
-pub fn tool_summary(state: &State, tool: ToolId, days: i64) -> Summary {
-    let today = local_day(state.now);
-    let from = day_offset(&today, 1 - days);
-    summary_of(
-        state.usage.as_ref(),
-        &SummaryFilter {
-            tool: Some(tool),
-            from: &from,
-            to: &today,
-            model: None,
-        },
-    )
-}
-
-pub fn usage_text(summary: &Summary) -> String {
-    let tokens = pad_start(&compact_tokens(summary.tokens), 6, " ");
-    format!("{tokens} tok  {}", money(summary.cost, summary.unpriced))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,16 +317,12 @@ mod tests {
     use crate::ui::screen::Screen;
     use crate::view::expected::assert_scene;
     use crate::view::hover::Hover;
-    use crate::view::palette::{AMBER, GREEN, RED, inks};
+    use crate::view::palette::inks;
 
     const WIDGETS: &str = include_str!("../../tests/golden/widgets.json");
 
     fn goldens() -> Value {
         serde_json::from_str(WIDGETS).expect("widgets.json")
-    }
-
-    fn rect(x: u16, y: u16, columns: u16) -> Rect {
-        Rect::new(x, y, columns, 1)
     }
 
     fn scene(
@@ -431,17 +349,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dot_meter_runs_green_to_red_across_its_filled_cells() {
-        let look = inks();
-        let buf = scene(24, 3, None, |buf, _| {
-            for (row, share) in [0.0, 0.37, 1.0].into_iter().enumerate() {
-                dot_meter(buf, rect(2, row as u16, 20), share, look);
-            }
-        });
-        assert_scene(&buf, "widgets", "dots");
-    }
-
-    #[test]
     fn meter_grades_filled_cells_by_their_centre() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 1));
         meter(&mut buf, Rect::new(0, 0, 10, 1), 0.5, PANEL);
@@ -452,17 +359,12 @@ mod tests {
     }
 
     #[test]
-    fn a_nan_share_leaves_a_meter_and_a_dot_meter_empty() {
+    fn a_nan_share_leaves_a_meter_empty() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 4, 1));
         meter(&mut buf, Rect::new(0, 0, 4, 1), f64::NAN, PANEL);
         for x in 0..4 {
             assert_eq!(rgb_of(buf[(x, 0)].fg), Some(METER_EMPTY));
         }
-
-        let buf = scene(6, 1, None, |buf, _| {
-            dot_meter(buf, rect(0, 0, 6), f64::NAN, inks())
-        });
-        assert_eq!(buf[(0, 0)].fg, ratatui::style::Color::Rgb(0x26, 0x26, 0x26));
     }
 
     fn grid_scene(
@@ -536,19 +438,6 @@ mod tests {
     fn hovering_a_day_shows_its_date_and_contributions() {
         let (buf, _) = grid_scene(40, 9, Rect::new(2, 1, 30, 7), Some((28, 3)));
         assert_scene(&buf, "widgets", "grid_hover");
-    }
-
-    #[test]
-    fn usage_text_pads_tokens_and_prices_the_cost() {
-        let summary = Summary {
-            tokens: 1_234_567.0,
-            cost: 12.345,
-            ..Summary::default()
-        };
-        assert_eq!(
-            usage_text(&summary),
-            goldens()["usage"].as_str().expect("usage")
-        );
     }
 
     fn strings(value: &Value) -> Vec<String> {
@@ -636,19 +525,5 @@ mod tests {
         };
         assert_eq!(overview_windows(&plain)[0].label, "a");
         assert!(overview_windows(&Limits::default()).is_empty());
-    }
-
-    #[test]
-    fn a_tools_summary_covers_the_days_up_to_today() {
-        let state = fixture_state();
-        assert_eq!(tool_summary(&state, ToolId::Claude, 1).tokens, 1_680_000.0);
-        assert_eq!(tool_summary(&state, ToolId::Claude, 7).tokens, 15_240_000.0);
-    }
-
-    #[test]
-    fn tone_ink_follows_the_meter_tone() {
-        assert_eq!(tone_ink(95.0, PANEL).fg, Some(RED));
-        assert_eq!(tone_ink(75.0, PANEL).fg, Some(AMBER));
-        assert_eq!(tone_ink(5.0, PANEL).fg, Some(GREEN));
     }
 }
