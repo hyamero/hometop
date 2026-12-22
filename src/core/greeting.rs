@@ -300,4 +300,43 @@ mod tests {
             "evening, a{name}b$cdevening, e"
         );
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        const HOUR: f64 = 3_600_000.0;
+
+        proptest! {
+            #[test]
+            fn a_greeting_is_one_of_its_periods_phrases_and_holds_until_the_period_turns(
+                hours in 0u32..24 * 366 * 3,
+                later in 0u32..6 * 60,
+                name in "[a-zA-Zé ]{1,8}",
+            ) {
+                let now = 1_767_225_600_000.0 + f64::from(hours) * HOUR;
+                let phrases = phrases_for(now);
+                let said = greeting(now, &name);
+                prop_assert!(
+                    phrases.iter().any(|phrase| phrase.replacen("{name}", &name, 1) == said),
+                    "{said:?} is none of {phrases:?}"
+                );
+
+                let time = local(now).expect("a valid instant");
+                let named: Vec<&str> = WEEKDAYS
+                    .iter()
+                    .copied()
+                    .filter(|day| phrases.iter().any(|phrase| phrase.contains(day)))
+                    .collect();
+                let worth_naming = period_of(now) != Period::Late && DAYS_WORTH_NAMING.contains(&time.weekday);
+                let today: &[&str] = if worth_naming { &[WEEKDAYS[time.weekday]] } else { &[] };
+                prop_assert_eq!(named, today);
+
+                let soon = now + f64::from(later) * 60_000.0;
+                if local_day(soon) == local_day(now) && period_of(soon) == period_of(now) {
+                    prop_assert_eq!(said, greeting(soon, &name));
+                }
+            }
+        }
+    }
 }
