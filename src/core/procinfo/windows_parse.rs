@@ -658,4 +658,179 @@ mod tests {
             ]
         );
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// An argument written so that `CommandLineToArgvW` reads it back: plain when it has no
+        /// blank or quote, else quoted with the backslashes before each quote doubled.
+        fn quote(arg: &str) -> String {
+            if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+                return arg.to_string();
+            }
+            let mut quoted = String::from("\"");
+            let mut backslashes = 0;
+            for ch in arg.chars() {
+                match ch {
+                    '\\' => backslashes += 1,
+                    '"' => {
+                        quoted.push_str(&"\\".repeat(2 * backslashes + 1));
+                        quoted.push('"');
+                        backslashes = 0;
+                    }
+                    _ => {
+                        quoted.push_str(&"\\".repeat(backslashes));
+                        quoted.push(ch);
+                        backslashes = 0;
+                    }
+                }
+            }
+            quoted.push_str(&"\\".repeat(2 * backslashes));
+            quoted.push('"');
+            quoted
+        }
+
+        fn command_line(program: &str, args: &[String]) -> String {
+            let program = if program.is_empty() || program.contains([' ', '\t']) {
+                format!("\"{program}\"")
+            } else {
+                program.to_string()
+            };
+            std::iter::once(program)
+                .chain(args.iter().map(|arg| quote(arg)))
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+
+        fn procs() -> impl Strategy<Value = Vec<ProcInfo>> {
+            prop::collection::vec(
+                (
+                    0u32..12,
+                    prop_oneof![Just(0.0), (1u32..6).prop_map(f64::from)],
+                ),
+                0..12,
+            )
+            .prop_map(|rows| {
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(pid, (ppid, start_ms))| ProcInfo {
+                        pid: pid as u32,
+                        ppid,
+                        pgid: 0,
+                        uid: 0,
+                        name: if ppid % 5 == 0 {
+                            "pwsh".into()
+                        } else {
+                            "node".into()
+                        },
+                        start_ms,
+                    })
+                    .collect()
+            })
+        }
+
+        proptest! {
+            #[test]
+            fn quoted_arguments_split_back_into_themselves(
+                program in "[a-z:\\\\ é]{0,8}",
+                args in prop::collection::vec("[a \t\"\\\\é]{0,8}", 0..5),
+            ) {
+                let line = command_line(&program, &args);
+                let mut want = vec![program];
+                want.extend(args);
+                prop_assert_eq!(split_command_line(&line), want, "{:?}", line);
+            }
+
+            #[test]
+            fn a_tree_lists_each_descendant_once_below_its_parent_with_the_root_last(
+                list in procs(),
+                root in 0u32..12,
+            ) {
+                let order = tree_order(&list, root);
+                prop_assert_eq!(order.last(), Some(&root));
+                let listed: HashSet<u32> = order.iter().copied().collect();
+                prop_assert_eq!(listed.len(), order.len());
+                let at = |pid: u32| order.iter().position(|&id| id == pid);
+                for (index, &pid) in order[..order.len() - 1].iter().enumerate() {
+                    let proc = list.iter().find(|proc| proc.pid == pid).expect("listed procs exist");
+                    let parent = list.iter().find(|parent| parent.pid == proc.ppid).expect("a parent");
+                    prop_assert!(links_to_parent(proc, parent));
+                    prop_assert!(at(parent.pid).is_some_and(|parent_at| parent_at > index));
+                }
+                if list.iter().any(|proc| proc.pid == root) {
+                    for proc in &list {
+                        let parent_listed = list
+                            .iter()
+                            .any(|parent| listed.contains(&parent.pid) && links_to_parent(proc, parent));
+                        prop_assert!(!parent_listed || listed.contains(&proc.pid), "{} left out", proc.pid);
+                    }
+                }
+            }
+
+            #[test]
+            fn a_job_root_is_reached_through_real_parents_and_stops_below_a_shell(list in procs()) {
+                let mut rooted = list.clone();
+                job_roots(&mut rooted, |name| name == "pwsh");
+                let by_pid: HashMap<u32, &ProcInfo> = list.iter().map(|proc| (proc.pid, proc)).collect();
+                for proc in &rooted {
+                    let mut at = by_pid[&proc.pid];
+                    let mut seen = HashSet::from([at.pid]);
+                    while at.pid != proc.pgid {
+                        let parent = by_pid.get(&at.ppid).copied();
+                        prop_assert!(parent.is_some_and(|parent| links_to_parent(at, parent) && parent.name != "pwsh"));
+                        at = parent.unwrap();
+                        prop_assert!(seen.insert(at.pid), "the walk to {} loops", proc.pgid);
+                    }
+                    let root = by_pid[&proc.pgid];
+                    if let Some(parent) = by_pid.get(&root.ppid) {
+                        prop_assert!(!links_to_parent(root, parent) || parent.name == "pwsh" || seen.contains(&parent.pid));
+                    }
+                }
+            }
+
+            #[test]
+            fn a_buffer_doubles_from_its_first_size_to_its_cap_until_the_units_fit(
+                first in 1usize..300,
+                extra in 0usize..5000,
+                needed in 0usize..6000,
+            ) {
+                let max = first + extra;
+                let mut sizes = Vec::new();
+                let read = read_growing(first, max, |units| {
+                    sizes.push(units.len());
+                    if units.len() < needed {
+                        Filled::TooSmall
+                    } else {
+                        Filled::Units(needed)
+                    }
+                });
+                prop_assert_eq!(sizes[0], first);
+                prop_assert!(sizes.windows(2).all(|pair| pair[1] == (pair[0] * 2).min(max)));
+                prop_assert_eq!(read.map(|units| units.len()), (needed <= max).then_some(needed));
+                prop_assert!(sizes.iter().rev().skip(1).all(|&size| size < needed));
+            }
+
+            #[test]
+            fn a_wide_path_loses_one_trailing_backslash_unless_it_is_a_root(path in "[a-zC:\\\\é]{0,8}") {
+                let units: Vec<u16> = path.encode_utf16().collect();
+                let is_root = path == "\\" || path.ends_with(":\\");
+                let want = match path.strip_suffix('\\') {
+                    Some(inside) if !is_root => inside,
+                    _ => &path,
+                };
+                prop_assert_eq!(utf16_path(&units).into_os_string(), OsString::from(want));
+            }
+        }
+
+        #[cfg(windows)]
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(2048))]
+
+            #[test]
+            fn any_command_line_splits_as_windows_own_splitter_does(line in "[a \t\"\\\\]{1,16}") {
+                prop_assert_eq!(split_command_line(&line), windows_argv(&line), "{:?}", line);
+            }
+        }
+    }
 }
