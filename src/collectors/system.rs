@@ -270,6 +270,20 @@ impl SystemSampler {
 mod tests {
     use super::*;
 
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn every_cpu_has_ticks_and_the_machine_has_been_up() {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let ticks = platform::read_cpu_ticks();
+        assert!(
+            ticks.len() >= cores,
+            "{} ticks for {cores} cpus",
+            ticks.len()
+        );
+        assert!(ticks.iter().all(|core| core.user + core.idle > 0.0));
+        assert!(platform::read_uptime() > 0.0);
+    }
+
     fn fixture(name: &str) -> String {
         let path = format!(
             "{}/tests/fixtures/system/{name}",

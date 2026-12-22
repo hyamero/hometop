@@ -11,3 +11,11 @@ pub mod screen;
 pub mod text;
 pub mod width;
 mod width_data;
+
+/// FNV-1a over 32-bit values, for tests that pin a large table by its hash.
+#[cfg(test)]
+pub(crate) fn fnv(values: impl IntoIterator<Item = u32>) -> u32 {
+    values.into_iter().fold(0x811c_9dc5_u32, |hash, value| {
+        (hash ^ value).wrapping_mul(0x0100_0193)
+    })
+}

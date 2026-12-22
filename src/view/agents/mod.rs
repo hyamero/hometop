@@ -172,6 +172,13 @@ pub(crate) mod fixtures {
         Screen::from_buffer(buf).text
     }
 
+    /// The foreground of the cell `needle` starts at.
+    pub fn fg(buf: &Buffer, needle: &str) -> Option<u32> {
+        let (x, y) =
+            find(buf, needle).unwrap_or_else(|| panic!("{needle}\n{}", lines(buf).join("\n")));
+        crate::ui::draw::rgb_of(buf[(x, y)].fg)
+    }
+
     /// The row and column `needle` starts at, first row first.
     pub fn find(buf: &Buffer, needle: &str) -> Option<(u16, u16)> {
         lines(buf).iter().enumerate().find_map(|(y, line)| {

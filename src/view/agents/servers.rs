@@ -277,7 +277,7 @@ mod tests {
     use super::*;
     use crate::state::{Selected, fixture_state};
     use crate::ui::draw::rgb_of;
-    use crate::view::agents::fixtures::{SIX, drawn, find, lines, with_agents};
+    use crate::view::agents::fixtures::{SIX, drawn, fg, find, lines, with_agents};
     use crate::view::palette::{CLAY, FAINT, inks};
     use crate::view::testing::App;
     use proptest::prelude::*;
@@ -286,12 +286,6 @@ mod tests {
         drawn(columns, rows, |out, rect| {
             draw_servers(out, rect, 3, state, inks())
         })
-    }
-
-    fn fg(buf: &Buffer, needle: &str) -> Option<u32> {
-        let (x, y) =
-            find(buf, needle).unwrap_or_else(|| panic!("{needle}\n{}", lines(buf).join("\n")));
-        rgb_of(buf[(x, y)].fg)
     }
 
     #[test]

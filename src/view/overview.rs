@@ -616,7 +616,7 @@ impl BoxViews for Overview<'_> {
 mod tests {
     use super::*;
     use crate::state::{Github, fixture_state};
-    use crate::view::testing::{App, column_of};
+    use crate::view::testing::{App, column_of, followed_by};
 
     fn screen_of(state: State, columns: u16, rows: u16) -> String {
         App::open(state, columns, rows).text()
@@ -626,12 +626,6 @@ mod tests {
         (from..lines.len())
             .find(|&index| found(&lines[index]))
             .unwrap_or_else(|| panic!("nothing found from row {from}"))
-    }
-
-    /// Whether some `from` in `text` is followed, after any spaces, by `next`.
-    fn followed_by(text: &str, from: &str, next: &str) -> bool {
-        text.match_indices(from)
-            .any(|(at, _)| text[at + from.len()..].trim_start().starts_with(next))
     }
 
     #[test]

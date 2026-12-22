@@ -97,3 +97,9 @@ impl App {
 pub fn column_of(line: &str, at: usize) -> u16 {
     crate::ui::text::width_of(&line[..at])
 }
+
+/// Whether `from` appears in `text` with `next` the first thing after it but blanks.
+pub fn followed_by(text: &str, from: &str, next: &str) -> bool {
+    text.match_indices(from)
+        .any(|(at, _)| text[at + from.len()..].trim_start().starts_with(next))
+}
