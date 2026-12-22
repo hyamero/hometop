@@ -393,4 +393,17 @@ mod tests {
         assert_eq!(panel.label, "worktree");
         assert_eq!(texts(&panel)[1], "folder is gone|");
     }
+
+    #[test]
+    fn a_worktree_reads_clean_only_when_its_changes_were_counted_as_none() {
+        for changes in [None, Some(0), Some(1), Some(7)] {
+            let mut state = picked(Selected::Session("claude:e5".to_string()));
+            for worktree in &mut state.worktrees {
+                worktree.changes = changes;
+            }
+            let lines = texts(&panel(&state).expect("a panel"));
+            let clean = lines[2].starts_with("clean");
+            assert_eq!(clean, changes == Some(0), "{changes:?}: {lines:?}");
+        }
+    }
 }
