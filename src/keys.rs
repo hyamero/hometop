@@ -144,6 +144,7 @@ pub fn pasted(text: &str) -> Key {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn modifiers_must_match_exactly() {
@@ -273,5 +274,96 @@ mod tests {
         assert_eq!((paste.name.as_str(), paste.text.as_str()), ("paste", "q"));
         assert!(!is_quit(&paste));
         assert!(!matches_shortcut(&paste, "q"));
+    }
+
+    fn key_code() -> impl Strategy<Value = KeyCode> {
+        prop_oneof![
+            any::<char>().prop_map(KeyCode::Char),
+            any::<u8>().prop_map(KeyCode::F),
+            prop::sample::select(vec![
+                KeyCode::Backspace,
+                KeyCode::Enter,
+                KeyCode::Left,
+                KeyCode::Right,
+                KeyCode::Up,
+                KeyCode::Down,
+                KeyCode::Home,
+                KeyCode::End,
+                KeyCode::PageUp,
+                KeyCode::PageDown,
+                KeyCode::Tab,
+                KeyCode::BackTab,
+                KeyCode::Delete,
+                KeyCode::Insert,
+                KeyCode::Esc,
+                KeyCode::CapsLock,
+                KeyCode::Null,
+                KeyCode::Menu,
+            ]),
+        ]
+    }
+
+    fn shortcut_name() -> impl Strategy<Value = String> {
+        prop_oneof![
+            proptest::char::range('a', 'z').prop_map(String::from),
+            proptest::char::range('0', '9').prop_map(String::from),
+            prop::sample::select(vec!["up", "tab", "escape", "enter", "space", "f5"])
+                .prop_map(String::from),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(crate::ui::arb::config(2048))]
+
+        #[test]
+        fn every_crossterm_key_reads_without_panicking_and_keeps_its_modifiers(
+            code in key_code(),
+            bits in any::<u8>(),
+            kind in prop::sample::select(vec![KeyEventKind::Press, KeyEventKind::Repeat, KeyEventKind::Release]),
+        ) {
+            let modifiers = KeyModifiers::from_bits_truncate(bits);
+            let event = KeyEvent::new_with_kind(code, modifiers, kind);
+            let system = KeyModifiers::SUPER | KeyModifiers::HYPER | KeyModifiers::META;
+            let key = from_crossterm(&event);
+            if kind == KeyEventKind::Release || modifiers.intersects(system) {
+                prop_assert_eq!(key, None);
+                return Ok(());
+            }
+            if let Some(key) = key {
+                prop_assert_eq!(key.ctrl, modifiers.contains(KeyModifiers::CONTROL));
+                prop_assert_eq!(key.alt, modifiers.contains(KeyModifiers::ALT));
+                if let KeyCode::Char(ch) = code
+                    && !key.ctrl
+                    && !key.alt
+                    && (ch.is_uppercase() || !modifiers.contains(KeyModifiers::SHIFT))
+                    && ch != '+'
+                {
+                    let shortcut = if ch == ' ' { "space".to_string() } else { ch.to_string() };
+                    prop_assert!(matches_shortcut(&key, &shortcut), "{:?} misses {:?}", key, shortcut);
+                }
+            }
+        }
+
+        #[test]
+        fn a_pressed_shortcut_matches_itself_and_no_other_modifiers(
+            name in shortcut_name(),
+            held in prop::collection::vec(any::<bool>(), 3),
+            other in prop::collection::vec(any::<bool>(), 3),
+        ) {
+            let spell = |held: &[bool]| -> String {
+                let mut parts: Vec<&str> = ["ctrl", "alt", "shift"]
+                    .iter()
+                    .zip(held)
+                    .filter(|(_, on)| **on)
+                    .map(|(name, _)| *name)
+                    .collect();
+                parts.push(&name);
+                parts.join("+")
+            };
+            let key = Key::press(&spell(&held));
+            prop_assert!(matches_shortcut(&key, &spell(&held)));
+            prop_assert_eq!(matches_shortcut(&key, &spell(&other)), held == other);
+            prop_assert_eq!(is_quit(&key), spell(&held) == "q" || spell(&held) == "ctrl+c");
+        }
     }
 }
