@@ -286,4 +286,25 @@ mod tests {
             "a stopped poller runs no more"
         );
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn backoff_doubles_the_base_per_failure_up_to_its_cap(base_ms in 0u64..10_000_000, failures in 1u32..80) {
+                let doubled = u128::from(base_ms) << (failures - 1);
+                let want = ms(doubled.min(MAX_BACKOFF.as_millis()) as u64);
+                let got = backoff(ms(base_ms), failures);
+                prop_assert!(got.abs_diff(want) <= Duration::from_micros(1), "{got:?} vs {want:?}");
+            }
+
+            #[test]
+            fn more_failures_never_wait_less_and_never_past_the_cap(base_ms in any::<u32>(), failures in 1u32..u32::MAX) {
+                let (fewer, more) = (backoff(ms(u64::from(base_ms)), failures), backoff(ms(u64::from(base_ms)), failures + 1));
+                prop_assert!(fewer <= more && more <= MAX_BACKOFF);
+            }
+        }
+    }
 }
