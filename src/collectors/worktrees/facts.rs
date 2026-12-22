@@ -666,4 +666,37 @@ mod tests {
             Some(1)
         );
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+        use std::path::Component;
+
+        fn worktree_with_admin(admin: &Path) -> Worktree {
+            serde_json::from_value(serde_json::json!({
+                "path": "", "realPath": "", "repo": "", "repoRoot": "",
+                "admin": admin.to_string_lossy(), "locked": false, "missing": false,
+            }))
+            .expect("a worktree")
+        }
+
+        proptest! {
+            #[test]
+            fn a_branch_read_from_head_stays_inside_the_branch_folders(
+                name in "([a./\\\\:@{~ -]|\\.lock|\\.\\.|C:){1,6}",
+            ) {
+                let admin = crate::core::test_dir("facts-head");
+                fs::write(admin.join("HEAD"), format!("ref: refs/heads/{name}\n")).unwrap();
+                let branch = checked_out_branch(&worktree_with_admin(&admin));
+                let _ = fs::remove_dir_all(&admin);
+                if let Some(branch) = branch {
+                    prop_assert_eq!(branch.as_str(), name.trim());
+                    prop_assert!(
+                        Path::new(&branch).components().all(|part| matches!(part, Component::Normal(_))),
+                        "{branch:?} leaves the branch folders"
+                    );
+                }
+            }
+        }
+    }
 }
