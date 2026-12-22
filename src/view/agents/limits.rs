@@ -470,4 +470,32 @@ mod tests {
             );
         }
     }
+
+    proptest::proptest! {
+        #![proptest_config(crate::ui::arb::config(256))]
+
+        #[test]
+        fn a_window_row_fits_the_box_with_a_meter_of_four_to_twelve_cells(
+            labels in proptest::collection::vec(crate::ui::arb::tricky_text(24), 1..8),
+            width in 0..160_i32,
+        ) {
+            let mut state = fixture_state();
+            let mut labels = labels.into_iter().cycle();
+            for limits in state.limits.values_mut().filter_map(|entry| entry.value.as_mut()) {
+                for window in &mut limits.windows {
+                    window.label = labels.next().unwrap_or_default();
+                }
+            }
+            let tools = visible_tools(&state);
+            let lines = box_lines(&state, &tools, width);
+            let columns = columns_for(&lines, width);
+            proptest::prop_assert!((0..=MAX_METER).contains(&columns.meter));
+            if width >= 1 + PERCENT_WIDTH + MIN_METER {
+                let reset = if columns.reset { RESET_WIDTH } else { 0 };
+                let used = columns.label + 1 + columns.meter + PERCENT_WIDTH + reset;
+                proptest::prop_assert!(used <= width, "{} columns in {}", used, width);
+                proptest::prop_assert!(columns.meter >= MIN_METER);
+            }
+        }
+    }
 }
