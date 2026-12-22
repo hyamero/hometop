@@ -21,13 +21,14 @@ if (!binary) {
   process.exit(1)
 }
 
-const child = spawn(binary, process.argv.slice(2), { stdio: "inherit" })
-
 // Sent to the launcher's pid alone, these would leave hometop drawing over the shell. SIGTSTP keeps
 // its default: ctrl+z in hometop stops the whole process group, the launcher included.
 // Node can't listen for SIGTERM on Windows.
 const forwarded = process.platform === "win32" ? ["SIGINT", "SIGHUP"] : ["SIGTERM", "SIGHUP", "SIGINT"]
+// Listening before the spawn leaves no moment when hometop runs but a signal would end only the launcher.
+let child
 for (const signal of forwarded) process.on(signal, () => child.kill(signal))
+child = spawn(binary, process.argv.slice(2), { stdio: "inherit" })
 
 child.on("error", (error) => {
   console.error(error.message)
