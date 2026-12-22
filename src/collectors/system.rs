@@ -400,4 +400,74 @@ mod tests {
         assert_eq!(second.volumes.first(), Some(&second.disk));
         assert!(second.swap_rate >= 0.0);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn ticks() -> impl Strategy<Value = CpuTicks> {
+            [0.0..1e9f64, 0.0..1e9f64, 0.0..1e9f64, 0.0..1e9f64].prop_map(
+                |[user, nice, sys, idle]| CpuTicks {
+                    user,
+                    nice,
+                    sys,
+                    idle,
+                },
+            )
+        }
+
+        fn later(before: &CpuTicks, steps: [f64; 4]) -> CpuTicks {
+            CpuTicks {
+                user: before.user + steps[0],
+                nice: before.nice + steps[1],
+                sys: before.sys + steps[2],
+                idle: before.idle + steps[3],
+            }
+        }
+
+        proptest! {
+            #[test]
+            fn busy_shares_stay_within_0_and_100_whatever_two_readings_say(
+                prev in prop::collection::vec(ticks(), 0..6),
+                next in prop::collection::vec(ticks(), 0..6),
+            ) {
+                let (total, cores) = cpu_usage(&prev, &next);
+                prop_assert_eq!(cores.len(), next.len());
+                for share in cores.iter().chain([&total]) {
+                    prop_assert!((0.0..=100.0).contains(share), "{share}");
+                }
+            }
+
+            #[test]
+            fn rising_counters_give_each_core_its_share_and_the_total_their_weighted_mean(
+                prev in prop::collection::vec(ticks(), 1..6),
+                steps in prop::collection::vec([0.0..1e6f64, 0.0..1e6f64, 0.0..1e6f64, 1.0..1e6f64], 6),
+            ) {
+                let next: Vec<CpuTicks> = prev.iter().zip(&steps).map(|(before, steps)| later(before, *steps)).collect();
+                let (total, cores) = cpu_usage(&prev, &next);
+                for ((before, after), share) in prev.iter().zip(&next).zip(&cores) {
+                    let (busy_before, all_before) = busy_and_total(before);
+                    let (busy_after, all_after) = busy_and_total(after);
+                    prop_assert_eq!(*share, (busy_after - busy_before) / (all_after - all_before) * 100.0);
+                }
+                let low = cores.iter().copied().fold(f64::INFINITY, f64::min);
+                let high = cores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                prop_assert!(low - 1e-9 <= total && total <= high + 1e-9, "{total} outside {low}..{high}");
+            }
+
+            #[test]
+            fn traffic_counts_each_interface_once_and_never_loopback(
+                rows in prop::collection::vec((prop::sample::select(vec!["lo", "lo0", "eth0", "wlan0", "en0"]), 0u64..1 << 40, 0u64..1 << 40), 0..8),
+            ) {
+                let mut seen = HashSet::new();
+                let counted: Vec<&(&str, u64, u64)> = rows
+                    .iter()
+                    .filter(|(name, _, _)| !name.starts_with("lo") && seen.insert(*name))
+                    .collect();
+                let received: u64 = counted.iter().map(|row| row.1).sum();
+                let sent: u64 = counted.iter().map(|row| row.2).sum();
+                prop_assert_eq!(net_totals(rows.iter().copied()), (received as f64, sent as f64));
+            }
+        }
+    }
 }
