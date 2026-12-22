@@ -172,4 +172,70 @@ mod tests {
         assert_eq!(raw.len(), 200 * (1 + 200 * 3));
         assert!(raw.len() > STORED_MAX);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// CRC-32 a bit at a time, without the table.
+        fn crc32_bitwise(bytes: &[u8]) -> u32 {
+            let mut crc = !0u32;
+            for &byte in bytes {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 {
+                        0xedb8_8320 ^ (crc >> 1)
+                    } else {
+                        crc >> 1
+                    };
+                }
+            }
+            !crc
+        }
+
+        fn picture() -> impl Strategy<Value = (usize, Vec<u32>)> {
+            prop_oneof![(1usize..40, 0usize..30), (21_000usize..23_000, 1usize..3),].prop_flat_map(
+                |(width, height)| {
+                    (
+                        Just(width),
+                        prop::collection::vec(any::<u32>(), width * height),
+                    )
+                },
+            )
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            #[test]
+            fn a_picture_reads_back_from_its_scanlines(
+                (width, pixels) in picture(),
+                extra in prop::collection::vec(any::<u32>(), 0..3),
+            ) {
+                let mut given = pixels.clone();
+                given.extend(extra.iter().take(width.saturating_sub(1)));
+                let found = chunks(&encode(width, &given));
+                let kinds: Vec<&str> = found.iter().map(|(kind, _)| kind.as_str()).collect();
+                prop_assert_eq!(kinds, ["IHDR", "IDAT", "IEND"]);
+                let height = pixels.len() / width;
+                prop_assert_eq!(&found[0].1[..8], &[(width as u32).to_be_bytes(), (height as u32).to_be_bytes()].concat()[..]);
+                let raw = inflate_stored(&found[1].1);
+                prop_assert_eq!(raw.len(), height * (1 + 3 * width));
+                let read: Vec<u32> = raw
+                    .chunks(1 + 3 * width)
+                    .flat_map(|row| {
+                        assert_eq!(row[0], NO_FILTER);
+                        row[1..].chunks(3).map(|rgb| u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]))
+                    })
+                    .collect();
+                let colours: Vec<u32> = pixels.iter().map(|pixel| pixel & 0xff_ffff).collect();
+                prop_assert_eq!(read, colours);
+            }
+
+            #[test]
+            fn the_crc_table_gives_the_bitwise_crc(bytes in prop::collection::vec(any::<u8>(), 0..300)) {
+                prop_assert_eq!(crc32(&bytes), crc32_bitwise(&bytes));
+            }
+        }
+    }
 }
