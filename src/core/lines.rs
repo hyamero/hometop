@@ -537,4 +537,69 @@ mod tests {
         );
         assert_eq!(result.expect_err("picked error").to_string(), "codex: bad");
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// `readline`'s lines from text already decoded: split at `\r\n`, `\r`, `\n`, U+2028 and
+        /// U+2029, without an empty last line.
+        fn readline_lines(text: &str) -> Vec<String> {
+            let mut lines = Vec::new();
+            let mut line = String::new();
+            let mut chars = text.chars().peekable();
+            while let Some(ch) = chars.next() {
+                match ch {
+                    '\r' => {
+                        chars.next_if_eq(&'\n');
+                        lines.push(std::mem::take(&mut line));
+                    }
+                    '\n' | '\u{2028}' | '\u{2029}' => lines.push(std::mem::take(&mut line)),
+                    _ => line.push(ch),
+                }
+            }
+            if !line.is_empty() {
+                lines.push(line);
+            }
+            lines
+        }
+
+        fn bytes() -> impl Strategy<Value = Vec<u8>> {
+            let piece = prop_oneof![
+                Just(b"\r".to_vec()),
+                Just(b"\n".to_vec()),
+                Just("\u{2028}".as_bytes().to_vec()),
+                Just("\u{2029}".as_bytes().to_vec()),
+                Just("\u{2027}é".as_bytes().to_vec()),
+                Just(vec![0xE2]),
+                Just(vec![0xE2, 0x80]),
+                Just(vec![0x80, 0xA8]),
+                Just(vec![0xA9]),
+                Just(vec![0xF0, 0x9F]),
+                Just(b"ab".to_vec()),
+                any::<u8>().prop_map(|byte| vec![byte]),
+            ];
+            prop::collection::vec(piece, 0..24).prop_map(|pieces| pieces.concat())
+        }
+
+        proptest! {
+            #[test]
+            fn lines_are_readlines_of_the_lossy_text_however_the_bytes_arrive(
+                bytes in bytes(),
+                cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..6),
+            ) {
+                let mut cuts: Vec<usize> = cuts.iter().map(|cut| cut.index(bytes.len() + 1)).collect();
+                cuts.sort_unstable();
+                let mut lines = Vec::new();
+                let mut splitter = LineSplitter::default();
+                let mut from = 0;
+                for cut in cuts.into_iter().chain([bytes.len()]) {
+                    splitter.push(&bytes[from..cut], |line| lines.push(line));
+                    from = cut;
+                }
+                splitter.finish(|line| lines.push(line));
+                prop_assert_eq!(lines, readline_lines(&String::from_utf8_lossy(&bytes)));
+            }
+        }
+    }
 }
