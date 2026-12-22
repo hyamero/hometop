@@ -211,8 +211,8 @@ pub fn disk_stat(text: &str) -> Option<Counters> {
         .map(|field| field.parse().ok())
         .collect::<Option<_>>()?;
     Some(Counters {
-        read: fields.get(2)? * 512,
-        written: fields.get(6)? * 512,
+        read: fields.get(2)?.checked_mul(512)?,
+        written: fields.get(6)?.checked_mul(512)?,
     })
 }
 
@@ -456,6 +456,11 @@ mod tests {
             })
         );
         assert_eq!(disk_stat(""), None);
+    }
+
+    #[test]
+    fn a_sector_count_beyond_u64_bytes_is_no_reading() {
+        assert_eq!(disk_stat("0 0 36028797018963968 0 0 0 0"), None);
     }
 
     fn battery(status: &str) -> PowerSupply {
