@@ -655,6 +655,20 @@ mod tests {
         assert!(stat_file(&key(path.parent().expect("dir"))).is_none());
     }
 
+    #[test]
+    fn a_file_replaced_by_a_rename_has_another_ino_and_a_written_one_keeps_its_own() {
+        let dir = crate::core::test_dir("ino");
+        let path = dir.join("f.jsonl");
+        std::fs::write(&path, "a\n").expect("write");
+        let first = stat_file(&key(&path)).expect("stat").ino;
+        std::fs::write(&path, "a\nb\n").expect("rewrite");
+        assert_eq!(stat_file(&key(&path)).expect("stat").ino, first);
+        let replacement = dir.join("f.new");
+        std::fs::write(&replacement, "c\n").expect("write replacement");
+        std::fs::rename(&replacement, &path).expect("replace");
+        assert_ne!(stat_file(&key(&path)).expect("stat").ino, first);
+    }
+
     /// The order Node 24 listed this tree in (`readdir(root, { recursive: true })`).
     #[cfg(unix)]
     #[test]
