@@ -1301,3 +1301,53 @@ fn windows_a_server_whose_parent_id_was_reused_is_orphaned() {
     assert_eq!(servers.len(), 1);
     assert_eq!(servers[0].launched_by, LaunchedBy::Orphaned);
 }
+
+mod props {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn procs() -> impl Strategy<Value = Vec<ProcInfo>> {
+        prop::collection::vec(
+            (
+                0u32..10,
+                prop_oneof![Just(0.0), (1u32..5).prop_map(f64::from)],
+            ),
+            0..10,
+        )
+        .prop_map(|rows| {
+            rows.into_iter()
+                .enumerate()
+                .map(|(pid, (ppid, start_ms))| ProcInfo {
+                    pid: pid as u32,
+                    ppid,
+                    pgid: pid as u32,
+                    uid: 501,
+                    name: "node".into(),
+                    start_ms,
+                })
+                .collect()
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn a_launcher_walk_climbs_real_parents_once_each_as_far_as_they_go(list in procs()) {
+            let by_pid: HashMap<u32, &ProcInfo> = list.iter().map(|proc| (proc.pid, proc)).collect();
+            for proc in &list {
+                let chain = ancestors(&by_pid, proc);
+                let mut seen = HashSet::from([proc.pid]);
+                let mut child = proc;
+                for parent in &chain {
+                    prop_assert!(seen.insert(parent.pid), "{} twice", parent.pid);
+                    prop_assert!(child.ppid > 1 && parent.pid == child.ppid && is_parent_of(parent, child));
+                    child = parent;
+                }
+                let next = by_pid.get(&child.ppid);
+                let goes_on = child.ppid > 1
+                    && !seen.contains(&child.ppid)
+                    && next.is_some_and(|parent| is_parent_of(parent, child));
+                prop_assert!(!goes_on, "the walk from {} stopped early at {}", proc.pid, child.pid);
+            }
+        }
+    }
+}
