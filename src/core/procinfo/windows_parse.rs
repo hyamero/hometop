@@ -790,6 +790,15 @@ mod tests {
             }
 
             #[test]
+            fn a_listed_process_matches_hometops_own_user_only_when_both_are_read_and_equal(
+                user in prop::option::of(prop_oneof![any::<u32>(), u32::MAX - 2..=u32::MAX]),
+                own in prop::option::of(prop_oneof![any::<u32>(), u32::MAX - 2..=u32::MAX]),
+            ) {
+                let readable = user.is_some_and(|uid| uid < UNKNOWN_OWN_USER);
+                prop_assert_eq!(listed_uid(user) == own_uid(own), readable && user == own);
+            }
+
+            #[test]
             fn a_buffer_doubles_from_its_first_size_to_its_cap_until_the_units_fit(
                 first in 1usize..300,
                 extra in 0usize..5000,
