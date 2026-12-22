@@ -156,6 +156,36 @@ fn with_parent(cwd: &str) -> String {
 }
 
 #[cfg(test)]
+pub(crate) mod testing {
+    use std::path::Path;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use crate::collectors::agents::model::AgentSession;
+    use crate::core::procinfo::ProcInfo;
+
+    pub fn proc(pid: u32, ppid: u32, name: &str, start_ms: f64) -> ProcInfo {
+        ProcInfo {
+            pid,
+            ppid,
+            name: name.to_string(),
+            start_ms,
+            ..ProcInfo::default()
+        }
+    }
+
+    pub fn only(sessions: Vec<AgentSession>) -> AgentSession {
+        assert_eq!(sessions.len(), 1, "{sessions:#?}");
+        sessions.into_iter().next().unwrap()
+    }
+
+    pub fn set_mtime(path: &Path, ms: f64) {
+        let file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_millis(ms as u64))
+            .unwrap();
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::collectors::agents::model::LaunchedBy;

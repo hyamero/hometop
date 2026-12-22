@@ -708,6 +708,7 @@ impl Rollout {
 mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentState, Outcome, ToolCall};
+    use crate::collectors::agents::testing::{only, proc, set_mtime};
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::time::js_date_parse;
@@ -719,7 +720,6 @@ mod tests {
     use std::collections::HashMap;
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, UNIX_EPOCH};
 
     /// `2026-12-11T12:39:15Z`.
     const PROC_START: f64 = 1_796_992_755_000.0;
@@ -795,22 +795,6 @@ mod tests {
         writeln!(file, "{line}").unwrap();
     }
 
-    fn set_mtime(path: &Path, ms: f64) {
-        let file = fs::OpenOptions::new().append(true).open(path).unwrap();
-        file.set_modified(UNIX_EPOCH + Duration::from_millis(ms as u64))
-            .unwrap();
-    }
-
-    fn proc(pid: u32, ppid: u32, name: &str, start_ms: f64) -> ProcInfo {
-        ProcInfo {
-            pid,
-            ppid,
-            name: name.to_string(),
-            start_ms,
-            ..ProcInfo::default()
-        }
-    }
-
     /// The npm wrapper and the native binary it starts, which holds `rollout` open.
     fn codex(rollout: &Path) -> (Vec<ProcInfo>, HashMap<u32, Vec<PathBuf>>) {
         (
@@ -842,11 +826,6 @@ mod tests {
         now: f64,
     ) -> Vec<AgentSession> {
         poll(&mut CodexTracker::default(), home, procs, now)
-    }
-
-    fn only(sessions: Vec<AgentSession>) -> AgentSession {
-        assert_eq!(sessions.len(), 1, "{sessions:#?}");
-        sessions.into_iter().next().unwrap()
     }
 
     fn call(at: &str, name: &str, arg: Option<&str>, outcome: Outcome) -> ToolCall {
