@@ -685,4 +685,56 @@ mod tests {
         assert_eq!(super::program_name_on(false, "/opt/x/tool.exe"), "tool.exe");
         assert_eq!(super::program_name_on(false, r"/opt/a\b"), r"a\b");
     }
+
+    mod props {
+        use crate::core::platform::windows;
+        use proptest::prelude::*;
+
+        /// A Windows path from its folders, each separator either slash, each letter in either
+        /// case, with or without a trailing separator.
+        fn spelled(folders: &[String]) -> impl Strategy<Value = String> + use<> {
+            let joined = format!("C:\\{}", folders.join("\\"));
+            let len = joined.chars().count();
+            (
+                prop::collection::vec(any::<bool>(), len),
+                any::<bool>(),
+                any::<bool>(),
+            )
+                .prop_map(move |(flips, slash, trailing)| {
+                    let mut text: String = joined
+                        .chars()
+                        .zip(&flips)
+                        .map(|(ch, &flip)| match ch {
+                            '\\' if flip => '/',
+                            ch if flip => ch.to_ascii_uppercase(),
+                            ch => ch,
+                        })
+                        .collect();
+                    if trailing {
+                        text.push(if slash { '/' } else { '\\' });
+                    }
+                    text
+                })
+        }
+
+        fn folders() -> impl Strategy<Value = Vec<String>> {
+            prop::collection::vec(
+                prop::sample::select(vec!["wt", "feat", "feature", "src", "me", "é"])
+                    .prop_map(String::from),
+                0..4,
+            )
+        }
+
+        proptest! {
+            #[test]
+            fn a_windows_path_is_inside_a_folder_exactly_when_the_folders_lead_it(
+                (path, base, spelled_path, spelled_base) in (folders(), folders())
+                    .prop_flat_map(|(path, base)| (Just(path.clone()), Just(base.clone()), spelled(&path), spelled(&base))),
+            ) {
+                let inside = path.len() >= base.len() && path[..base.len()] == base[..];
+                prop_assert_eq!(windows::path_starts_with(&spelled_path, &spelled_base), inside, "{} in {}", spelled_path, spelled_base);
+                prop_assert_eq!(windows::same_path(&spelled_path, &spelled_base), path == base);
+            }
+        }
+    }
 }
