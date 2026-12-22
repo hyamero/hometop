@@ -52,6 +52,16 @@ fn busy_and_total(ticks: &CpuTicks) -> (f64, f64) {
     (busy, busy + ticks.idle)
 }
 
+/// Busy time as a share of all time, held to 0–100: Linux's iowait, which counts as idle, can
+/// go back between readings (proc(5)).
+fn busy_percent(busy: f64, total: f64) -> f64 {
+    if total > 0.0 {
+        (busy / total * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    }
+}
+
 /// Total and per-core busy percentages between two readings.
 pub fn cpu_usage(prev: &[CpuTicks], next: &[CpuTicks]) -> (f64, Vec<f64>) {
     let mut busy_sum = 0.0;
@@ -69,19 +79,10 @@ pub fn cpu_usage(prev: &[CpuTicks], next: &[CpuTicks]) -> (f64, Vec<f64>) {
             let total = total_after - total_before;
             busy_sum += busy;
             total_sum += total;
-            if total > 0.0 {
-                (busy / total) * 100.0
-            } else {
-                0.0
-            }
+            busy_percent(busy, total)
         })
         .collect();
-    let total = if total_sum > 0.0 {
-        (busy_sum / total_sum) * 100.0
-    } else {
-        0.0
-    };
-    (total, cores)
+    (busy_percent(busy_sum, total_sum), cores)
 }
 
 /// Bytes in and out summed over every interface but loopback, each name once.
@@ -294,6 +295,12 @@ mod tests {
         );
         assert_eq!(usage, (25.0, vec![50.0, 0.0]));
         assert_eq!(cpu_usage(&[], &[cpu(1.0, 1.0, 1.0)]), (0.0, vec![0.0]));
+    }
+
+    #[test]
+    fn idle_time_that_went_back_never_reads_past_full() {
+        let usage = cpu_usage(&[cpu(100.0, 0.0, 1000.0)], &[cpu(150.0, 0.0, 970.0)]);
+        assert_eq!(usage, (100.0, vec![100.0]));
     }
 
     /// `netstat -ib`'s `<Link#` rows as (name, in bytes, out bytes), read from the right, as rows
