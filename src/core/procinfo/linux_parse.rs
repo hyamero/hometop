@@ -267,4 +267,113 @@ mod tests {
         assert_eq!(socket_inode("pipe:[4321]"), None);
         assert_eq!(socket_inode("/dev/null"), None);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// An address as the kernel prints it: each 32-bit word in the machine's byte order.
+        fn kernel_hex(addr: IpAddr) -> String {
+            let octets = match addr {
+                IpAddr::V4(v4) => v4.octets().to_vec(),
+                IpAddr::V6(v6) => v6.octets().to_vec(),
+            };
+            octets
+                .chunks(4)
+                .map(|word| format!("{:08X}", u32::from_ne_bytes(word.try_into().unwrap())))
+                .collect()
+        }
+
+        fn address(v6: bool) -> BoxedStrategy<IpAddr> {
+            if v6 {
+                prop_oneof![
+                    any::<[u8; 16]>().prop_map(|bytes| IpAddr::V6(Ipv6Addr::from(bytes))),
+                    any::<[u8; 4]>()
+                        .prop_map(|bytes| IpAddr::V6(Ipv4Addr::from(bytes).to_ipv6_mapped())),
+                    Just(IpAddr::V6(Ipv6Addr::LOCALHOST)),
+                    Just(IpAddr::V6(Ipv6Addr::UNSPECIFIED)),
+                ]
+                .boxed()
+            } else {
+                any::<[u8; 4]>()
+                    .prop_map(|bytes| IpAddr::V4(Ipv4Addr::from(bytes)))
+                    .boxed()
+            }
+        }
+
+        fn rows(v6: bool) -> impl Strategy<Value = Vec<(IpAddr, u16, bool, u64)>> {
+            prop::collection::vec(
+                (address(v6), any::<u16>(), any::<bool>(), any::<u64>()),
+                0..6,
+            )
+        }
+
+        proptest! {
+            #[test]
+            fn a_stat_line_reads_back_whatever_the_name_holds(
+                comm in "[a-z ()):]{0,15}",
+                fields in prop::collection::vec(0u64..1 << 40, 50),
+                ppid in any::<u32>(),
+                pgrp in any::<u32>(),
+            ) {
+                let mut fields = fields;
+                fields[4 - 4] = u64::from(ppid);
+                fields[5 - 4] = u64::from(pgrp);
+                let rest: Vec<String> = fields.iter().map(u64::to_string).collect();
+                let text = format!("4242 ({comm}) S {}\n", rest.join(" "));
+                let field = |number: usize| fields[number - 4];
+                prop_assert_eq!(
+                    stat(&text),
+                    Some(PidStat {
+                        comm,
+                        ppid,
+                        pgrp,
+                        utime: field(14),
+                        stime: field(15),
+                        start_ticks: field(22),
+                        rss_pages: field(24),
+                    })
+                );
+            }
+
+            #[test]
+            fn listening_rows_read_back_with_their_bind_port_and_inode(
+                (v6, rows) in any::<bool>().prop_flat_map(|v6| (Just(v6), rows(v6))),
+            ) {
+                let mut text = String::from("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n");
+                for (index, (addr, port, listening, inode)) in rows.iter().enumerate() {
+                    let state = if *listening { "0A" } else { "01" };
+                    text.push_str(&format!(
+                        "{index:4}: {}:{port:04X} {}:0000 {state} 00000000:00000000 00:00000000 00000000  1000        0 {inode} 1 0 100 0 0 10 0\n",
+                        kernel_hex(*addr),
+                        kernel_hex(*addr),
+                    ));
+                }
+                let want: Vec<(u64, Listener)> = rows
+                    .iter()
+                    .filter(|row| row.2)
+                    .map(|&(addr, port, _, inode)| (inode, Listener { port, bind: Bind::of(addr) }))
+                    .collect();
+                prop_assert_eq!(tcp_listeners(&text, v6), want);
+            }
+
+            #[test]
+            fn arguments_read_back_from_their_nul_separated_form_without_the_padding(
+                args in prop::collection::vec("[a-z é-]{0,5}", 0..5),
+                last in "[a-z é-]{1,5}",
+                padding in 0usize..8,
+            ) {
+                let mut args = args;
+                args.push(last);
+                let mut bytes = args.join("\0").into_bytes();
+                bytes.extend(std::iter::repeat_n(0, padding + 1));
+                prop_assert_eq!(cmdline(&bytes), args);
+            }
+
+            #[test]
+            fn a_socket_link_gives_back_its_inode(inode in any::<u64>()) {
+                prop_assert_eq!(socket_inode(&format!("socket:[{inode}]")), Some(inode));
+            }
+        }
+    }
 }
