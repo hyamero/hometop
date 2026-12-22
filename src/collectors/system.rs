@@ -148,7 +148,7 @@ struct SlowSources {
 }
 
 /// Samples the machine for the System tab. CPU percentages cover the time since the previous sample,
-/// or since `new()` for the first one.
+/// or since the sampler was made for the first one.
 pub struct SystemSampler {
     read_cpus: fn() -> Vec<CpuTicks>,
     previous_cpus: Vec<CpuTicks>,
@@ -159,15 +159,11 @@ pub struct SystemSampler {
 
 impl Default for SystemSampler {
     fn default() -> Self {
-        Self::new()
+        Self::with_cpu_source(platform::read_cpu_ticks)
     }
 }
 
 impl SystemSampler {
-    pub fn new() -> Self {
-        Self::with_cpu_source(platform::read_cpu_ticks)
-    }
-
     fn with_cpu_source(read_cpus: fn() -> Vec<CpuTicks>) -> Self {
         Self {
             read_cpus,
@@ -373,7 +369,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn sample_has_cores_and_memory() {
-        let mut sampler = SystemSampler::new();
+        let mut sampler = SystemSampler::default();
         let sample = sampler.sample();
         assert!(!sample.cpu_cores.is_empty());
         assert!(sample.memory.total > 0.0);
@@ -395,7 +391,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_sample_has_the_load_the_model_and_totals_since_boot() {
-        let mut sampler = SystemSampler::new();
+        let mut sampler = SystemSampler::default();
         let first = sampler.sample();
         let load = first.load.expect("load averages");
         assert!(load.iter().all(|&value| value >= 0.0));
