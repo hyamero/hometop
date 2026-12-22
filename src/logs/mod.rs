@@ -8,7 +8,7 @@ pub mod worker;
 /// The scan tests' fixture home, the same tree the logs golden was recorded from.
 #[cfg(test)]
 pub(crate) mod testing {
-    use crate::core::paths::Env;
+    use crate::core::paths::{Env, env_from};
     use crate::core::types::{RollupEntry, ToolId};
     use std::collections::{BTreeMap, HashMap};
     use std::io::Write;
@@ -40,13 +40,7 @@ pub(crate) mod testing {
 
     pub fn fixture_home() -> Env {
         let home = crate::core::test_dir("scan-home");
-        let env = Env {
-            path: String::new(),
-            cache_home: home.join(".cache"),
-            data_home: home.join(".local/share"),
-            vars: HashMap::new(),
-            home: home.clone(),
-        };
+        let env = env_from(home.clone(), HashMap::new());
         let session = fixture("claude/session.jsonl");
         place(&claude_file(&env), Ok(&session));
         let text = std::fs::read_to_string(&session).expect("session");

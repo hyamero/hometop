@@ -295,6 +295,7 @@ mod tests {
     use super::*;
     use crate::collectors::agents::model::AgentState;
     use crate::collectors::agents::testing::{only, proc};
+    use crate::core::paths::env_from;
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::types::{TokenCounts, ToolId};
@@ -316,13 +317,7 @@ mod tests {
 
     fn home(tag: &str) -> Env {
         let dir = test_dir(tag);
-        let env = Env {
-            home: dir.clone(),
-            path: String::new(),
-            cache_home: dir.join(".cache"),
-            data_home: dir.join(".local/share"),
-            vars: HashMap::new(),
-        };
+        let env = env_from(dir.clone(), HashMap::new());
         let db = database_path(&env);
         fs::create_dir_all(db.parent().unwrap()).unwrap();
         Connection::open(&db)

@@ -25,7 +25,7 @@ pub fn current_env() -> Env {
     )
 }
 
-fn env_from(home: PathBuf, vars: HashMap<String, String>) -> Env {
+pub fn env_from(home: PathBuf, vars: HashMap<String, String>) -> Env {
     let dir = |key: &str| {
         vars.get(key)
             .filter(|value| !value.is_empty())

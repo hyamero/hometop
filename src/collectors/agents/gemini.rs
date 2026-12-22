@@ -488,6 +488,7 @@ mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentState, Outcome, ToolCall};
     use crate::collectors::agents::testing::{only, proc, set_mtime};
+    use crate::core::paths::env_from;
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::time::js_date_parse;
@@ -518,13 +519,7 @@ mod tests {
 
     fn home(tag: &str) -> Env {
         let dir = test_dir(tag);
-        Env {
-            home: dir.clone(),
-            path: String::new(),
-            cache_home: dir.join(".cache"),
-            data_home: dir.join(".local/share"),
-            vars: HashMap::new(),
-        }
+        env_from(dir.clone(), HashMap::new())
     }
 
     /// Copies `fixture` into the chats folder named `hash` as `session-<name>`, last written at `mtime`.

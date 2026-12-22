@@ -604,6 +604,7 @@ mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentState, Outcome, ToolCall};
     use crate::collectors::agents::testing::{PROC_START, claude_proc, only};
+    use crate::core::paths::env_from;
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::types::TokenCounts;
@@ -640,13 +641,7 @@ mod tests {
             claude: &str,
         ) -> Home {
             let dir = test_dir(tag);
-            let env = Env {
-                home: dir.clone(),
-                path: String::new(),
-                cache_home: dir.join(".cache"),
-                data_home: dir.join(".local/share"),
-                vars: vars(&dir),
-            };
+            let env = env_from(dir.clone(), vars(&dir));
             let claude = dir.join(claude);
             fs::create_dir_all(claude.join("sessions")).unwrap();
             fs::create_dir_all(claude.join("projects/-p-hometop")).unwrap();

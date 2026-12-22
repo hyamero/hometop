@@ -709,6 +709,7 @@ mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentState, Outcome, ToolCall};
     use crate::collectors::agents::testing::{PROC_START, only, proc, set_mtime};
+    use crate::core::paths::env_from;
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::time::js_date_parse;
@@ -758,13 +759,7 @@ mod tests {
             codex: &str,
         ) -> Home {
             let dir = test_dir(tag);
-            let env = Env {
-                home: dir.clone(),
-                path: String::new(),
-                cache_home: dir.join(".cache"),
-                data_home: dir.join(".local/share"),
-                vars: vars(&dir),
-            };
+            let env = env_from(dir.clone(), vars(&dir));
             let codex = dir.join(codex);
             fs::create_dir_all(codex.join("sessions/2026/12/11")).unwrap();
             Home { env, codex }
