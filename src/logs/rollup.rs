@@ -358,4 +358,95 @@ mod tests {
         assert_eq!(order[0], "_x codex");
         assert_eq!(order[26], "Z codex");
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        const DAY: f64 = 86_400_000.0;
+
+        fn records() -> impl Strategy<Value = Vec<UsageRecord>> {
+            let record = (
+                prop::sample::select(ToolId::ALL.to_vec()),
+                prop::sample::select(vec!["a", "B", "b", "a-b", "a_b", "a.b", "é"]),
+                (0..4 * 24i32).prop_map(|hour| 1_796_774_400_000.0 + f64::from(hour) * DAY / 24.0),
+                prop::option::of(prop::sample::select(vec!["k1", "k2", "k3"])),
+                [0u32..3, 0u32..3, 0u32..3, 0u32..3, 0u32..3],
+            )
+                .prop_map(|(tool, model, time, dedup_key, counts)| UsageRecord {
+                    counts: TokenCounts {
+                        input: f64::from(counts[0]),
+                        output: f64::from(counts[1]),
+                        cache_write: f64::from(counts[2]),
+                        cache_read: f64::from(counts[3]),
+                        reasoning: f64::from(counts[4]),
+                    },
+                    tool,
+                    model: model.to_string(),
+                    time,
+                    dedup_key: dedup_key.map(str::to_string),
+                });
+            prop::collection::vec(record, 0..24)
+        }
+
+        proptest! {
+            #[test]
+            fn a_rollup_counts_each_kept_record_once_in_one_sorted_bucket(records in records()) {
+                let mut rollup = Rollup::default();
+                let mut seen = std::collections::HashSet::new();
+                let mut kept = TokenCounts::default();
+                let mut latest: HashMap<ToolId, f64> = HashMap::new();
+                for record in &records {
+                    let expected = total_tokens(&record.counts) > 0.0
+                        && record.dedup_key.as_ref().is_none_or(|key| seen.insert(key.clone()));
+                    prop_assert_eq!(rollup.add(record.clone()), expected);
+                    if expected {
+                        kept.input += record.counts.input;
+                        kept.output += record.counts.output;
+                        kept.cache_write += record.counts.cache_write;
+                        kept.cache_read += record.counts.cache_read;
+                        kept.reasoning += record.counts.reasoning;
+                        let at = latest.entry(record.tool).or_insert(0.0);
+                        *at = at.max(record.time);
+                    }
+                }
+                let entries = rollup.entries();
+                let mut summed = TokenCounts::default();
+                for entry in &entries {
+                    summed.input += entry.counts.input;
+                    summed.output += entry.counts.output;
+                    summed.cache_write += entry.counts.cache_write;
+                    summed.cache_read += entry.counts.cache_read;
+                    summed.reasoning += entry.counts.reasoning;
+                }
+                prop_assert_eq!(summed, kept);
+                prop_assert_eq!(rollup.last_activity(), latest);
+                for pair in entries.windows(2) {
+                    let keys = |entry: &RollupEntry| [entry.day.clone(), entry.tool.as_str().to_string(), entry.model.clone()];
+                    prop_assert_ne!(keys(&pair[0]), keys(&pair[1]));
+                    let first_difference = keys(&pair[0])
+                        .iter()
+                        .zip(keys(&pair[1]).iter())
+                        .map(|(a, b)| locale_compare(a, b))
+                        .find(|order| *order != 0.0)
+                        .unwrap_or(0.0);
+                    prop_assert!(first_difference <= 0.0);
+                }
+            }
+
+            #[test]
+            fn a_rollup_restored_from_what_it_saves_is_the_same_rollup(records in records()) {
+                let mut rollup = Rollup::default();
+                for record in records {
+                    rollup.add(record);
+                }
+                let restored = Rollup::restore(
+                    rollup.seen().map(str::to_string).collect(),
+                    rollup.entries(),
+                    rollup.saved_activity().collect(),
+                );
+                prop_assert_eq!(restored, rollup);
+            }
+        }
+    }
 }
