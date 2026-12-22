@@ -143,7 +143,7 @@ mod tests {
     use crate::core::time::local_time;
 
     fn at(day: f64, hour: f64) -> f64 {
-        local_time(2026.0, 11.0, day, hour, 0.0, 0.0, 0.0)
+        local_time(2026.0, 11.0, day, hour, 0.0)
     }
 
     fn record(tool: ToolId, model: &str, time: f64, dedup_key: Option<&str>) -> UsageRecord {

@@ -50,12 +50,12 @@ fn tip_width(tip: &Tip) -> i32 {
     lines.fold(i32::from(width_of(&tip.title)), i32::max) + 4
 }
 
-fn place_beside(pointer: i32, size: i32, screen: i32, gap: i32, floor: i32) -> i32 {
+fn place_beside(pointer: i32, size: i32, screen: i32, gap: i32) -> i32 {
     let after = pointer + gap;
     if after + size <= screen {
         return after;
     }
-    floor.max((screen - size).min(pointer - gap - size + 1))
+    (screen - size).min(pointer - gap - size + 1).max(0)
 }
 
 impl Hover {
@@ -105,8 +105,8 @@ impl Hover {
         let (screen_columns, screen_rows) = (i32::from(screen.width), i32::from(screen.height));
         let columns = screen_columns.min(tip_width(tip));
         let rows = screen_rows.min(tip.lines.len() as i32 + 3);
-        let x = place_beside(self.pointer.0, columns, screen_columns, 2, 0);
-        let y = place_beside(self.pointer.1, rows, screen_rows, 1, 0);
+        let x = place_beside(self.pointer.0, columns, screen_columns, 2);
+        let y = place_beside(self.pointer.1, rows, screen_rows, 1);
         let tip_box = Rect::new(x as u16, y as u16, columns as u16, rows as u16);
         paint(buf, tip_box, &look.tip_text);
         let inner = rounded_box(buf, tip_box, &look.tip_border);

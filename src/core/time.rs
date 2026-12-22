@@ -218,22 +218,14 @@ fn local_time_in(
     time_clip(to_utc_in(zone, local))
 }
 
-/// `new Date(year, month, day, hours, minutes, seconds, ms).getTime()`, month 0-based.
-pub fn local_time(
-    year: f64,
-    month: f64,
-    day: f64,
-    hours: f64,
-    minutes: f64,
-    seconds: f64,
-    ms: f64,
-) -> f64 {
-    local_time_in(&SystemZone, [year, month, day, hours, minutes, seconds, ms])
+/// `new Date(year, month, day, hours, minutes).getTime()`, month 0-based.
+pub fn local_time(year: f64, month: f64, day: f64, hours: f64, minutes: f64) -> f64 {
+    local_time_in(&SystemZone, [year, month, day, hours, minutes, 0.0, 0.0])
 }
 
 /// `new Date(year, month, day).getTime()`, month 0-based.
 pub fn local_date(year: f64, month: f64, day: f64) -> f64 {
-    local_time(year, month, day, 0.0, 0.0, 0.0, 0.0)
+    local_time(year, month, day, 0.0, 0.0)
 }
 
 fn pad(n: f64) -> String {
@@ -690,13 +682,9 @@ mod tests {
         local_time_in(&NewYork2026, [year, month, day, hours, minutes, 0.0, 0.0])
     }
 
-    fn at(year: f64, month: f64, day: f64, hours: f64, minutes: f64) -> f64 {
-        local_time(year, month, day, hours, minutes, 0.0, 0.0)
-    }
-
     #[test]
     fn format_reset() {
-        let now = at(2026.0, 11.0, 9.0, 18.0, 42.0);
+        let now = local_time(2026.0, 11.0, 9.0, 18.0, 42.0);
         assert_eq!(super::format_reset(now, Some(now - 1000.0)), "now");
         assert_eq!(super::format_reset(now, Some(now + 13.0 * 60_000.0)), "13m");
         assert_eq!(
@@ -708,7 +696,7 @@ mod tests {
             "2h05m"
         );
         assert_eq!(
-            super::format_reset(now, Some(at(2026.0, 11.0, 11.0, 1.0, 0.0))),
+            super::format_reset(now, Some(local_time(2026.0, 11.0, 11.0, 1.0, 0.0))),
             "Fri"
         );
         assert_eq!(
@@ -721,8 +709,14 @@ mod tests {
 
     #[test]
     fn local_day_rolls_over_at_local_midnight() {
-        assert_eq!(local_day(at(2026.0, 11.0, 9.0, 23.0, 59.0)), "2026-12-09");
-        assert_eq!(local_day(at(2026.0, 11.0, 10.0, 0.0, 0.0)), "2026-12-10");
+        assert_eq!(
+            local_day(local_time(2026.0, 11.0, 9.0, 23.0, 59.0)),
+            "2026-12-09"
+        );
+        assert_eq!(
+            local_day(local_time(2026.0, 11.0, 10.0, 0.0, 0.0)),
+            "2026-12-10"
+        );
         assert_eq!(day_offset("2026-12-09", -6), "2026-12-03");
         assert_eq!(day_offset("2026-03-01", -1), "2026-02-28");
     }
@@ -751,8 +745,8 @@ mod tests {
         assert_eq!(local_day(1.9), "1970-01-01");
         assert_eq!(local_day(-62_198_755_200_001.0), "-2-12-31");
         assert_eq!(weekday_name(f64::NAN), "");
-        assert_eq!(month_name(at(2026.0, 11.0, 9.0, 0.0, 0.0)), "Dec");
-        assert_eq!(weekday_name(at(2026.0, 11.0, 9.0, 0.0, 0.0)), "Wed");
+        assert_eq!(month_name(local_time(2026.0, 11.0, 9.0, 0.0, 0.0)), "Dec");
+        assert_eq!(weekday_name(local_time(2026.0, 11.0, 9.0, 0.0, 0.0)), "Wed");
     }
 
     #[test]
