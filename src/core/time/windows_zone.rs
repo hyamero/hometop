@@ -345,4 +345,109 @@ mod tests {
             "{offset}"
         );
     }
+
+    /// The Gregorian calendar repeats every 400 years, so these years hold every case a rule meets.
+    const CYCLE: std::ops::Range<i64> = 2000..2400;
+
+    #[test]
+    fn a_rule_names_its_weekday_in_its_month_and_its_week_or_the_last_one() {
+        for year in CYCLE {
+            for month in 1..=12u16 {
+                for week in 1..=5u16 {
+                    for weekday in 0..7u16 {
+                        let rule = Rule {
+                            month,
+                            week,
+                            weekday,
+                            hour: 0,
+                            minute: 0,
+                            second: 0,
+                            millisecond: 0,
+                        };
+                        let day = (rule.local_ms(year) / MS_PER_DAY) as i64;
+                        let (in_year, in_month, date) = civil_from_days(day);
+                        let case = format!("{year} {rule:?}");
+                        assert_eq!((in_year, in_month), (year, u32::from(month)), "{case}");
+                        assert_eq!((day + 4).rem_euclid(7), i64::from(weekday), "{case}");
+                        let occurrence = (date - 1) / 7 + 1;
+                        let next_in_month = civil_from_days(day + 7).1 == u32::from(month);
+                        if week < 5 {
+                            assert_eq!(occurrence, u32::from(week), "{case}");
+                        } else {
+                            assert!(!next_in_month, "{case}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn rule(months: std::ops::RangeInclusive<u16>) -> impl Strategy<Value = Rule> {
+            (
+                months,
+                1..=5u16,
+                0..7u16,
+                0..24u16,
+                0..60u16,
+                0..60u16,
+                0..1000u16,
+            )
+                .prop_map(
+                    |(month, week, weekday, hour, minute, second, millisecond)| Rule {
+                        month,
+                        week,
+                        weekday,
+                        hour,
+                        minute,
+                        second,
+                        millisecond,
+                    },
+                )
+        }
+
+        /// Rules on either hemisphere, with transitions kept off the year's ends.
+        fn zone() -> impl Strategy<Value = ZoneRules> {
+            (
+                -14 * 60..=12 * 60i32,
+                prop::sample::select(vec![-120, -60, -30]),
+                any::<bool>(),
+                rule(2..=5),
+                rule(8..=11),
+            )
+                .prop_map(|(bias, daylight_bias, north, spring, autumn)| {
+                    let (daylight, standard) = if north {
+                        (spring, autumn)
+                    } else {
+                        (autumn, spring)
+                    };
+                    ZoneRules {
+                        bias,
+                        standard_bias: 0,
+                        daylight_bias,
+                        standard: Some(standard),
+                        daylight: Some(daylight),
+                    }
+                })
+        }
+
+        proptest! {
+            #[test]
+            fn the_offset_changes_at_the_exact_millisecond_each_rule_names(
+                rules in zone(),
+                year in 1971..2400i64,
+            ) {
+                let (standard, daylight) = (rules.standard_offset_ms(), rules.daylight_offset_ms());
+                let starts_daylight = rules.daylight.unwrap().local_ms(year) - standard;
+                let starts_standard = rules.standard.unwrap().local_ms(year) - daylight;
+                prop_assert_eq!(offset_ms(&rules, starts_daylight - 1.0), standard);
+                prop_assert_eq!(offset_ms(&rules, starts_daylight), daylight);
+                prop_assert_eq!(offset_ms(&rules, starts_standard - 1.0), daylight);
+                prop_assert_eq!(offset_ms(&rules, starts_standard), standard);
+            }
+        }
+    }
 }
