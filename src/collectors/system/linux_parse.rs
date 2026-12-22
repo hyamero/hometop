@@ -579,4 +579,104 @@ mod tests {
         assert_eq!(source_of(&mounts, "/home"), Some("/dev/sdb1"));
         assert_eq!(source_of(&mounts, "/srv"), None);
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// What the kernel's `mangle` does to a `/proc/mounts` field.
+        fn mangle(field: &str) -> String {
+            field
+                .chars()
+                .map(|ch| match ch {
+                    ' ' | '\t' | '\n' | '\\' => format!("\\{:03o}", ch as u32),
+                    _ => ch.to_string(),
+                })
+                .collect()
+        }
+
+        fn mount_table() -> impl Strategy<Value = Vec<(String, String)>> {
+            let source = prop::sample::select(vec![
+                "/dev/sda1",
+                "/dev/sda2",
+                "/dev/nvme0n1p1",
+                "rootfs",
+                "tmpfs",
+                "zroot/ROOT",
+                "overlay",
+            ]);
+            let mount = prop::sample::select(vec![
+                "/",
+                "/",
+                "/home",
+                "/boot",
+                "/boot/efi",
+                "/efi",
+                "/data",
+                "/media/u/My Disk",
+            ]);
+            prop::collection::vec((source, mount), 0..8).prop_map(|rows| {
+                rows.into_iter()
+                    .map(|(source, mount)| (source.to_string(), mount.to_string()))
+                    .collect()
+            })
+        }
+
+        proptest! {
+            #[test]
+            fn mount_fields_read_back_whatever_they_hold(
+                rows in prop::collection::vec(("[a-z/ \t\n\\\\é]{1,8}", "[a-z/ \t\n\\\\é]{1,8}", prop::sample::select(vec!["ext4", "squashfs", "tmpfs"])), 0..5),
+            ) {
+                let text: String = rows
+                    .iter()
+                    .map(|(source, mount, kind)| format!("{} {} {kind} rw 0 0\n", mangle(source), mangle(mount)))
+                    .collect();
+                let want: Vec<(String, String)> = rows
+                    .iter()
+                    .filter(|(_, _, kind)| *kind != "squashfs")
+                    .map(|(source, mount, _)| (source.clone(), mount.clone()))
+                    .collect();
+                prop_assert_eq!(mounts(&text), want);
+            }
+
+            #[test]
+            fn picked_mounts_are_one_per_disk_with_root_first_and_no_boot_partition(table in mount_table()) {
+                let picked = pick_mounts(&table);
+                let unique: HashSet<&String> = picked.iter().collect();
+                prop_assert_eq!(unique.len(), picked.len());
+                if let Some(at) = picked.iter().position(|mount| mount == "/") {
+                    prop_assert_eq!(at, 0);
+                }
+                prop_assert_eq!(picked.contains(&"/".to_string()), source_of(&table, "/").is_some());
+                for mount in &picked {
+                    prop_assert!(!mount.starts_with("/boot") && mount != "/efi");
+                    prop_assert!(table.iter().any(|(_, at)| at == mount));
+                }
+                let disks: HashSet<&str> = table
+                    .iter()
+                    .filter(|(source, mount)| {
+                        source_of(&table, mount) == Some(source.as_str())
+                            && source.starts_with("/dev/")
+                            && !is_system_mount(mount)
+                    })
+                    .map(|(source, _)| source.as_str())
+                    .filter(|source| Some(*source) != source_of(&table, "/"))
+                    .collect();
+                let root = usize::from(source_of(&table, "/").is_some());
+                prop_assert_eq!(picked.len(), disks.len() + root);
+            }
+
+            #[test]
+            fn a_disk_stat_line_never_panics_and_counts_its_sectors_as_bytes(
+                fields in prop::collection::vec(prop_oneof![0u64..1 << 50, 1u64 << 54..u64::MAX], 7..17),
+            ) {
+                let text: Vec<String> = fields.iter().map(u64::to_string).collect();
+                let want = fields[2].checked_mul(512).zip(fields[6].checked_mul(512));
+                prop_assert_eq!(
+                    disk_stat(&text.join(" ")),
+                    want.map(|(read, written)| Counters { read, written })
+                );
+            }
+        }
+    }
 }
