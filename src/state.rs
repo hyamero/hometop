@@ -2694,4 +2694,130 @@ mod tests {
             }
         }
     }
+
+    mod selection {
+        use super::*;
+        use proptest::prelude::*;
+
+        const SESSIONS: [&str; 5] = ["claude:a", "codex:b", "gemini:c", "claude:d", "codex:e"];
+        const STATES: [AgentState; 5] = [
+            AgentState::Approve,
+            AgentState::YourTurn,
+            AgentState::Stuck,
+            AgentState::Working,
+            AgentState::Idle,
+        ];
+
+        #[derive(Clone, Debug)]
+        enum Step {
+            Sessions(Vec<(usize, usize, u8)>),
+            Servers(Vec<(u32, u16)>),
+            Worktrees(Vec<(usize, u8)>),
+            Processes(usize),
+            Move(AgentStep),
+            Row(usize),
+        }
+
+        fn step() -> impl Strategy<Value = Step> {
+            prop_oneof![
+                prop::collection::vec((0..5_usize, 0..5_usize, 0..4_u8), 0..5)
+                    .prop_map(Step::Sessions),
+                prop::collection::vec(
+                    (2..6_u32, prop::sample::select(vec![3000_u16, 5173, 8080])),
+                    0..4
+                )
+                .prop_map(Step::Servers),
+                prop::collection::vec((0..4_usize, 0..4_u8), 0..4).prop_map(Step::Worktrees),
+                (0..6_usize).prop_map(Step::Processes),
+                prop::sample::select(vec![
+                    AgentStep::Up,
+                    AgentStep::Down,
+                    AgentStep::First,
+                    AgentStep::Last
+                ])
+                .prop_map(Step::Move),
+                (0..12_usize).prop_map(Step::Row),
+            ]
+        }
+
+        /// Whether the item `selected` names is listed.
+        fn listed(state: &State, selected: &Selected) -> bool {
+            match selected {
+                Selected::Session(id) => agent_order(state).iter().any(|session| &session.id == id),
+                Selected::Server { pid, port } => {
+                    let rows: Vec<_> = server_order(state)
+                        .into_iter()
+                        .filter(|server| server.pid == *pid)
+                        .collect();
+                    rows.len() == 1 || rows.iter().any(|server| server.ports.contains(port))
+                }
+                Selected::Worktree { path } => worktree_order(state)
+                    .iter()
+                    .any(|worktree| &worktree.path == path),
+            }
+        }
+
+        proptest! {
+            #![proptest_config(crate::ui::arb::config(1024))]
+
+            #[test]
+            fn the_cursor_keeps_its_item_and_otherwise_lands_on_a_listed_row(
+                steps in prop::collection::vec(step(), 1..30),
+            ) {
+                let mut state = with_worktrees(&[("/w0", 1)]);
+                for step in steps {
+                    let before = state.agents.selected.clone();
+                    let moved_on_purpose = matches!(step, Step::Move(_) | Step::Row(_));
+                    match step {
+                        Step::Sessions(list) => {
+                            let mut snapshot = state.agents.snapshot.clone().expect("a snapshot");
+                            snapshot.sessions = list
+                                .into_iter()
+                                .map(|(id, kind, since)| session(SESSIONS[id], ToolId::Claude, STATES[kind], f64::from(since)))
+                                .collect();
+                            snapshot.sessions.dedup_by(|a, b| a.id == b.id);
+                            record_agents(&mut state, snapshot);
+                        }
+                        Step::Servers(list) => {
+                            let mut snapshot = state.agents.snapshot.clone().expect("a snapshot");
+                            snapshot.servers = list.into_iter().map(|(pid, port)| server(pid, port, false, alone())).collect();
+                            record_agents(&mut state, snapshot);
+                        }
+                        Step::Worktrees(list) => {
+                            let list = list
+                                .into_iter()
+                                .map(|(at, size)| worktree(&format!("/w{at}"), Some(u64::from(size)), size == 0))
+                                .collect();
+                            record_worktrees(&mut state, list);
+                        }
+                        Step::Processes(count) => {
+                            let list = state.processes.iter().cycle().take(count).cloned().collect();
+                            record_processes(&mut state, list);
+                        }
+                        Step::Move(step) => {
+                            select_agent(&mut state, step);
+                        }
+                        Step::Row(row) => {
+                            select_agent_row(&mut state, row);
+                        }
+                    }
+                    let rows = agent_rows(&state);
+                    prop_assert!(selected_row(&state) < rows.max(1));
+                    prop_assert!(state.proc_selected < state.processes.len().max(1));
+                    if let Some(before) = before.filter(|_| !moved_on_purpose) {
+                        let still_there = listed(&state, &before);
+                        if still_there && !matches!(before, Selected::Server { .. }) {
+                            prop_assert_eq!(state.agents.selected.as_ref(), Some(&before));
+                        }
+                        if let (true, Selected::Server { pid, .. }) = (still_there, &before) {
+                            prop_assert_eq!(selected_server(&state).map(|server| server.pid), Some(*pid));
+                        }
+                    }
+                    if let Some(selected) = &state.agents.selected {
+                        prop_assert!(listed(&state, selected), "{:?} is not listed", selected);
+                    }
+                }
+            }
+        }
+    }
 }
