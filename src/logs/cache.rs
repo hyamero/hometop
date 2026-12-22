@@ -649,4 +649,132 @@ mod tests {
             ))
         );
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn finite() -> BoxedStrategy<f64> {
+            prop_oneof![
+                any::<i64>().prop_map(|n| n as f64),
+                -1e300..1e300f64,
+                Just(-0.0),
+                Just(1e21),
+                Just(5e-324)
+            ]
+            .boxed()
+        }
+
+        fn any_number() -> BoxedStrategy<f64> {
+            prop_oneof![
+                finite(),
+                Just(f64::NAN),
+                Just(f64::INFINITY),
+                Just(f64::NEG_INFINITY)
+            ]
+            .boxed()
+        }
+
+        fn text() -> &'static str {
+            "[a-z/ \"\\\\é😀\u{2028}\u{1}]{0,6}"
+        }
+
+        fn cache(number: fn() -> BoxedStrategy<f64>) -> impl Strategy<Value = IndexCache> {
+            let cursor = (
+                [number(), number(), number(), number()],
+                prop::option::of("[a-z]{1,4}"),
+            )
+                .prop_map(|([size, mtime_ms, ino, offset], model)| FileCursor {
+                    size,
+                    mtime_ms,
+                    ino,
+                    offset,
+                    model,
+                });
+            let entry = (
+                text(),
+                prop::sample::select(ToolId::ALL.to_vec()),
+                text(),
+                [number(), number(), number(), number(), number()],
+            )
+                .prop_map(
+                    |(day, tool, model, [input, output, cache_write, cache_read, reasoning])| {
+                        RollupEntry {
+                            counts: TokenCounts {
+                                input,
+                                output,
+                                cache_write,
+                                cache_read,
+                                reasoning,
+                            },
+                            day,
+                            tool,
+                            model,
+                        }
+                    },
+                );
+            let window = (text(), text(), finite(), prop::option::of(finite())).prop_map(
+                |(id, label, used_percent, resets_at)| LimitWindow {
+                    id,
+                    label,
+                    used_percent,
+                    resets_at,
+                },
+            );
+            let limits = (
+                number(),
+                prop::option::of(text()),
+                prop::collection::vec(window, 0..3),
+                prop::collection::vec(text(), 0..3),
+            )
+                .prop_map(|(at, plan, windows, notes)| LogLimits {
+                    at,
+                    limits: Limits {
+                        plan,
+                        windows,
+                        notes,
+                    },
+                });
+            (
+                prop::collection::vec((text(), cursor), 0..4),
+                prop::collection::vec((text(), number()), 0..3),
+                prop::collection::vec(text(), 0..4),
+                prop::collection::vec(entry, 0..4),
+                prop::collection::btree_map(
+                    prop::sample::select(ToolId::ALL.to_vec()),
+                    prop::option::of(number()),
+                    0..3,
+                ),
+                prop::option::of(limits),
+            )
+                .prop_map(|(files, sqlite, seen, entries, activity, codex_limits)| {
+                    IndexCache {
+                        files: files.into_iter().collect(),
+                        sqlite: sqlite.into_iter().collect(),
+                        rollup: Rollup::restore(seen, entries, activity.into_iter().collect()),
+                        codex_limits,
+                    }
+                })
+        }
+
+        fn written(cache: &IndexCache) -> String {
+            let mut out = Vec::new();
+            write_cache(&mut out, cache).expect("a write to memory");
+            String::from_utf8(out).expect("JSON.stringify writes UTF-8")
+        }
+
+        proptest! {
+            #[test]
+            fn an_index_of_finite_numbers_reads_back_as_it_was_saved(cache in cache(finite)) {
+                prop_assert_eq!(parse_cache(&written(&cache), VERSION), Some(cache));
+            }
+
+            #[test]
+            fn an_index_saved_again_after_a_read_is_saved_the_same(cache in cache(any_number)) {
+                let read = parse_cache(&written(&cache), VERSION).expect("a saved index reads");
+                let again = parse_cache(&written(&read), VERSION).expect("a resaved index reads");
+                prop_assert_eq!(written(&again), written(&read));
+            }
+        }
+    }
 }
