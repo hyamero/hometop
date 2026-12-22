@@ -420,4 +420,67 @@ mod tests {
         let status = child.0.wait().expect("wait for sleep");
         assert_eq!(status.signal(), Some(15));
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn procs() -> impl Strategy<Value = Vec<ProcInfo>> {
+            prop::collection::vec(
+                (
+                    0u32..10,
+                    prop_oneof![Just(0.0), (1u32..5).prop_map(f64::from)],
+                ),
+                0..10,
+            )
+            .prop_map(|rows| {
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(pid, (ppid, start_ms))| proc(pid as u32, ppid, start_ms))
+                    .collect()
+            })
+        }
+
+        /// Every id `pid`'s raw parent links reach, without the start-time checks.
+        fn raw_ancestors(list: &[ProcInfo], pid: u32) -> Vec<u32> {
+            let mut ancestors = Vec::new();
+            let mut at = pid;
+            while let Some(proc) = list.iter().find(|proc| proc.pid == at) {
+                if ancestors.contains(&proc.ppid) || proc.ppid == pid {
+                    break;
+                }
+                ancestors.push(proc.ppid);
+                at = proc.ppid;
+            }
+            ancestors
+        }
+
+        proptest! {
+            #[test]
+            fn an_id_is_signalled_only_when_it_is_positive_as_an_i32_and_not_refused(
+                id in prop_oneof![any::<u32>(), 0u32..8, (1u32 << 31) - 4..(1u32 << 31) + 4, u32::MAX - 4..=u32::MAX],
+                group in any::<bool>(),
+            ) {
+                let target = if group { Target::Group(id) } else { Target::Pid(id) };
+                let allowed = (id as i32) > 0 && !REFUSED.contains(&id);
+                prop_assert_eq!(checked_id(&target), if allowed { Ok(id as i32) } else { Err(format!("refusing to signal {id}")) });
+            }
+
+            #[test]
+            fn a_stop_plan_never_takes_hometop_or_a_process_above_it(
+                list in procs(),
+                own in 0u32..10,
+                root in 0u32..10,
+            ) {
+                if let Ok(plan) = stop_plan(&list, own, root) {
+                    prop_assert!(plan.iter().all(|&(pid, _)| pid != own));
+                    prop_assert!(!raw_ancestors(&list, own).contains(&root));
+                    let ids: Vec<u32> = plan.iter().map(|&(pid, _)| pid).collect();
+                    prop_assert_eq!(ids, tree_order(&list, root));
+                } else {
+                    prop_assert!(tree_order(&list, root).contains(&own) || raw_ancestors(&list, own).contains(&root));
+                }
+            }
+        }
+    }
 }
