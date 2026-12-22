@@ -2467,4 +2467,231 @@ mod tests {
             Some(crate::actions::RemoveFlow::Armed { .. })
         ));
     }
+
+    mod stop_flow {
+        use super::*;
+        use crate::collectors::agents::model::LaunchedBy;
+        use proptest::prelude::*;
+
+        const PIDS: [u32; 4] = [2, 3, 4, 5];
+        const PORTS: [u16; 4] = [3000, 5173, 8080, 9000];
+        const CONFIRM_LINES: [(&str, bool); 2] = [
+            ("stop its job? x to confirm · esc to cancel", true),
+            ("stop this process? x to confirm · esc to cancel", false),
+        ];
+
+        #[derive(Clone, Debug)]
+        enum Change {
+            Vanish,
+            Return,
+            Job(u32),
+            Alone,
+            Never,
+            PidReused,
+            Port(u16),
+        }
+
+        #[derive(Clone, Debug)]
+        enum Step {
+            Key(&'static str),
+            /// `x`, a pause, `x`: a deliberate confirm or a held key.
+            Twice(f64),
+            Wait(f64),
+            Read(usize, Change),
+            Outcome(u8),
+        }
+
+        fn stop_target() -> impl Strategy<Value = StopTarget> {
+            prop_oneof![
+                prop::sample::select(PIDS.to_vec()).prop_map(|pgid| StopTarget::Job {
+                    pgid,
+                    names: vec!["npm".to_string()],
+                }),
+                Just(alone()),
+                Just(StopTarget::Never),
+            ]
+        }
+
+        fn servers() -> impl Strategy<Value = Vec<DevServer>> {
+            prop::collection::vec((any::<bool>(), stop_target()), 1..=4).prop_map(|specs| {
+                specs
+                    .into_iter()
+                    .enumerate()
+                    .map(|(at, (stale, stop))| {
+                        let never = stop == StopTarget::Never;
+                        let mut server = server(PIDS[at], PORTS[at], stale, stop);
+                        if never {
+                            server.launched_by = LaunchedBy::Docker;
+                        }
+                        server
+                    })
+                    .collect()
+            })
+        }
+
+        fn step() -> impl Strategy<Value = Step> {
+            let change = prop_oneof![
+                Just(Change::Vanish),
+                Just(Change::Return),
+                prop::sample::select(PIDS.to_vec()).prop_map(Change::Job),
+                Just(Change::Alone),
+                Just(Change::Never),
+                Just(Change::PidReused),
+                prop::sample::select(PORTS.to_vec()).prop_map(Change::Port),
+            ];
+            let pause =
+                prop::sample::select(vec![10.0, 300.0, 599.0, 600.0, 2_000.0, 3_000.0, 10_000.0]);
+            prop_oneof![
+                6 => prop::sample::select(vec![
+                    "x", "x", "escape", "j", "k", "down", "up", "home", "end", "1", "a",
+                ])
+                .prop_map(Step::Key),
+                4 => pause.clone().prop_map(Step::Twice),
+                3 => pause.prop_map(Step::Wait),
+                4 => (0..4_usize, change).prop_map(|(at, change)| Step::Read(at, change)),
+                2 => (0..3_u8).prop_map(Step::Outcome),
+            ]
+        }
+
+        /// The state, the servers the next read lists, and what earlier steps sent.
+        struct Run {
+            state: State,
+            world: Vec<(DevServer, bool)>,
+            last_x: Option<f64>,
+            sent: Vec<(u32, f64, f64)>,
+            last_read: f64,
+        }
+
+        impl Run {
+            fn read(&mut self, at: usize, change: Change) {
+                if let Some((server, listed)) = self.world.get_mut(at) {
+                    match change {
+                        Change::Vanish => *listed = false,
+                        Change::Return => *listed = true,
+                        Change::Job(pgid) => {
+                            server.stop = StopTarget::Job {
+                                pgid,
+                                names: vec!["npm".to_string()],
+                            };
+                        }
+                        Change::Alone => server.stop = alone(),
+                        Change::Never => server.stop = StopTarget::Never,
+                        Change::PidReused => server.start_ms += 5_000.0,
+                        Change::Port(port) => server.ports = vec![port],
+                    }
+                }
+                let mut snapshot = self.state.agents.snapshot.clone().expect("a snapshot");
+                snapshot.servers = self
+                    .world
+                    .iter()
+                    .filter(|(_, listed)| *listed)
+                    .map(|(server, _)| server.clone())
+                    .collect();
+                snapshot.taken_at = self.state.now;
+                self.last_read = self.state.now;
+                record_agents(&mut self.state, snapshot);
+            }
+
+            /// Presses `key` and checks any stop it sends against what the screen showed.
+            fn press(&mut self, key: &str) {
+                let server = selected_server(&self.state).cloned();
+                let line = stop_line(&self.state);
+                let offered = stop_shown(&self.state);
+                let gap = self.last_x.map(|at| self.state.now - at);
+                if key == "x" {
+                    self.last_x = Some(self.state.now);
+                }
+                press(&mut self.state, key);
+                let Some(request) = self.state.agents.stop_request.take() else {
+                    return;
+                };
+                assert_eq!(key, "x");
+                assert!(offered, "sent with the session box hidden");
+                assert!(
+                    gap.is_some_and(|gap| gap >= CONFIRM_AFTER_MS),
+                    "a held x sent, {gap:?}"
+                );
+                let server = server.expect("a server was shown");
+                assert_eq!(request.pid, server.pid);
+                assert!(same_start(request.start_ms, server.start_ms));
+                let (line, _) = line.expect("a confirm line was shown");
+                let job = CONFIRM_LINES
+                    .iter()
+                    .find(|(confirm, _)| *confirm == line)
+                    .map(|(_, job)| *job);
+                let wanted = match (&server.stop, job) {
+                    (StopTarget::Never, _) | (_, None) => {
+                        panic!("sent after {line:?} on {server:?}")
+                    }
+                    (StopTarget::Job { pgid, .. }, Some(true)) => Target::Group(*pgid),
+                    (_, Some(true)) => panic!("its job, but {server:?}"),
+                    (_, Some(false)) => Target::Pid(server.pid),
+                };
+                assert_eq!(request.target, wanted);
+                if request.signal == Signal::Kill {
+                    let seen_running = self.sent.iter().any(|&(pid, start, at)| {
+                        pid == server.pid
+                            && start == server.start_ms
+                            && self.last_read - at >= FORCE_AFTER_MS
+                    });
+                    assert!(seen_running, "forced before a later read saw it running");
+                }
+                self.sent
+                    .push((server.pid, server.start_ms, self.state.now));
+            }
+
+            fn assert_settled(&self) {
+                let state = &self.state;
+                if let Some(flow) = &state.agents.stop {
+                    let server = selected_server(state);
+                    assert!(
+                        server.is_some_and(|server| flow_is_for(flow, server)),
+                        "{flow:?} outlived its server {server:?}"
+                    );
+                }
+                assert!(selected_row(state) < agent_rows(state).max(1));
+            }
+        }
+
+        proptest! {
+            #![proptest_config(crate::ui::arb::config(2048))]
+
+            #[test]
+            fn x_sends_only_what_its_line_offered_to_the_server_it_named(
+                servers in servers(),
+                steps in prop::collection::vec(step(), 1..40),
+            ) {
+                let mut state = on_server(servers.clone());
+                state.now = 1_000_000.0;
+                let mut run = Run {
+                    state,
+                    world: servers.into_iter().map(|server| (server, true)).collect(),
+                    last_x: None,
+                    sent: Vec::new(),
+                    last_read: f64::NEG_INFINITY,
+                };
+                for step in steps {
+                    match step {
+                        Step::Key(key) => run.press(key),
+                        Step::Twice(pause) => {
+                            run.press("x");
+                            run.state.now += pause;
+                            run.press("x");
+                        }
+                        Step::Wait(ms) => run.state.now += ms,
+                        Step::Read(at, change) => run.read(at, change),
+                        Step::Outcome(kind) => {
+                            let outcome = match kind {
+                                0 => StopOutcome::Sent { at: run.state.now, signal: Signal::Term },
+                                1 => StopOutcome::AlreadyStopped,
+                                _ => StopOutcome::Failed("denied".to_string()),
+                            };
+                            record_stop(&mut run.state, outcome);
+                        }
+                    }
+                    run.assert_settled();
+                }
+            }
+        }
+    }
 }
