@@ -7,7 +7,7 @@ use ratatui::style::Modifier;
 
 use crate::core::greeting::greeting;
 use crate::core::num::{pad_start, slice16};
-use crate::core::time::{local, month_name, weekday_name};
+use crate::core::time::{MONTH_NAMES, WEEKDAY_NAMES, local, month_name, weekday_name};
 use crate::tabs::TABS;
 use crate::ui::draw::Ink;
 use crate::ui::text::{text, width_of};
@@ -45,30 +45,6 @@ pub fn long_clock_text(now: f64) -> String {
         WEEKDAY_NAMES[at.weekday], at.date, MONTH_NAMES[at.month]
     )
 }
-
-const WEEKDAY_NAMES: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-const MONTH_NAMES: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
 
 const BRAND_GAP: i32 = 2;
 
