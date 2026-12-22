@@ -564,7 +564,10 @@ mod tests {
         /// Text serde_json refuses but `JSON.parse` takes: an unpaired surrogate escape or a number
         /// beyond f64.
         fn only_json_parse_takes(text: &str) -> bool {
-            text.contains("1e400") || text.contains("\\ud8") || text.contains("\\udc")
+            let beyond_f64 = text
+                .split(|ch: char| !(ch.is_ascii_digit() || "+-.eE".contains(ch)))
+                .any(|number| number.parse::<f64>().is_ok_and(f64::is_infinite));
+            beyond_f64 || text.contains("\\ud8") || text.contains("\\udc")
         }
 
         fn exact(value: &Value) -> String {

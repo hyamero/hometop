@@ -928,6 +928,11 @@ mod tests {
         /// Where New York's clocks went back in 2026: the hour after it repeats the hour before.
         const FALL_BACK: f64 = 1_793_512_800_000.0;
 
+        /// Whether the legacy form, which takes only four-digit years, can write the instant.
+        fn has_four_digit_year(zone: &dyn Zone, ms: f64) -> bool {
+            local_in(zone, ms).is_some_and(|at| (0..=9999).contains(&at.year))
+        }
+
         fn instant() -> impl Strategy<Value = f64> {
             prop_oneof![
                 (-8_640_000_000_000_000i64..=8_640_000_000_000_000).prop_map(|ms| ms as f64),
@@ -941,7 +946,7 @@ mod tests {
         proptest! {
             #[test]
             fn an_iso_string_in_utc_parses_back_to_its_instant(ms in instant(), legacy in any::<bool>()) {
-                prop_assume!(!legacy || (0..=9999).contains(&local_in(&Offset(0.0), ms).unwrap().year));
+                let legacy = legacy && has_four_digit_year(&Offset(0.0), ms);
                 let text = format!("{}Z", iso_fields(&Offset(0.0), ms, legacy));
                 prop_assert_eq!(parse_in(&NewYork2026, &text), ms, "{}", text);
             }
@@ -952,7 +957,6 @@ mod tests {
                 minutes in -(23 * 60 + 59)..=(23 * 60 + 59i64),
             ) {
                 let offset = minutes as f64 * MINUTE;
-                prop_assume!(local_in(&Offset(offset), ms).is_some());
                 let sign = if minutes < 0 { '-' } else { '+' };
                 let text = format!(
                     "{}{sign}{:02}:{:02}",
@@ -968,7 +972,7 @@ mod tests {
                 ms in instant(),
                 legacy in any::<bool>(),
             ) {
-                prop_assume!(!legacy || (0..=9999).contains(&local_in(&NewYork2026, ms).unwrap().year));
+                let legacy = legacy && has_four_digit_year(&NewYork2026, ms);
                 let text = iso_fields(&NewYork2026, ms, legacy);
                 let repeated = (FALL_BACK..FALL_BACK + HOUR).contains(&ms);
                 let want = if repeated { ms - HOUR } else { ms };

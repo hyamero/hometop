@@ -466,11 +466,32 @@ mod tests {
             ]
         }
 
-        /// The exact decimal digits of `|x|` after the point, from Rust's exact formatter.
-        fn exact_fraction(x: f64) -> String {
+        /// Finite doubles under 1e21, the ones `toFixed` writes out: any bits with the exponent cut
+        /// below 2^69.
+        fn below_1e21() -> impl Strategy<Value = f64> {
+            prop_oneof![
+                any::<u64>().prop_map(|bits| {
+                    let exponent = ((bits >> 52) & 0x7FF) % 1091;
+                    f64::from_bits(bits & !(0x7FF << 52) | exponent << 52)
+                }),
+                -1e6..1e6f64,
+                (-4096i64..4096).prop_map(|n| n as f64 / 8.0),
+            ]
+        }
+
+        /// `|x|` written out exactly, cut after `digits` decimals.
+        fn truncated(x: f64, digits: usize) -> String {
+            let exact = format!("{:.1100}", x.abs());
+            let point = exact.find('.').expect("a point");
+            exact[..point + digits + usize::from(digits > 0)].to_string()
+        }
+
+        /// Whether `|x|` lies exactly halfway between two numbers of `digits` decimals.
+        fn is_tie(x: f64, digits: usize) -> bool {
             let exact = format!("{:.1100}", x.abs());
             let fraction = exact.split_once('.').map_or("", |(_, fraction)| fraction);
-            fraction.trim_end_matches('0').to_string()
+            let fraction = fraction.trim_end_matches('0');
+            fraction.len() == digits + 1 && fraction.ends_with('5')
         }
 
         proptest! {
@@ -490,18 +511,17 @@ mod tests {
             }
 
             #[test]
-            fn to_fixed_is_the_exact_value_rounded_half_up(x in any_double(), digits in 0usize..21) {
-                prop_assume!(x.is_finite() && x.abs() < 1e21);
+            fn to_fixed_is_the_exact_value_rounded_half_up(x in below_1e21(), digits in 0usize..21) {
                 let text = to_fixed(x, digits);
                 let magnitude = text.strip_prefix('-').unwrap_or(&text);
                 prop_assert_eq!(text.starts_with('-'), x < 0.0);
-                let fraction = exact_fraction(x);
-                let tie = fraction.len() == digits + 1 && fraction.ends_with('5');
-                if tie {
-                    let shown: f64 = magnitude.parse().unwrap();
-                    prop_assert!(shown > x.abs(), "{x}.toFixed({digits}) = {text}");
+                let rust = format!("{:.digits$}", x.abs());
+                let down = truncated(x, digits);
+                if is_tie(x, digits) && rust == down {
+                    let above = (magnitude.len(), magnitude) > (down.len(), down.as_str());
+                    prop_assert!(above, "{x}.toFixed({digits}) = {text}, not above {down}");
                 } else {
-                    prop_assert_eq!(magnitude, format!("{:.digits$}", x.abs()));
+                    prop_assert_eq!(magnitude, rust);
                 }
             }
 
