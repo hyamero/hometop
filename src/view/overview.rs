@@ -14,7 +14,7 @@ use crate::core::types::ToolId;
 use crate::state::{Calendar, State, hidden_boxes, shows_box, visible_tools};
 use crate::tabs::{SERVERS_BOX, WALLPAPER_BOX};
 use crate::ui::draw::Ink;
-use crate::ui::layout::{Dir, split};
+use crate::ui::layout::split;
 use crate::ui::text::{printable, text, width_of};
 use crate::view::agents::glance::{draw_glance, glance_size};
 use crate::view::agents::workspace::{draw_workspace, workspace_size};
@@ -172,7 +172,7 @@ fn draw_mac(out: &mut Surface, rect: Rect, number: u32, state: &State, look: &In
     };
     let share = (f64::from(inner.width) * 0.45).floor() as i32;
     let machine_width = share.clamp(MACHINE_COLUMNS_LEAST, MACHINE_COLUMNS_MOST);
-    let halves = split(inner, Dir::Columns, &[-1, machine_width], 2);
+    let halves = split(inner, &[-1, machine_width], 2);
     if let Some(&banner) = halves.first() {
         out.greeted |= draw_banner(out.buf, banner, state, &name, PANEL);
     }

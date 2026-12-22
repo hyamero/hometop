@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,17 +15,9 @@ const MAX_BUFFER: usize = 16 * 1024 * 1024;
 pub enum ExecError {
     NotFound,
     Spawn(std::io::Error),
-    Failed {
-        code: Option<i32>,
-        signal: Option<i32>,
-        stderr: String,
-    },
-    TimedOut {
-        stderr: String,
-    },
-    TooLarge {
-        stderr: String,
-    },
+    Failed { code: Option<i32>, stderr: String },
+    TimedOut { stderr: String },
+    TooLarge { stderr: String },
 }
 
 impl ExecError {
@@ -70,17 +62,6 @@ fn stop(child: &mut Child) {
     crate::core::signal::stop_tree(child.id());
     let _ = child.kill();
     let _ = child.wait();
-}
-
-#[cfg(unix)]
-fn exit_signal(status: ExitStatus) -> Option<i32> {
-    use std::os::unix::process::ExitStatusExt;
-    status.signal()
-}
-
-#[cfg(windows)]
-fn exit_signal(_status: ExitStatus) -> Option<i32> {
-    None
 }
 
 fn text(bytes: Option<Vec<u8>>) -> String {
@@ -215,15 +196,9 @@ fn run_with_limit(
     } else {
         Err(ExecError::Failed {
             code: status.code(),
-            signal: exit_signal(status),
             stderr: text(stderr),
         })
     }
-}
-
-/// stdout, or `""` when the command fails in any way, partial output included.
-pub fn output_or_empty(command: &str, args: &[&str], timeout: Duration) -> String {
-    run(command, args, timeout).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -272,11 +247,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn nonzero_exit_gives_empty() {
-        assert_eq!(
-            output_or_empty("/bin/sh", &["-c", "echo partial; exit 3"], SECOND * 5),
-            ""
-        );
+    fn a_nonzero_exit_fails_with_its_stderr() {
         match run(
             "/bin/sh",
             &["-c", "echo partial; echo 'gh auth login' >&2; exit 3"],
@@ -284,7 +255,6 @@ mod tests {
         ) {
             Err(ExecError::Failed {
                 code: Some(3),
-                signal: None,
                 stderr,
             }) => assert_eq!(stderr, "gh auth login\n"),
             other => panic!("unexpected {other:?}"),
@@ -297,7 +267,6 @@ mod tests {
             run("hometop-no-such-command", &[], SECOND),
             Err(ExecError::NotFound)
         ));
-        assert_eq!(output_or_empty("hometop-no-such-command", &[], SECOND), "");
     }
 
     #[cfg(unix)]

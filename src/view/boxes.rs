@@ -7,7 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::tabs::TabSpec;
-use crate::ui::layout::{Dir, split};
+use crate::ui::layout::split;
 use crate::view::clicks::Clicks;
 use crate::view::frame::{BoxInner, BoxTitle, box_inner, draw_box_frame};
 use crate::view::hover::Hover;
@@ -209,7 +209,7 @@ fn row_widths(
         .iter()
         .map(|id| -sizer(id, columns).weight.unwrap_or(1))
         .collect();
-    let mut planned: Vec<Planned> = split(Rect { height: 1, ..area }, Dir::Columns, &weights, GAP)
+    let mut planned: Vec<Planned> = split(Rect { height: 1, ..area }, &weights, GAP)
         .into_iter()
         .zip(row)
         .map(|(rect, id)| Planned {
@@ -355,12 +355,7 @@ fn shape_of(
         return Shape::Stacked(rows);
     }
     let weight = sizer(side, i32::from(area.width)).weight.unwrap_or(1);
-    let halves = split(
-        Rect { height: 1, ..area },
-        Dir::Columns,
-        &[-1, -weight],
-        GAP,
-    );
+    let halves = split(Rect { height: 1, ..area }, &[-1, -weight], GAP);
     let column = |half: Rect| Rect {
         x: half.x,
         width: half.width,
