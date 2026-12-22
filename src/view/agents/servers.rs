@@ -34,7 +34,7 @@ pub(super) fn servers_rows(servers: &[&DevServer]) -> i32 {
     (servers.len() as i32 + 2 + note).clamp(MIN_ROWS, MAX_ROWS)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Column {
     Ports,
     Name,
@@ -290,6 +290,7 @@ mod tests {
     use crate::view::agents::fixtures::{SIX, drawn, find, lines, with_agents};
     use crate::view::palette::{CLAY, FAINT, inks};
     use crate::view::testing::App;
+    use proptest::prelude::*;
 
     fn servers_box(state: &State, columns: u16, rows: u16) -> Buffer {
         drawn(columns, rows, |out, rect| {
@@ -414,5 +415,64 @@ mod tests {
             })
         );
         assert!(app.screen()[usize::from(y)].contains('▸'));
+    }
+
+    static DEMO_SERVERS: std::sync::LazyLock<Vec<DevServer>> = std::sync::LazyLock::new(|| {
+        crate::demo::state(1_796_841_720_000.0, None)
+            .agents
+            .snapshot
+            .expect("a snapshot")
+            .servers
+    });
+
+    proptest! {
+        #![proptest_config(crate::ui::arb::config(128))]
+
+        #[test]
+        fn columns_fit_in_order_and_only_go_in_drop_order_as_the_box_narrows(
+            picks in prop::collection::vec((any::<prop::sample::Index>(), crate::ui::arb::tricky_text(30), crate::ui::arb::tricky_text(30)), 1..6),
+            age in 0.0..4e8_f64,
+        ) {
+            let pool = &*DEMO_SERVERS;
+            let servers: Vec<DevServer> = picks
+                .into_iter()
+                .map(|(pick, name, project)| DevServer {
+                    name,
+                    project,
+                    ..pick.get(pool).clone()
+                })
+                .collect();
+            let listed: Vec<&DevServer> = servers.iter().collect();
+            let now = servers[0].start_ms + age;
+            let mut wider: Option<Vec<Column>> = None;
+            for width in (0..160).rev() {
+                let placed = layout(&listed, width, now);
+                let (uptime, rest) = placed.split_last().expect("the uptime");
+                prop_assert!(uptime.0 == Column::Uptime && uptime.1 + uptime.2 == width);
+                let mut end = 0;
+                for &(column, at, columns) in rest {
+                    prop_assert!(at >= end, "{:?} overlaps at {}", column, width);
+                    prop_assert!(columns >= 0);
+                    end = at + columns;
+                }
+                if rest.len() > 1 {
+                    prop_assert!(end <= uptime.1, "columns run into the uptime at {}", width);
+                }
+                let shown: Vec<Column> = rest.iter().map(|&(column, ..)| column).collect();
+                for column in &shown {
+                    prop_assert!(wider.as_ref().is_none_or(|wider| wider.contains(column)));
+                }
+                if let Some(wider) = &wider {
+                    for gone in wider.iter().filter(|column| !shown.contains(column)) {
+                        let rank = |column: &Column| DROPPED.iter().position(|dropped| dropped == column);
+                        prop_assert!(rank(gone).is_some(), "{:?} is never dropped", gone);
+                        for kept in &shown {
+                            prop_assert!(rank(kept).is_none_or(|kept| kept > rank(gone).unwrap_or(0)));
+                        }
+                    }
+                }
+                wider = Some(shown);
+            }
+        }
     }
 }
