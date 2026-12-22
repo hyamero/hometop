@@ -15,7 +15,6 @@ use crate::view::frame::{BoxTitle, legend};
 use crate::view::hover::TipLine;
 use crate::view::palette::{BLUE, Inks, tool_color};
 use crate::view::summaries::{summary_across, summary_of};
-use crate::view::widgets::has_usage;
 
 const CHART_DAYS: i64 = 30;
 pub(crate) const PERIODS: [(&str, i64); 3] = [("today", 1), ("7 days", 7), ("30 days", 30)];
@@ -33,7 +32,7 @@ pub(crate) fn model_rows(state: &State, tools: &[ToolId]) -> Vec<ModelRow> {
     let entries = usage.map_or(&[][..], |usage| &usage.entries);
     let month_start = day_offset(&today, -29);
     let mut rows = Vec::new();
-    for &tool in tools.iter().filter(|&&tool| has_usage(tool)) {
+    for &tool in tools.iter().filter(|tool| tool.has_usage()) {
         let mut models: Vec<&str> = Vec::new();
         for entry in entries
             .iter()
@@ -95,7 +94,7 @@ fn short_day(day: &str) -> String {
 pub(crate) fn usage_tools(state: &State) -> Vec<ToolId> {
     visible_tools(state)
         .into_iter()
-        .filter(|&tool| has_usage(tool))
+        .filter(|tool| tool.has_usage())
         .collect()
 }
 
