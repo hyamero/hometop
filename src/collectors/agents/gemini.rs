@@ -487,6 +487,7 @@ impl Chat {
 mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentState, Outcome, ToolCall};
+    use crate::collectors::agents::testing::{only, proc, set_mtime};
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::time::js_date_parse;
@@ -497,7 +498,6 @@ mod tests {
     use std::collections::HashMap;
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, UNIX_EPOCH};
 
     const HOMETOP_HASH: &str = "dcd6d4895d4f6808b249cac0abcffad0f6db34b849b495b4839ab40be73747ea";
     const API_HASH: &str = "e2f2514ba068c40359b3b0c2b7170908adb65a8f5db16a2f178278e78e21d43e";
@@ -537,28 +537,12 @@ mod tests {
         path
     }
 
-    fn set_mtime(path: &Path, ms: f64) {
-        let file = fs::OpenOptions::new().append(true).open(path).unwrap();
-        file.set_modified(UNIX_EPOCH + Duration::from_millis(ms as u64))
-            .unwrap();
-    }
-
     fn append(path: &Path, line: &Value, mtime: f64) {
         use std::io::Write;
         let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
         writeln!(file, "{line}").unwrap();
         drop(file);
         set_mtime(path, mtime);
-    }
-
-    fn proc(pid: u32, ppid: u32, name: &str, start_ms: f64) -> ProcInfo {
-        ProcInfo {
-            pid,
-            ppid,
-            name: name.to_string(),
-            start_ms,
-            ..ProcInfo::default()
-        }
     }
 
     fn args(words: &[&str]) -> Vec<String> {
@@ -605,11 +589,6 @@ mod tests {
 
     fn read(env: &Env, procs: &FakeProcesses, now: f64) -> Vec<AgentSession> {
         poll(&mut GeminiTracker::default(), env, procs, now)
-    }
-
-    fn only(sessions: Vec<AgentSession>) -> AgentSession {
-        assert_eq!(sessions.len(), 1, "{sessions:#?}");
-        sessions.into_iter().next().unwrap()
     }
 
     #[test]

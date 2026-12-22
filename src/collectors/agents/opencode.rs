@@ -294,6 +294,7 @@ impl Thread {
 mod tests {
     use super::*;
     use crate::collectors::agents::model::AgentState;
+    use crate::collectors::agents::testing::{only, proc};
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::types::{TokenCounts, ToolId};
@@ -335,16 +336,6 @@ mod tests {
         Connection::open(database_path(env)).unwrap()
     }
 
-    fn proc(pid: u32, ppid: u32, name: &str, start_ms: f64) -> ProcInfo {
-        ProcInfo {
-            pid,
-            ppid,
-            name: name.to_string(),
-            start_ms,
-            ..ProcInfo::default()
-        }
-    }
-
     fn opencode(cwd: &str) -> FakeProcesses {
         FakeProcesses {
             procs: vec![proc(OPENCODE, 1, "opencode", PROC_START)],
@@ -364,11 +355,6 @@ mod tests {
 
     fn read(env: &Env, procs: &FakeProcesses, now: f64) -> Vec<AgentSession> {
         poll(&mut OpencodeTracker::default(), env, procs, now)
-    }
-
-    fn only(sessions: Vec<AgentSession>) -> AgentSession {
-        assert_eq!(sessions.len(), 1, "{sessions:#?}");
-        sessions.into_iter().next().unwrap()
     }
 
     fn insert(env: &Env, id: &str, session: &str, updated: f64, data: &serde_json::Value) {

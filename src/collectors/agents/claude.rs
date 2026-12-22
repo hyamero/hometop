@@ -603,6 +603,7 @@ fn subagent_calls(path: &Path) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentState, Outcome, ToolCall};
+    use crate::collectors::agents::testing::only;
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::types::TokenCounts;
@@ -742,11 +743,6 @@ mod tests {
 
     fn read(home: &Home, list: &[ProcInfo], now: f64) -> Vec<AgentSession> {
         poll(&mut ClaudeTracker::default(), home, list, now)
-    }
-
-    fn only(sessions: Vec<AgentSession>) -> AgentSession {
-        assert_eq!(sessions.len(), 1, "{sessions:#?}");
-        sessions.into_iter().next().unwrap()
     }
 
     fn assistant(id: &str, model: &str, usage: Value) -> String {
