@@ -721,4 +721,34 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_context_share_is_a_finite_number_or_left_blank() {
+        let odd = [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -1.0,
+            0.0,
+            1e-300,
+            0.5,
+            1.0,
+            1e300,
+        ];
+        let mut session = DEMO_SESSIONS[0].clone();
+        for used in odd {
+            for window in odd {
+                session.context = Some((used, window));
+                let share = share_of(&session);
+                assert!(
+                    share.is_none_or(f64::is_finite),
+                    "{used} of {window}: {share:?}"
+                );
+                assert!(
+                    window > 0.0 || share.is_none(),
+                    "{used} of {window}: {share:?}"
+                );
+            }
+        }
+    }
 }
