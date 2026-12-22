@@ -286,7 +286,7 @@ impl Renderer {
         &self.out.bytes
     }
 
-    /// Draws everything next time: after the terminal was cleared.
+    /// Draws everything next time: after the terminal was cleared or resized.
     pub fn invalidate(&mut self) {
         self.previous = None;
     }
@@ -781,6 +781,7 @@ mod tests {
                         Change::Resize(columns, rows) => {
                             buf = blank(*columns, *rows);
                             terminal = Terminal::new(*columns, *rows);
+                            renderer.invalidate();
                         }
                     }
                 }
