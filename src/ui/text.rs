@@ -207,7 +207,10 @@ pub fn text(buf: &mut Buffer, x: i32, y: i32, value: &str, ink: &Ink, clip: Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::arb::{config, tricky_text};
     use crate::ui::draw::tests::{ink, row, row_text, screen};
+    use crate::ui::width::width_of_cluster;
+    use proptest::prelude::*;
 
     #[test]
     fn printable_drops_control_and_format_characters_and_turns_breaks_into_spaces() {
@@ -374,6 +377,115 @@ mod tests {
             })
             .collect();
         assert_eq!(tail, expected);
+    }
+
+    fn clusters(text: &str) -> Vec<&str> {
+        let mut out = Vec::new();
+        let mut index = 0;
+        while index < text.len() {
+            let end = scan(text, index).0;
+            out.push(&text[index..end]);
+            index = end;
+        }
+        out
+    }
+
+    fn kept(text: &str) -> String {
+        text.chars()
+            .filter(|&ch| !crate::core::num::is_js_space(ch))
+            .collect()
+    }
+
+    proptest! {
+        #![proptest_config(config(512))]
+
+        #[test]
+        fn truncate_fits_its_columns_and_keeps_the_longest_prefix(
+            text in tricky_text(40),
+            columns in -3..48_i32,
+        ) {
+            let cut = truncate(&text, columns);
+            prop_assert!(i32::from(width_of(&cut)) <= columns.max(0));
+            if i32::from(width_of(&text)) <= columns {
+                prop_assert_eq!(&cut, &text);
+                return Ok(());
+            }
+            if columns < 1 {
+                prop_assert_eq!(cut, "");
+                return Ok(());
+            }
+            let kept = cut.strip_suffix(ELLIPSIS).expect("a cut ends in an ellipsis");
+            prop_assert!(text.starts_with(kept));
+            let parts = clusters(&text);
+            let taken = clusters(kept).len();
+            prop_assert_eq!(&parts[..taken].concat(), kept);
+            let next = width_of_cluster(parts[taken]);
+            prop_assert!(i32::from(width_of(kept)) + i32::from(next) > columns - 1);
+        }
+
+        #[test]
+        fn wrap_keeps_every_visible_character_and_lines_fit_unless_one_wide_cluster(
+            text in tricky_text(60),
+            columns in -2..30_i32,
+        ) {
+            let lines = wrap(&text, columns);
+            let room = columns.max(1);
+            prop_assert_eq!(lines.is_empty(), text.is_empty());
+            for line in &lines {
+                let fits = i32::from(width_of(line)) <= room;
+                let visible = clusters(line)
+                    .into_iter()
+                    .filter(|cluster| width_of_cluster(cluster) > 0)
+                    .count();
+                prop_assert!(fits || visible == 1, "{:?} over {}", line, room);
+            }
+            prop_assert_eq!(kept(&lines.concat()), kept(&text.replace('\n', "")));
+        }
+
+        #[test]
+        fn printable_leaves_one_clean_line_and_drops_nothing_else(text in tricky_text(40)) {
+            let shown = printable(&text);
+            prop_assert!(!shown.chars().any(|ch| is_break(ch) || is_hidden(ch)));
+            prop_assert_eq!(printable(&shown), shown.clone());
+            let visible = |text: &str| -> String {
+                text.chars()
+                    .filter(|&ch| ch != ' ' && !is_break(ch) && !is_hidden(ch))
+                    .collect()
+            };
+            prop_assert_eq!(visible(&shown), visible(&text));
+        }
+
+        #[test]
+        fn text_changes_only_its_row_between_the_clip_and_one_cell_left_of_it(
+            before in tricky_text(16),
+            value in tricky_text(16),
+            x in -6..16_i32,
+            y in -1..4_i32,
+            clip in (0..12_u16, 0..3_u16, 0..12_u16, 0..4_u16),
+        ) {
+            let mut buf = screen(12, 3);
+            for row in 0..3 {
+                write(&mut buf, 0, row, &before, &ink(1), 12);
+            }
+            let original = buf.clone();
+            let clip = Rect::new(clip.0, clip.1, clip.2, clip.3).intersection(buf.area);
+            let end = text(&mut buf, x, y, &value, &ink(2), Some(clip));
+            let start = x.max(i32::from(clip.x));
+            let right = i32::from(clip.right());
+            for cell_y in 0..3_u16 {
+                for cell_x in 0..12_u16 {
+                    let (column, row) = (i32::from(cell_x), i32::from(cell_y));
+                    let changed = buf[(cell_x, cell_y)] != original[(cell_x, cell_y)];
+                    let reachable = row == y && (start - 1..=right).contains(&column);
+                    prop_assert!(!changed || reachable, "({}, {}) changed", cell_x, cell_y);
+                    let outside = column < i32::from(clip.x) || column >= right;
+                    if changed && outside {
+                        prop_assert_eq!(buf[(cell_x, cell_y)].symbol(), " ");
+                    }
+                }
+            }
+            prop_assert!(end <= x.max(right));
+        }
     }
 
     #[test]

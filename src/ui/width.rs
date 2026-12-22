@@ -234,6 +234,7 @@ pub fn width_of_cluster(cluster: &str) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn fnv(values: impl IntoIterator<Item = u32>) -> u32 {
         values.into_iter().fold(0x811c_9dc5_u32, |hash, value| {
@@ -294,6 +295,37 @@ mod tests {
         ];
         for (text, expected) in cases {
             assert_eq!(clusters(text), *expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn every_scalar_alone_is_one_cluster_of_at_most_two_columns() {
+        for ch in (0..=0x10ffff_u32).filter_map(char::from_u32) {
+            let text = ch.to_string();
+            let (end, width) = scan(&text, 0);
+            assert_eq!(end, text.len(), "{ch:?}");
+            let expected = if is_control(u32::from(ch)) {
+                1
+            } else {
+                point_width(u32::from(ch))
+            };
+            assert_eq!(width, expected, "{ch:?}");
+            assert!(width <= 2, "{ch:?}");
+        }
+    }
+
+    proptest! {
+        #![proptest_config(crate::ui::arb::config(1024))]
+
+        #[test]
+        fn scan_moves_forward_to_a_char_boundary(text in crate::ui::arb::tricky_text(40)) {
+            let mut index = 0;
+            while index < text.len() {
+                let (end, width) = scan(&text, index);
+                prop_assert!(end > index && end <= text.len() && text.is_char_boundary(end));
+                prop_assert!(width <= 2);
+                index = end;
+            }
         }
     }
 
