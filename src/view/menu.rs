@@ -447,6 +447,25 @@ mod tests {
         App::open(fixture_state(), columns, rows)
     }
 
+    #[test]
+    fn the_help_numbers_every_box_and_shows_each_row_whole() {
+        let most = (0..crate::tabs::TABS.len())
+            .map(|tab| crate::tabs::box_ids(tab).len())
+            .max()
+            .expect("a tab");
+        let range = format!("1 … {most}");
+        assert!(super::HELP_ROWS.iter().any(|(keys, _)| *keys == range));
+        let mut app = open(80, 24);
+        app.press("?");
+        let screen = app.text();
+        for (keys, description) in super::HELP_ROWS {
+            assert!(
+                screen.contains(keys) && screen.contains(description),
+                "{keys} {description}\n{screen}"
+            );
+        }
+    }
+
     fn open_row(app: &mut App, label: &str) {
         app.press("m");
         app.press("o");
