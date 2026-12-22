@@ -95,7 +95,6 @@ pub const LEGACY: UsageSource = UsageSource::Json {
 
 pub const PROVIDER: Provider = Provider {
     id: ToolId::Gemini,
-    name: "Gemini",
     detect: |env| which(env, "gemini").is_some() || exists(&tmp_dir(env)),
     limits: None,
     usage: Some(UsageSource::Jsonl {

@@ -110,7 +110,6 @@ fn probe(env: &Env) -> Result<Limits, String> {
 
 pub const PROVIDER: Provider = Provider {
     id: ToolId::Copilot,
-    name: "Copilot",
     detect: |env| which(env, "gh").is_some(),
     limits: Some(LimitsSpec {
         probe,

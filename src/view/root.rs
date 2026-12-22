@@ -195,7 +195,6 @@ impl Ui {
             Action::CycleSort => {
                 cycle_sort(state, 1);
             }
-            Action::ReverseProcs => state.proc_reverse = !state.proc_reverse,
             Action::Swallow => {}
             Action::SelectAgent(row) => {
                 select_agent_row(state, row);

@@ -69,14 +69,6 @@ pub fn tool_color(tool: ToolId) -> u32 {
     }
 }
 
-pub fn tone_color(tone: Tone) -> u32 {
-    match tone {
-        Tone::Ok => GREEN,
-        Tone::Warn => AMBER,
-        Tone::Danger => RED,
-    }
-}
-
 pub const fn ink(fg: u32, bg: u32, bold: bool, strikethrough: bool) -> Ink {
     let bold = if bold {
         Modifier::BOLD

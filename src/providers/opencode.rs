@@ -256,7 +256,6 @@ impl ReadOnlyDb {
 
 pub const PROVIDER: Provider = Provider {
     id: ToolId::Opencode,
-    name: "OpenCode",
     detect: |env| exists(&database_path(env)),
     limits: None,
     usage: Some(UsageSource::Sqlite {
