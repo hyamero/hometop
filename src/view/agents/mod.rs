@@ -14,9 +14,10 @@ use ratatui::layout::Rect;
 
 use crate::core::types::ToolId;
 use crate::state::{State, agent_order, server_order, visible_tools, worktree_order};
+use crate::ui::draw::paint;
 use crate::view::ai::{ModelRow, model_rows};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
-use crate::view::palette::Inks;
+use crate::view::palette::{Inks, PANEL, RAISED, TEXT, ink};
 
 /// Taller than this, the table scrolls rather than push the boxes under it off the screen.
 const AGENTS_SCROLLS_PAST: i32 = 16;
@@ -104,6 +105,20 @@ impl BoxViews for Agents<'_> {
             _ => {}
         }
     }
+}
+
+/// A table row's background and one-row clip; a selected row's band is painted out to the border.
+fn row_band(out: &mut Surface, inner: Rect, y: i32, selected: bool) -> (u32, Rect) {
+    if selected {
+        let band = Rect::new(inner.x.saturating_sub(1), y as u16, inner.width + 2, 1);
+        paint(out.buf, band, &ink(TEXT, RAISED, false, false));
+    }
+    let clip = Rect {
+        y: y as u16,
+        height: 1,
+        ..inner
+    };
+    (if selected { RAISED } else { PANEL }, clip)
 }
 
 #[cfg(test)]

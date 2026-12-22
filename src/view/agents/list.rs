@@ -7,16 +7,15 @@ use crate::collectors::agents::model::{AGENT_TOOLS, AgentSession, AgentState};
 use crate::core::color::mix;
 use crate::core::format::span_text;
 use crate::state::{State, agent_order, selected_agent};
-use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of, wrap};
 use crate::view::agents::detail::{PANEL_ROWS, Panel, panel};
+use crate::view::agents::row_band;
 use crate::view::agents::runs::{Run, call_runs, draw_runs, run, runs_width};
 use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Segment, menu_button};
 use crate::view::palette::{
-    AMBER, DIM, FAINT, GREEN, Inks, MUTED, PANEL, RAISED, RED, TEXT, WHITE, alert_or, ink,
-    tool_color,
+    AMBER, DIM, FAINT, GREEN, Inks, MUTED, PANEL, RED, TEXT, WHITE, alert_or, ink, tool_color,
 };
 use crate::view::widgets::meter;
 
@@ -292,16 +291,7 @@ struct Row<'a> {
 
 fn draw_row(out: &mut Surface, inner: Rect, y: i32, row: &Row, columns: &Columns, now: f64) {
     let session = row.session;
-    let background = if row.selected { RAISED } else { PANEL };
-    if row.selected {
-        let band = Rect::new(inner.x.saturating_sub(1), y as u16, inner.width + 2, 1);
-        paint(out.buf, band, &ink(TEXT, RAISED, false, false));
-    }
-    let clip = Rect {
-        y: y as u16,
-        height: 1,
-        ..inner
-    };
+    let (background, clip) = row_band(out, inner, y, row.selected);
     let x = i32::from(inner.x);
     let pen = |fg: u32, bold: bool| ink(fg, background, bold, false);
     let put = |out: &mut Surface, at: i32, value: &str, fg: u32, bold: bool| {

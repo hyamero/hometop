@@ -9,14 +9,12 @@ use crate::state::{
     State, Use, agent_order, selected_agent, selected_worktree, server_order, uses, worktree_of,
     worktree_order,
 };
-use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of};
+use crate::view::agents::row_band;
 use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Segment};
-use crate::view::palette::{
-    DIM, FAINT, Inks, MUTED, PANEL, RAISED, TEAL, TEXT, WHITE, ink, tool_color,
-};
+use crate::view::palette::{DIM, FAINT, Inks, MUTED, TEAL, TEXT, WHITE, ink, tool_color};
 
 pub(super) const MIN_ROWS: i32 = 3;
 pub(super) const MAX_ROWS: i32 = 12;
@@ -34,7 +32,7 @@ pub(super) fn worktrees_rows(worktrees: usize) -> i32 {
     (worktrees as i32 + 2).clamp(MIN_ROWS, MAX_ROWS)
 }
 
-fn size_of(worktree: &Worktree) -> String {
+pub(super) fn size_of(worktree: &Worktree) -> String {
     match worktree.size_bytes {
         _ if worktree.missing => String::new(),
         Some(bytes) => disk_size(bytes),
@@ -128,16 +126,8 @@ fn layout(rows: &[Row], width: i32) -> Columns {
 }
 
 fn draw_row(out: &mut Surface, inner: Rect, y: i32, row: &Row, picked: bool, columns: &Columns) {
-    let background = if picked { RAISED } else { PANEL };
-    if picked {
-        let band = Rect::new(inner.x.saturating_sub(1), y as u16, inner.width + 2, 1);
-        paint(out.buf, band, &ink(TEXT, RAISED, false, false));
-    }
-    let clip = Some(Rect {
-        y: y as u16,
-        height: 1,
-        ..inner
-    });
+    let (background, clip) = row_band(out, inner, y, picked);
+    let clip = Some(clip);
     let x = i32::from(inner.x);
     let pen = |fg: u32, bold: bool| ink(fg, background, bold, false);
     if picked {
@@ -283,6 +273,7 @@ mod tests {
     use crate::view::agents::fixtures::{
         FOUR, SIX, drawn, find, lines, with_agents, with_worktrees,
     };
+    use crate::view::palette::RAISED;
     use crate::view::palette::{CLAY, inks};
 
     fn worktrees_box(state: &State, columns: u16, rows: u16) -> Buffer {
