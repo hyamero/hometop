@@ -6,14 +6,12 @@ use crate::collectors::agents::model::{DevServer, LaunchedBy};
 use crate::core::format::span_text;
 use crate::core::procinfo::Bind;
 use crate::state::{State, agent_order, selected_server, server_order};
-use crate::ui::draw::paint;
 use crate::ui::text::{printable, text, truncate, width_of};
+use crate::view::agents::row_band;
 use crate::view::boxes::Surface;
 use crate::view::clicks::Action;
 use crate::view::frame::{BoxTitle, Segment};
-use crate::view::palette::{
-    AMBER, DIM, FAINT, GREEN, Inks, MUTED, PANEL, RAISED, TEXT, WHITE, ink, tool_color,
-};
+use crate::view::palette::{AMBER, DIM, FAINT, GREEN, Inks, MUTED, TEXT, WHITE, ink, tool_color};
 
 pub(super) const MIN_ROWS: i32 = 3;
 pub(super) const MAX_ROWS: i32 = 12;
@@ -160,16 +158,8 @@ fn draw_row(
     columns: &[(Column, i32, i32)],
     now: f64,
 ) {
-    let background = if selected { RAISED } else { PANEL };
-    if selected {
-        let band = Rect::new(inner.x.saturating_sub(1), y as u16, inner.width + 2, 1);
-        paint(out.buf, band, &ink(TEXT, RAISED, false, false));
-    }
-    let clip = Some(Rect {
-        y: y as u16,
-        height: 1,
-        ..inner
-    });
+    let (background, clip) = row_band(out, inner, y, selected);
+    let clip = Some(clip);
     let x = i32::from(inner.x);
     let pen = |fg: u32, bold: bool| ink(fg, background, bold, false);
     if selected {

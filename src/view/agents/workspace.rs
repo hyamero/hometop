@@ -5,10 +5,11 @@ use ratatui::layout::Rect;
 
 use crate::collectors::agents::model::{DevServer, LaunchedBy};
 use crate::collectors::worktrees::Worktree;
-use crate::core::format::{disk_size, span_text};
+use crate::core::format::span_text;
 use crate::state::{State, Use, server_order, uses, worktree_order};
 use crate::ui::draw::Ink;
 use crate::ui::text::{printable, text, truncate, width_of};
+use crate::view::agents::worktrees::size_of;
 use crate::view::boxes::{BoxSize, Rows, Surface};
 use crate::view::frame::{BoxTitle, Segment};
 use crate::view::palette::{AMBER, DIM, FAINT, GREEN, Inks, MUTED, TEXT, color_ink, tool_color};
@@ -20,7 +21,6 @@ const LEAST_INNER_ROWS: i32 = 4;
 const PORTS_MOST: i32 = 12;
 const PROGRAM_MOST: i32 = 16;
 const BRANCH_MOST: i32 = 24;
-const UNMEASURED: &str = "…";
 
 pub fn workspace_size() -> BoxSize {
     BoxSize {
@@ -262,14 +262,6 @@ fn agents_in(worktree: &Worktree, state: &State) -> Cell {
         .collect();
     let dots = vec!["●"; tools.len()].join(" ");
     (dots, tools.first().map_or(MUTED, |&tool| tool_color(tool)))
-}
-
-fn size_of(worktree: &Worktree) -> String {
-    match worktree.size_bytes {
-        _ if worktree.missing => String::new(),
-        Some(bytes) => disk_size(bytes),
-        None => UNMEASURED.to_string(),
-    }
 }
 
 fn worktree_row(worktree: &Worktree, state: &State) -> Vec<Cell> {
