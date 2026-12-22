@@ -221,7 +221,7 @@ fn row_widths(
         .collect();
     for index in 1..planned.len() {
         let left = planned[index - 1].id;
-        if is_joined(spec, left, planned[index].id) {
+        if planned[index].columns > 0 && is_joined(spec, left, planned[index].id) {
             planned[index - 1].columns += GAP + 1;
             planned[index].joins = Some(left);
         }
@@ -708,6 +708,16 @@ mod tests {
         let disks = rect_of(&alone, "disks").expect("disks");
         assert_eq!(disks.x, 0);
         assert!(alone.placed.iter().all(|placed| placed.joins.is_none()));
+    }
+
+    #[test]
+    fn a_joined_box_with_no_columns_leaves_its_neighbour_inside_the_area() {
+        let empty = fixed(0, 0, 1);
+        let none = Rect::new(0, 0, 0, 9);
+        let layout = layout_boxes(none, &TABS[1], &HashSet::new(), |_, _| empty);
+        for placed in &layout.placed {
+            assert_eq!(placed.rect.width, 0, "{}", placed.id);
+        }
     }
 
     #[test]
