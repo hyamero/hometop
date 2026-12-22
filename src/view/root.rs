@@ -27,7 +27,6 @@ use crate::view::hover::Hover;
 use crate::view::menu::draw_menu;
 use crate::view::overview::{Overview, owner_name};
 use crate::view::palette::{AMBER, Inks, color_ink, inks, tint};
-use crate::view::pixels::Pixels;
 use crate::view::still::Still;
 use crate::view::system::System;
 use crate::view::wallpaper::{Greeting, WallpaperView, Window};
@@ -62,7 +61,6 @@ pub struct Drawn {
 pub struct Ui {
     pub clicks: Clicks,
     pub hover: Hover,
-    pub pixels: Pixels,
     pub wallpaper: WallpaperView,
     still: Still,
 }
@@ -125,7 +123,6 @@ impl Ui {
             text(buf, x, y, &too_small, &look.screen, None);
             return Drawn::default();
         }
-        self.pixels.begin(screen);
         let name = owner_name(state);
         let area = Rect::new(
             screen.x + 1,
