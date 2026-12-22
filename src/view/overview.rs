@@ -15,7 +15,7 @@ use crate::state::{Calendar, State, hidden_boxes, shows_box, visible_tools};
 use crate::tabs::{SERVERS_BOX, WALLPAPER_BOX};
 use crate::ui::draw::Ink;
 use crate::ui::layout::{Dir, split};
-use crate::ui::text::{text, width_of};
+use crate::ui::text::{printable, text, width_of};
 use crate::view::agents::glance::{draw_glance, glance_size};
 use crate::view::agents::workspace::{draw_workspace, workspace_size};
 use crate::view::ai::draw_token_chart;
@@ -54,13 +54,14 @@ fn locale_count(count: f64) -> String {
     }
 }
 
-fn owner_name(state: &State) -> Option<String> {
+/// The name the greeting uses, without what would act on the terminal.
+pub(crate) fn owner_name(state: &State) -> Option<String> {
     let login = state
         .github
         .calendar
         .as_ref()
         .map(|calendar| calendar.login.as_str());
-    display_name(&state.owner, login)
+    display_name(&state.owner, login).map(|name| printable(&name).into_owned())
 }
 
 fn banner_beside(state: &State, inner_columns: i32) -> bool {

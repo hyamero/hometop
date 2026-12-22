@@ -9,7 +9,7 @@ use crate::core::format::compact_bytes;
 use crate::core::num::{js_max, js_min, js_sort_by, to_fixed};
 use crate::core::types::ToolId;
 use crate::state::{Proc, ProcSort, State};
-use crate::ui::text::{text, truncate, width_of};
+use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::Surface;
 use crate::view::braille::braille_columns;
 use crate::view::clicks::Action;
@@ -199,13 +199,13 @@ fn row(proc: &Proc, layout: &Columns, selected: bool, depth: f64) -> Vec<Cell> {
     vec![
         Cell::new(proc.pid.to_string(), PID_WIDTH, quiet(MUTED)).right(),
         Cell::new(
-            proc.name.as_str(),
+            printable(&proc.name),
             layout.program,
             program_color(proc, depth),
         )
         .bold(selected),
-        Cell::new(proc.command.as_str(), layout.command, FAINT),
-        Cell::new(proc.user.as_str(), layout.user, quiet(MUTED)),
+        Cell::new(printable(&proc.command), layout.command, FAINT),
+        Cell::new(printable(&proc.user), layout.user, quiet(MUTED)),
         Cell::new("", layout.history, MUTED),
         Cell::new(compact_bytes(proc.rss), MEM_WIDTH + 1, quiet(MUTED)).right(),
         Cell::new(to_fixed(proc.cpu, 1), CPU_WIDTH + 1, quiet(TEXT)).right(),

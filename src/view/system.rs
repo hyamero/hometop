@@ -9,7 +9,7 @@ use crate::core::num::{js_max, js_number_string, js_round, pad_start, to_fixed, 
 use crate::core::time::local;
 use crate::state::{Memory, Pressure, State, SystemSample, Volume};
 use crate::ui::draw::Ink;
-use crate::ui::text::{text, truncate};
+use crate::ui::text::{printable, text, truncate};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
 use crate::view::braille::{braille_bits, braille_glyph};
 use crate::view::chart::{
@@ -270,7 +270,11 @@ fn accent_title<'a>(
 
 /// The cpu box's label: the chip, its cores, its fans and how busy it is.
 fn cpu_label(sample: &SystemSample) -> String {
-    let mut parts: Vec<String> = sample.cpu_name.iter().cloned().collect();
+    let mut parts: Vec<String> = sample
+        .cpu_name
+        .iter()
+        .map(|name| printable(name).into_owned())
+        .collect();
     parts.push(format!("{} cores", sample.cpu_cores.len()));
     if !sample.fans.is_empty() {
         let mean = sample.fans.iter().sum::<f64>() / sample.fans.len() as f64;
@@ -781,7 +785,7 @@ fn draw_volume(
     let used = share(volume.used, volume.size);
     let space = space_text(volume);
     let name_room = width - utf16_len(&space) as i32 - 1;
-    let name = truncate(volume_name(&volume.mount), name_room.max(1));
+    let name = truncate(&printable(volume_name(&volume.mount)), name_room.max(1));
     if rows == 1 {
         let name_width = width.min(8);
         text(
@@ -1274,6 +1278,30 @@ mod tests {
     fn followed_by(text: &str, from: &str, next: &str) -> bool {
         text.match_indices(from)
             .any(|(at, _)| text[at + from.len()..].trim_start().starts_with(next))
+    }
+
+    #[test]
+    fn names_the_machine_and_other_programs_give_draw_without_control_characters() {
+        let mut state = system_state();
+        state.owner.override_name = Some("ann\u{202e}".to_string());
+        let sample = state.system.as_mut().expect("a sample");
+        sample.cpu_name = Some("chip\u{202e}".to_string());
+        sample.volumes[0].mount = "/Volumes/usb\u{2066}".to_string();
+        let proc = &mut state.processes[0];
+        proc.name = "evil\u{202e}".to_string();
+        proc.command = "evil \u{2067}--flag".to_string();
+        proc.user = "root\u{200f}".to_string();
+        for tab in ["o", "s"] {
+            let mut app = App::open(state.clone(), 200, 50);
+            app.press(tab);
+            let screen = app.text();
+            let named = screen.contains("chip") && screen.contains("evil");
+            assert!(tab == "o" || named, "{screen}");
+            assert!(
+                !screen.contains(['\u{202e}', '\u{2066}', '\u{2067}', '\u{200f}']),
+                "{screen:?}"
+            );
+        }
     }
 
     #[test]

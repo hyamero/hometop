@@ -6,7 +6,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::core::color::mix;
-use crate::core::greeting::display_name;
+
 use crate::core::num::utf16_len;
 use crate::menu::{MAIN_ITEMS, apply, choose_main, option_rows};
 use crate::state::{
@@ -25,7 +25,7 @@ use crate::view::header::draw_header;
 use crate::view::hints::draw_hint_bar;
 use crate::view::hover::Hover;
 use crate::view::menu::draw_menu;
-use crate::view::overview::Overview;
+use crate::view::overview::{Overview, owner_name};
 use crate::view::palette::{AMBER, Inks, color_ink, inks, tint};
 use crate::view::pixels::Pixels;
 use crate::view::still::Still;
@@ -121,12 +121,7 @@ impl Ui {
             return Drawn::default();
         }
         self.pixels.begin(screen);
-        let login = state
-            .github
-            .calendar
-            .as_ref()
-            .map(|calendar| calendar.login.as_str());
-        let name = display_name(&state.owner, login);
+        let name = owner_name(state);
         let area = Rect::new(
             screen.x + 1,
             screen.y + HEADER_ROWS,
