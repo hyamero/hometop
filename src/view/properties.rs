@@ -224,6 +224,7 @@ fn spread_numbers(state: &mut State, numbers: &[f64]) {
         for session in &mut snapshot.sessions {
             if let Some(context) = &mut session.context {
                 set(&mut context.0);
+                set(&mut context.1);
             }
             set(&mut session.tokens.input);
             if let Some(cost) = &mut session.cost {
