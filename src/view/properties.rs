@@ -382,3 +382,35 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    #![proptest_config(arb::config(64))]
+
+    #[test]
+    fn quit_and_the_chosen_option_stay_on_screen_at_every_size(
+        columns in 60..240_u16,
+        rows in 16..70_u16,
+        tab in 0..TABS.len(),
+        hidden in prop::collection::vec(prop::sample::select(vec!["1", "2", "3", "4", "5", "6", "7"]), 0..4),
+        downs in 0..12_usize,
+    ) {
+        let mut state = demo::state(ORIGIN, None);
+        state.tab = tab;
+        let mut app = App::open(state, columns, rows);
+        for key in hidden {
+            app.press(key);
+        }
+        let screen = app.screen();
+        let hints = screen.last().expect("a hint bar").trim_end();
+        let any_hint = ["m menu", "? help", "tab next", "enter jump"].iter().any(|hint| hints.contains(hint));
+        prop_assert!(!any_hint || hints.contains("q quit"), "{:?}", hints);
+        app.press("m");
+        app.press("o");
+        for _ in 0..downs {
+            app.press("down");
+        }
+        let index = app.state.menu.expect("the options").index;
+        let label = option_rows(&app.state)[index].label.clone();
+        prop_assert!(app.text().contains(&label), "{} not shown:\n{}", label, app.text());
+    }
+}
