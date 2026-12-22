@@ -11,7 +11,7 @@ use crate::core::num::{pad_end, pad_start};
 use crate::menu::{MAIN_ITEMS, option_rows};
 use crate::state::{MenuPage, State, tab_spec};
 use crate::ui::color::packed;
-use crate::ui::draw::{color, rgb_of};
+use crate::ui::draw::{color, put, rgb_of};
 use crate::ui::layout::center;
 use crate::ui::text::{text, truncate, width_of, wrap};
 use crate::view::banner::{draw_thin_wordmark, thin_wordmark_size};
@@ -63,13 +63,14 @@ fn sink_toward(buf: &mut Buffer, middle: f64, centre: f64) {
             if share <= 0.0 {
                 continue;
             }
-            let cell = &mut buf[(x, y)];
+            let cell = &buf[(x, y)];
             let fg = mix(rgb_of(cell.fg).unwrap_or(TEXT), BACKGROUND, share);
             let bg = mix(rgb_of(cell.bg).unwrap_or(BACKGROUND), BACKGROUND, share);
             let sunk = packed(fg, bg, 0.5, 0.5);
             if [fg, bg].iter().all(|&ink| below_reading(ink)) {
-                cell.set_symbol(" ");
+                put(buf, x.into(), y.into(), " ", &sunk);
             }
+            let cell = &mut buf[(x, y)];
             cell.fg = color(sunk.fg);
             cell.bg = color(sunk.bg);
         }
@@ -428,7 +429,19 @@ pub fn draw_menu(
 mod tests {
     use crate::menu::option_rows;
     use crate::state::{MenuPage, fixture_state};
+    use crate::ui::draw::tests::{assert_well_formed, ink};
+    use crate::ui::draw::write;
     use crate::view::testing::{App, column_of};
+
+    #[test]
+    fn sinking_the_dashboard_blanks_a_wide_character_whole() {
+        for row in 0..30 {
+            let mut buf = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, 120, 1));
+            write(&mut buf, 0, 0, &"日".repeat(60), &ink(super::TEXT), 120);
+            super::sink_toward(&mut buf, 60.0, f64::from(row) * 0.5);
+            assert_well_formed(&buf);
+        }
+    }
 
     fn open(columns: u16, rows: u16) -> App {
         App::open(fixture_state(), columns, rows)
