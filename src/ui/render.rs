@@ -486,6 +486,7 @@ mod tests {
     use crate::ui::color::packed;
     use crate::ui::draw::put;
     use crate::ui::text::text;
+    use proptest::prelude::*;
     use ratatui::layout::Rect;
 
     const BEGIN: &str = "\x1b[?2026h\x1b[?25l";
@@ -605,5 +606,216 @@ mod tests {
         let mut renderer = Renderer::new(ColorDepth::Ansi256);
         let expected = format!("{BEGIN}\x1b[0m\x1b[2J\x1b[1;1H\x1b[0;38;5;196ma{END}");
         assert_eq!(rendered(&mut renderer, &buf), expected);
+    }
+
+    /// A terminal as far as the renderer drives it: cursor moves, SGR, clearing, and clusters
+    /// that take the columns `scan` gives them, breaking any wide character they land on.
+    struct Terminal {
+        columns: usize,
+        cells: Vec<(String, Ink)>,
+        cursor: usize,
+        ink: Ink,
+    }
+
+    impl Terminal {
+        fn new(columns: u16, rows: u16) -> Terminal {
+            let columns = usize::from(columns);
+            Terminal {
+                columns,
+                cells: vec![(" ".to_string(), Ink::default()); columns * usize::from(rows)],
+                cursor: 0,
+                ink: Ink::default(),
+            }
+        }
+
+        fn play(&mut self, bytes: &[u8]) {
+            let text = std::str::from_utf8(bytes).expect("utf-8");
+            let mut index = 0;
+            while index < text.len() {
+                if let Some(rest) = text[index..].strip_prefix("\x1b[") {
+                    let end = rest
+                        .find(|ch: char| ch.is_ascii_alphabetic())
+                        .expect("a final byte");
+                    self.control(&rest[..end], rest.as_bytes()[end]);
+                    index += 2 + end + 1;
+                    continue;
+                }
+                let (end, width) = crate::ui::width::scan(text, index);
+                self.print(&text[index..end], usize::from(width));
+                index = end;
+            }
+        }
+
+        fn control(&mut self, params: &str, last: u8) {
+            if params.starts_with('?') {
+                return;
+            }
+            let numbers: Vec<u32> = params
+                .split(';')
+                .map(|part| part.parse().unwrap_or(0))
+                .collect();
+            match last {
+                b'J' => self.cells.fill((" ".to_string(), Ink::default())),
+                b'H' => {
+                    let (row, column) = (numbers[0] as usize - 1, numbers[1] as usize - 1);
+                    assert!(column < self.columns, "cursor moved off the row");
+                    self.cursor = row * self.columns + column;
+                }
+                b'm' => self.style(&numbers),
+                other => panic!("unexpected sequence {params}{}", other as char),
+            }
+        }
+
+        fn style(&mut self, numbers: &[u32]) {
+            let mut at = 0;
+            while at < numbers.len() {
+                let attribute = ATTRIBUTES
+                    .iter()
+                    .find(|(_, code)| code[1..].parse() == Ok(numbers[at]));
+                match numbers[at] {
+                    0 => self.ink = Ink::default(),
+                    38 | 48 if numbers[at + 1] == 2 => {
+                        let rgb = numbers[at + 2] << 16 | numbers[at + 3] << 8 | numbers[at + 4];
+                        if numbers[at] == 38 {
+                            self.ink.fg = Some(rgb);
+                        } else {
+                            self.ink.bg = Some(rgb);
+                        }
+                        at += 4;
+                    }
+                    38 | 48 => at += 2,
+                    _ => {
+                        if let Some((modifier, _)) = attribute {
+                            self.ink.modifier |= *modifier;
+                        }
+                    }
+                }
+                at += 1;
+            }
+        }
+
+        fn print(&mut self, cluster: &str, width: usize) {
+            let column = self.cursor % self.columns;
+            assert!(width > 0, "a zero-width cluster {cluster:?} was written");
+            assert!(
+                column + width <= self.columns,
+                "{cluster:?} runs off the row"
+            );
+            for at in self.cursor..self.cursor + width {
+                self.break_wide(at);
+            }
+            self.cells[self.cursor] = (cluster.to_string(), self.ink);
+            if width == 2 {
+                self.cells[self.cursor + 1] = (String::new(), self.ink);
+            }
+            self.cursor += width;
+        }
+
+        fn break_wide(&mut self, at: usize) {
+            let column = at % self.columns;
+            if self.cells[at].0.is_empty() && column > 0 {
+                self.cells[at - 1].0 = " ".to_string();
+            }
+            if column + 1 < self.columns && self.cells[at + 1].0.is_empty() {
+                self.cells[at + 1].0 = " ".to_string();
+            }
+        }
+    }
+
+    /// No lone regional indicator and no joiner: a cell ending in one merges with the next
+    /// cell's cluster on a terminal, which the renderer can't prevent.
+    fn frame_text() -> impl Strategy<Value = String> {
+        let chars = prop_oneof![
+            6 => proptest::char::range('a', 'z'),
+            2 => Just(' '),
+            3 => prop::sample::select(vec!['日', '本', '😀', '⣿', '·', '…', 'é', '\u{301}', '\u{fe0f}', '☺', '\n', '\x1b']),
+        ];
+        prop::collection::vec(chars, 0..10).prop_map(String::from_iter)
+    }
+
+    /// Mostly a shader's colours from a few, so styles repeat and packed changes happen.
+    fn frame_ink() -> impl Strategy<Value = Ink> {
+        let few = prop::sample::select(vec![0x000000, 0xff0000, 0x00ff00, 0x123456]);
+        prop_oneof![
+            3 => (few.clone(), few).prop_map(|(fg, bg)| packed(fg, bg, 0.0, 0.0)),
+            1 => crate::ui::arb::ink(),
+        ]
+    }
+
+    #[derive(Clone, Debug)]
+    enum Change {
+        Write(i32, i32, String, Ink),
+        Paint(Rect, Ink),
+        Resize(u16, u16),
+    }
+
+    fn change() -> impl Strategy<Value = Change> {
+        prop_oneof![
+            8 => (-2..14_i32, 0..5_i32, frame_text(), frame_ink())
+                .prop_map(|(x, y, text, ink)| Change::Write(x, y, text, ink)),
+            2 => ((0..12_u16, 0..5_u16, 0..8_u16, 0..3_u16), crate::ui::arb::ink())
+                .prop_map(|((x, y, w, h), ink)| Change::Paint(Rect::new(x, y, w, h), ink)),
+            1 => (1..13_u16, 1..6_u16).prop_map(|(columns, rows)| Change::Resize(columns, rows)),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(crate::ui::arb::config(512))]
+
+        #[test]
+        fn a_terminal_fed_every_frame_shows_the_last_one(
+            frames in prop::collection::vec(prop::collection::vec(change(), 0..6), 1..10),
+            depth in prop::sample::select(vec![ColorDepth::True, ColorDepth::Ansi256, ColorDepth::None]),
+            invalidate_at in prop::option::of(0..10_usize),
+        ) {
+            let mut renderer = Renderer::new(depth);
+            let mut buf = blank(12, 5);
+            let mut terminal = Terminal::new(12, 5);
+            for (index, changes) in frames.iter().enumerate() {
+                for change in changes {
+                    match change {
+                        Change::Write(x, y, value, ink) => {
+                            text(&mut buf, *x, *y, value, ink, None);
+                        }
+                        Change::Paint(rect, ink) => crate::ui::draw::paint(&mut buf, *rect, ink),
+                        Change::Resize(columns, rows) => {
+                            buf = blank(*columns, *rows);
+                            terminal = Terminal::new(*columns, *rows);
+                        }
+                    }
+                }
+                if invalidate_at == Some(index) {
+                    renderer.invalidate();
+                }
+                terminal.play(renderer.render(&buf));
+                for (at, cell) in buf.content.iter().enumerate() {
+                    let (symbol, ink) = &terminal.cells[at];
+                    prop_assert_eq!(symbol.as_str(), cell.symbol(), "cell {}", at);
+                    let wanted = ink_of(cell);
+                    if depth == ColorDepth::True {
+                        prop_assert_eq!(*ink, wanted, "cell {}", at);
+                    } else {
+                        prop_assert_eq!(ink.modifier, wanted.modifier, "cell {}", at);
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn the_256_colour_index_is_a_nearest_cube_or_grey_entry(rgb in 0..=0xff_ffff_u32) {
+            let entry = |index: u8| -> [i32; 3] {
+                if index >= 232 {
+                    [8 + (i32::from(index) - 232) * 10; 3]
+                } else {
+                    let cube = i32::from(index) - 16;
+                    [CUBE[(cube / 36) as usize], CUBE[(cube / 6 % 6) as usize], CUBE[(cube % 6) as usize]]
+                }
+            };
+            let chosen = rgb_to_256(rgb);
+            prop_assert!(chosen >= 16);
+            let best = (16..=255_u8).map(|index| distance(entry(index), channels(rgb))).min();
+            prop_assert_eq!(Some(distance(entry(chosen), channels(rgb))), best);
+            prop_assert!(rgb_to_16(rgb) < 16);
+        }
     }
 }

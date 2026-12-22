@@ -52,5 +52,41 @@ mod tests {
         assert_eq!(quantize(0xffffff, 0.99), 0xffffff);
     }
 
+    #[test]
+    fn quantize_is_monotone_in_value_and_threshold_and_stays_near_the_colour() {
+        let thresholds: Vec<f64> = (0..64)
+            .map(|step| f64::from(step) / 64.0)
+            .chain([0.999_999, -0.5, 1.5, f64::NAN])
+            .collect();
+        for &threshold in &thresholds {
+            let mut previous = 0;
+            for value in 0..=255_u32 {
+                let shown = quantize(value, threshold) & 0xff;
+                assert!(quantize(0xffffff, threshold) <= 0xffffff);
+                assert!(shown >= previous, "{value} at {threshold}");
+                previous = shown;
+                if (0.0..1.0).contains(&threshold) {
+                    assert!(
+                        shown.abs_diff(value) <= 9,
+                        "{value} at {threshold}: {shown}"
+                    );
+                }
+                let packed = quantize(value << 16 | value << 8 | value, threshold);
+                assert_eq!(packed, shown << 16 | shown << 8 | shown);
+            }
+        }
+        for value in 0..=255_u32 {
+            for pair in thresholds[..64].windows(2) {
+                assert!(quantize(value, pair[0]) & 0xff <= quantize(value, pair[1]) & 0xff);
+            }
+            assert!(
+                (quantize(value, 0.5) & 0xff).abs_diff(value) <= 5,
+                "{value}"
+            );
+        }
+        assert_eq!(quantize(0xffffff, 0.0), 0xffffff);
+        assert_eq!(quantize(0, 0.999_999), 0);
+    }
+
     // Expected colours from tui's `drawShader` under Node, with the same `shade`.
 }

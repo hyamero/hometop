@@ -97,6 +97,7 @@ pub fn inset(rect: Rect, vertical: u16, horizontal: u16) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn spans(rects: &[Rect], dir: Dir) -> Vec<(u16, u16)> {
         rects
@@ -134,6 +135,83 @@ mod tests {
         let rects = split(Rect::new(1, 4, 5, 11), Dir::Rows, &[2, -1, -1], 0);
         assert_eq!(spans(&rects, Dir::Rows), [(4, 2), (6, 4), (10, 5)]);
         assert!(rects.iter().all(|r| r.x == 1 && r.width == 5));
+    }
+
+    fn along(rect: Rect, dir: Dir) -> (u16, u16) {
+        match dir {
+            Dir::Columns => (rect.x, rect.width),
+            Dir::Rows => (rect.y, rect.height),
+        }
+    }
+
+    fn across(rect: Rect, dir: Dir) -> (u16, u16) {
+        along(
+            rect,
+            if dir == Dir::Rows {
+                Dir::Columns
+            } else {
+                Dir::Rows
+            },
+        )
+    }
+
+    proptest! {
+        #![proptest_config(crate::ui::arb::config(2048))]
+
+        #[test]
+        fn split_parts_stay_inside_in_order_and_shares_fill_what_is_left(
+            rect in (0..300_u16, 0..300_u16, 0..260_u16, 0..260_u16)
+                .prop_map(|(x, y, width, height)| Rect::new(x, y, width, height)),
+            dir in prop_oneof![Just(Dir::Rows), Just(Dir::Columns)],
+            sizes in prop::collection::vec(prop_oneof![-6..0_i32, 0..90_i32], 0..7),
+            gap in 0..4_u16,
+        ) {
+            let parts = split(rect, dir, &sizes, gap);
+            prop_assert_eq!(parts.len(), sizes.len());
+            let (start, total) = along(rect, dir);
+            let end = u32::from(start) + u32::from(total);
+            let mut next = u32::from(start);
+            for (part, &size) in parts.iter().zip(&sizes) {
+                prop_assert_eq!(across(*part, dir), across(rect, dir));
+                let (at, length) = along(*part, dir);
+                if length > 0 {
+                    prop_assert!(u32::from(at) >= next);
+                    prop_assert!(u32::from(at) + u32::from(length) <= end);
+                    next = u32::from(at) + u32::from(length);
+                }
+                if size >= 0 && u32::from(at) + size as u32 <= end {
+                    prop_assert_eq!(i32::from(length), size);
+                }
+            }
+            let gaps = i64::from(gap) * (sizes.len() as i64 - 1).max(0);
+            let fixed: i64 = sizes.iter().filter(|&&size| size >= 0).map(|&size| i64::from(size)).sum();
+            let shared = sizes.iter().any(|&size| size < 0);
+            if shared && fixed + gaps <= i64::from(total) {
+                let used: i64 = parts.iter().map(|part| i64::from(along(*part, dir).1)).sum();
+                prop_assert_eq!(used + gaps, i64::from(total));
+            }
+        }
+
+        #[test]
+        fn center_and_inset_stay_inside(
+            rect in (0..200_u16, 0..200_u16, 0..200_u16, 0..200_u16)
+                .prop_map(|(x, y, width, height)| Rect::new(x, y, width, height)),
+            columns in -10..250_i32,
+            rows in -10..250_i32,
+            vertical in 0..120_u16,
+            horizontal in 0..120_u16,
+        ) {
+            let centered = center(rect, columns, rows);
+            prop_assert_eq!(centered.intersection(rect), centered);
+            prop_assert_eq!(i32::from(centered.width), columns.clamp(0, i32::from(rect.width)));
+            let left = i32::from(centered.x - rect.x);
+            let right = i32::from(rect.right() - centered.right());
+            prop_assert!(right - left == 0 || right - left == 1);
+            let inner = inset(rect, vertical, horizontal);
+            if inner.area() > 0 {
+                prop_assert_eq!(inner.intersection(rect), inner);
+            }
+        }
     }
 
     #[test]

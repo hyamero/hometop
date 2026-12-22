@@ -250,6 +250,9 @@ pub fn rounded_box(buf: &mut Buffer, rect: Rect, ink: &Ink) -> Rect {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::ui::arb::{self, tricky_text};
+    use crate::ui::text::width_of;
+    use proptest::prelude::*;
 
     pub(crate) fn ink(fg: u32) -> Ink {
         Ink {
@@ -425,6 +428,122 @@ pub(crate) mod tests {
         put(&mut buf, 1, 0, "a\u{7}", &NONE);
         put(&mut buf, 2, 0, "\u{7}", &NONE);
         assert_eq!(row_text(&buf, 0), "e\u{301}\u{fffd}\u{2407}");
+    }
+
+    #[derive(Clone, Debug)]
+    enum Op {
+        Write(i32, i32, String, Ink, i32),
+        Put(i32, i32, String, Ink),
+        SetCell(i32, i32, char, Ink),
+        Paint(Rect, Ink),
+        Box(Rect, Ink),
+    }
+
+    fn narrow_cluster() -> impl Strategy<Value = String> {
+        prop_oneof![
+            Just(String::new()),
+            "[a-z]".prop_map(String::from),
+            Just("e\u{301}".to_string()),
+            Just("a\u{7}".to_string()),
+            Just("\u{1b}".to_string()),
+        ]
+    }
+
+    fn op() -> impl Strategy<Value = Op> {
+        let x = -3..12_i32;
+        let y = -1..5_i32;
+        let rect = (0..12_u16, 0..5_u16, 0..14_u16, 0..6_u16)
+            .prop_map(|(x, y, width, height)| Rect::new(x, y, width, height));
+        prop_oneof![
+            4 => (x.clone(), y.clone(), tricky_text(12), arb::ink(), -2..14_i32)
+                .prop_map(|(x, y, text, ink, right)| Op::Write(x, y, text, ink, right)),
+            1 => (x.clone(), y.clone(), narrow_cluster(), arb::ink())
+                .prop_map(|(x, y, symbol, ink)| Op::Put(x, y, symbol, ink)),
+            1 => (x, y, prop::sample::select(vec!['a', '\n', '\u{85}', '·']), arb::ink())
+                .prop_map(|(x, y, ch, ink)| Op::SetCell(x, y, ch, ink)),
+            1 => (rect.clone(), arb::ink()).prop_map(|(rect, ink)| Op::Paint(rect, ink)),
+            1 => (rect, arb::ink()).prop_map(|(rect, ink)| Op::Box(rect, ink)),
+        ]
+    }
+
+    fn run(buf: &mut Buffer, op: &Op) {
+        match op {
+            Op::Write(x, y, text, ink, right) => {
+                write(buf, *x, *y, text, ink, *right);
+            }
+            Op::Put(x, y, symbol, ink) => put(buf, *x, *y, symbol, ink),
+            Op::SetCell(x, y, ch, ink) => set_cell(buf, *x, *y, *ch, ink),
+            Op::Paint(rect, ink) => paint(buf, *rect, ink),
+            Op::Box(rect, ink) => {
+                rounded_box(buf, *rect, ink);
+            }
+        }
+    }
+
+    /// Every right half follows a left half of a wide character in its row, every wide
+    /// character has its right half, and no cell holds a control code.
+    pub(crate) fn assert_well_formed(buf: &Buffer) {
+        let columns = usize::from(buf.area.width);
+        for (at, cell) in buf.content.iter().enumerate() {
+            let symbol = cell.symbol();
+            let column = at % columns.max(1);
+            assert!(
+                !symbol.chars().any(char::is_control),
+                "control in {symbol:?} at {at}"
+            );
+            if symbol == CONTINUATION {
+                assert!(column > 0, "right half at the start of a row, cell {at}");
+                let left = buf.content[at - 1].symbol();
+                assert!(
+                    left != CONTINUATION && width_of(left) == 2,
+                    "right half after {left:?}, cell {at}"
+                );
+            } else if width_of(symbol) == 2 {
+                let right = (column + 1 < columns).then(|| buf.content[at + 1].symbol());
+                assert_eq!(right, Some(CONTINUATION), "{symbol:?} lost its right half");
+            }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(arb::config(512))]
+
+        #[test]
+        fn any_sequence_of_writes_leaves_wide_characters_whole(
+            ops in prop::collection::vec(op(), 1..24),
+            offset in (0..3_u16, 0..3_u16),
+        ) {
+            let mut buf = Buffer::empty(Rect::new(offset.0, offset.1, 10, 4));
+            for op in &ops {
+                run(&mut buf, op);
+                assert_well_formed(&buf);
+            }
+        }
+
+        #[test]
+        fn write_changes_only_its_row_from_one_cell_left_of_it_to_its_edge(
+            ops in prop::collection::vec(op(), 0..10),
+            x in -3..12_i32,
+            y in -1..5_i32,
+            text in tricky_text(12),
+            right in -2..14_i32,
+        ) {
+            let mut buf = screen(10, 4);
+            for op in &ops {
+                run(&mut buf, op);
+            }
+            let before = buf.clone();
+            let end = write(&mut buf, x, y, &text, &ink(3), right);
+            let edge = right.min(10);
+            for (at, (now, was)) in buf.content.iter().zip(&before.content).enumerate() {
+                let (column, row) = ((at % 10) as i32, (at / 10) as i32);
+                let reachable = row == y && (x.max(0) - 1..=edge).contains(&column);
+                prop_assert!(now == was || reachable, "cell ({}, {}) changed", column, row);
+            }
+            if x >= 0 {
+                prop_assert!((x..=edge.max(x)).contains(&end));
+            }
+        }
     }
 
     #[test]
