@@ -527,4 +527,51 @@ mod tests {
     fn a_gone_pid_listens_on_nothing() {
         assert_eq!(live().listening(gone_pid()), Vec::<Listener>::new());
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+        use std::net::Ipv4Addr;
+
+        fn listener() -> impl Strategy<Value = Listener> {
+            let bind = prop_oneof![
+                Just(Bind::Loopback),
+                Just(Bind::All),
+                (0u8..4).prop_map(|host| Bind::Other(format!("10.0.0.{host}"))),
+            ];
+            (0u16..5, bind).prop_map(|(port, bind)| Listener { port, bind })
+        }
+
+        proptest! {
+            #[test]
+            fn collapsing_keeps_one_listener_per_port_with_its_widest_bind(
+                listeners in prop::collection::vec(listener(), 0..12),
+            ) {
+                let collapsed = collapse(listeners.clone());
+                prop_assert!(collapsed.windows(2).all(|pair| pair[0].port < pair[1].port));
+                let ports: std::collections::BTreeSet<u16> = listeners.iter().map(|l| l.port).collect();
+                prop_assert_eq!(collapsed.iter().map(|l| l.port).collect::<Vec<_>>(), ports.into_iter().collect::<Vec<_>>());
+                for out in &collapsed {
+                    let at_port: Vec<&Bind> = listeners.iter().filter(|l| l.port == out.port).map(|l| &l.bind).collect();
+                    let widest = at_port.iter().map(|bind| bind.reach()).max().unwrap();
+                    prop_assert_eq!(out.bind.reach(), widest);
+                    if let Bind::Other(addresses) = &out.bind {
+                        let mut seen: Vec<&str> = Vec::new();
+                        for bind in &at_port {
+                            if let Bind::Other(address) = bind && !seen.contains(&address.as_str()) {
+                                seen.push(address);
+                            }
+                        }
+                        prop_assert_eq!(addresses, &seen.join(", "));
+                    }
+                }
+            }
+
+            #[test]
+            fn an_ipv4_mapped_address_binds_as_its_ipv4_address(octets in any::<[u8; 4]>()) {
+                let v4 = Ipv4Addr::from(octets);
+                prop_assert_eq!(Bind::of(IpAddr::V6(v4.to_ipv6_mapped())), Bind::of(IpAddr::V4(v4)));
+            }
+        }
+    }
 }
