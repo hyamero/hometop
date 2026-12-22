@@ -1,5 +1,5 @@
 use crate::core::num::js_trim;
-use crate::core::time::{local, local_day};
+use crate::core::time::{WEEKDAY_NAMES, local, local_day};
 
 /// Who the dashboard greets: a name set by hand, else the macOS account.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -40,15 +40,6 @@ impl Period {
     }
 }
 
-const WEEKDAYS: [&str; 7] = [
-    "sunday",
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-];
 const DAYS_WORTH_NAMING: [usize; 3] = [0, 5, 6];
 
 pub fn period_of(now: f64) -> Period {
@@ -72,7 +63,10 @@ pub fn phrases_for(now: f64) -> Vec<String> {
         && period != Period::Late
         && DAYS_WORTH_NAMING.contains(&day)
     {
-        phrases.push(format!("happy {}, {{name}}", WEEKDAYS[day]));
+        phrases.push(format!(
+            "happy {}, {{name}}",
+            WEEKDAY_NAMES[day].to_lowercase()
+        ));
     }
     phrases
 }
@@ -323,13 +317,13 @@ mod tests {
                 );
 
                 let time = local(now).expect("a valid instant");
-                let named: Vec<&str> = WEEKDAYS
+                let weekdays = WEEKDAY_NAMES.map(str::to_lowercase);
+                let named: Vec<&String> = weekdays
                     .iter()
-                    .copied()
-                    .filter(|day| phrases.iter().any(|phrase| phrase.contains(day)))
+                    .filter(|day| phrases.iter().any(|phrase| phrase.contains(day.as_str())))
                     .collect();
                 let worth_naming = period_of(now) != Period::Late && DAYS_WORTH_NAMING.contains(&time.weekday);
-                let today: &[&str] = if worth_naming { &[WEEKDAYS[time.weekday]] } else { &[] };
+                let today: Vec<&String> = if worth_naming { vec![&weekdays[time.weekday]] } else { vec![] };
                 prop_assert_eq!(named, today);
 
                 let soon = now + f64::from(later) * 60_000.0;
