@@ -282,4 +282,71 @@ mod tests {
         assert_eq!(read(&mut tail), ["two", "three"]);
         assert_eq!(read(&mut tail), Vec::<String>::new());
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        #[derive(Clone, Debug)]
+        enum Step {
+            Append(Vec<u8>),
+            Read(Option<usize>),
+        }
+
+        fn steps() -> impl Strategy<Value = Vec<Step>> {
+            let small =
+                prop::collection::vec(prop::sample::select(b"ab\r\n\xc3\xa9\xff".to_vec()), 0..12);
+            let large = (any::<bool>()).prop_map(|newline| {
+                let mut bytes = vec![b'x'; CHUNK + 100];
+                if newline {
+                    bytes.push(b'\n');
+                }
+                bytes
+            });
+            let step = prop_oneof![
+                8 => small.prop_map(Step::Append),
+                1 => large.prop_map(Step::Append),
+                6 => prop::option::of(0usize..4).prop_map(Step::Read),
+            ];
+            prop::collection::vec(step, 0..12)
+        }
+
+        /// The complete lines in `bytes`, each without its `\r\n` or `\n`.
+        fn complete_lines(bytes: &[u8]) -> Vec<String> {
+            let mut lines: Vec<String> = bytes
+                .split(|&byte| byte == b'\n')
+                .map(|line| {
+                    String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line)).into_owned()
+                })
+                .collect();
+            lines.pop();
+            lines
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(48))]
+
+            #[test]
+            fn every_complete_line_is_handed_out_once_in_order_however_reads_and_writes_interleave(steps in steps()) {
+                let (mut tail, path) = tail_of("tail-prop", b"");
+                let mut written = Vec::new();
+                let mut handed = Vec::new();
+                for step in steps.into_iter().chain([Step::Read(None)]) {
+                    match step {
+                        Step::Append(bytes) => {
+                            append(&path, &bytes);
+                            written.extend(bytes);
+                        }
+                        Step::Read(limit) => {
+                            let lines = tail.read_lines().unwrap();
+                            prop_assert!(!lines.restarted());
+                            handed.extend(lines.take(limit.unwrap_or(usize::MAX)));
+                        }
+                    }
+                }
+                let _ = fs::remove_dir_all(path.parent().unwrap());
+                prop_assert_eq!(handed, complete_lines(&written));
+            }
+        }
+    }
 }
