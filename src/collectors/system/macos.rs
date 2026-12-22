@@ -703,16 +703,9 @@ impl Readers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collectors::system::tests::fixture;
 
     const GIB16: f64 = 17179869184.0;
-
-    fn fixture(name: &str) -> String {
-        let path = format!(
-            "{}/tests/fixtures/system/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::read_to_string(path).expect("fixture")
-    }
 
     /// `vm_stat`'s page counts by the names it prints.
     fn vm_stats_from_text(text: &str) -> VmStats {

@@ -163,6 +163,19 @@ pub(crate) mod testing {
     use crate::collectors::agents::model::AgentSession;
     use crate::core::procinfo::ProcInfo;
 
+    /// `2026-12-11T12:39:15Z`, every fixture session's process start.
+    pub const PROC_START: f64 = 1_796_992_755_000.0;
+
+    pub fn claude_proc(pid: u32) -> ProcInfo {
+        ProcInfo {
+            pid,
+            ppid: 1,
+            name: "claude".to_string(),
+            start_ms: PROC_START + 400.0,
+            ..ProcInfo::default()
+        }
+    }
+
     pub fn proc(pid: u32, ppid: u32, name: &str, start_ms: f64) -> ProcInfo {
         ProcInfo {
             pid,
@@ -189,6 +202,7 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use crate::collectors::agents::model::LaunchedBy;
+    use crate::collectors::agents::testing::{PROC_START, claude_proc};
     use crate::core::procinfo::{Bind, FakeProcesses, Listener, ProcInfo};
     use crate::core::test_dir;
     use std::fs;
@@ -196,7 +210,6 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    const PROC_START: f64 = 1_796_992_755_000.0;
     const DAY_MS: f64 = 86_400_000.0;
 
     fn home(tag: &str) -> Env {
@@ -218,16 +231,6 @@ mod tests {
             PROC_START + 600.0
         );
         fs::write(env.home.join(format!(".claude/sessions/{pid}.json")), file).unwrap();
-    }
-
-    fn claude_proc(pid: u32) -> ProcInfo {
-        ProcInfo {
-            pid,
-            ppid: 1,
-            name: "claude".to_string(),
-            start_ms: PROC_START + 400.0,
-            ..ProcInfo::default()
-        }
     }
 
     /// A fake process table tests change between runs, counting its listings.

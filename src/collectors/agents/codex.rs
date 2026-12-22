@@ -708,7 +708,7 @@ impl Rollout {
 mod tests {
     use super::*;
     use crate::collectors::agents::model::{AgentState, Outcome, ToolCall};
-    use crate::collectors::agents::testing::{only, proc, set_mtime};
+    use crate::collectors::agents::testing::{PROC_START, only, proc, set_mtime};
     use crate::core::procinfo::FakeProcesses;
     use crate::core::test_dir;
     use crate::core::time::js_date_parse;
@@ -721,8 +721,6 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    /// `2026-12-11T12:39:15Z`.
-    const PROC_START: f64 = 1_796_992_755_000.0;
     /// Every fixture's `session_meta` timestamp.
     const STARTED_AT: f64 = 1_796_992_755_600.0;
     /// `2026-12-11T12:41:10Z`, when the pending fixture calls `shell`.
