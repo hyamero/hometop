@@ -247,4 +247,68 @@ mod tests {
         assert_eq!(uptime_text(f64::NAN), "NaNm");
         assert_eq!(uptime_text(59.9), "0m");
     }
+
+    mod props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Seconds a text such as `3d4h` or `7d 4h` stands for, and the units it names in order.
+        fn read_span(text: &str) -> (u64, String) {
+            let (mut seconds, mut units, mut number) = (0, String::new(), 0);
+            for ch in text.chars().filter(|ch| *ch != ' ') {
+                match ch.to_digit(10) {
+                    Some(digit) => number = number * 10 + u64::from(digit),
+                    None => {
+                        let size = match ch {
+                            'd' => 86_400,
+                            'h' => 3600,
+                            'm' => 60,
+                            's' => 1,
+                            _ => panic!("unit {ch} in {text}"),
+                        };
+                        seconds += number * size;
+                        number = 0;
+                        units.push(ch);
+                    }
+                }
+            }
+            (seconds, units)
+        }
+
+        fn seconds() -> impl Strategy<Value = u64> {
+            prop_oneof![0u64..200, 0u64..10_000, 0u64..400_000, 0u64..100_000_000]
+        }
+
+        proptest! {
+            #[test]
+            fn a_span_reads_back_as_its_seconds_cut_to_the_smallest_unit_shown(
+                seconds in seconds(),
+                millis in 0u64..1000,
+                precise in any::<bool>(),
+            ) {
+                let text = span_text((seconds * 1000 + millis) as f64, precise);
+                let unit = match seconds {
+                    0..60 => 1,
+                    60..3600 if precise => 1,
+                    60..86_400 => 60,
+                    _ => 3600,
+                };
+                let (read, units) = read_span(&text);
+                prop_assert_eq!(read, seconds - seconds % unit, "{}", text);
+                prop_assert!(["s", "m", "ms", "h", "hm", "d", "dh"].contains(&units.as_str()), "{}", text);
+            }
+
+            #[test]
+            fn an_uptime_reads_back_as_its_seconds_cut_to_the_smaller_unit_shown(
+                seconds in seconds(),
+                fraction in 0.0..1.0f64,
+            ) {
+                let text = uptime_text(seconds as f64 + fraction);
+                let unit = if seconds >= 86_400 { 3600 } else { 60 };
+                let (read, units) = read_span(&text);
+                prop_assert_eq!(read, seconds - seconds % unit, "{}", text);
+                prop_assert!(["m", "hm", "dh"].contains(&units.as_str()), "{}", text);
+            }
+        }
+    }
 }
