@@ -393,7 +393,7 @@ fn draw_github(out: &mut Surface, rect: Rect, number: u32, state: &State, look: 
         };
         let inner = out.frame(rect, &title, look).rect;
         let note = match github.error.as_deref().filter(|error| !error.is_empty()) {
-            Some(error) => format!("GitHub unavailable: {error}"),
+            Some(error) => format!("GitHub unavailable: {}", printable(error)),
             None => "loading contributions…".to_string(),
         };
         let (x, y) = (i32::from(inner.x), i32::from(inner.y));
@@ -690,6 +690,22 @@ mod tests {
             error: Some("gh not found".to_string()),
         };
         assert!(screen_of(state, 80, 24).contains("GitHub unavailable: gh not found"));
+    }
+
+    #[test]
+    fn github_unavailable_draws_gh_s_message_without_its_control_characters() {
+        let mut state = fixture_state();
+        state.github = Github {
+            calendar: None,
+            at: 0.0,
+            error: Some("gh: \u{1b}]8;;bad\u{7}\u{2028}token\u{202e}expired".to_string()),
+        };
+        let screen = screen_of(state, 80, 24);
+        assert!(
+            screen.contains("GitHub unavailable: gh: ]8;;bad token"),
+            "{screen}"
+        );
+        assert!(!screen.contains(['\u{2028}', '\u{202e}']), "{screen:?}");
     }
 
     #[test]
