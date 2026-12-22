@@ -550,4 +550,103 @@ mod tests {
             assert_eq!(parse_config(text, picky.clone()), picky, "{text:?}");
         }
     }
+
+    mod props {
+        use super::*;
+        use crate::tabs::box_ids;
+        use proptest::prelude::*;
+        use serde_json::json;
+
+        /// Box ids a tab has, ids it used to have, and ids it never had.
+        fn ids(tab: usize) -> impl Strategy<Value = Vec<String>> {
+            let mut choices: Vec<String> = box_ids(tab).into_iter().map(String::from).collect();
+            choices.extend(["ai", "models", "chart", "nope", ""].map(String::from));
+            prop::collection::vec(prop::sample::select(choices), 0..6)
+        }
+
+        fn odd_value() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                Just(Value::Null),
+                Just(json!(1)),
+                Just(json!("x")),
+                Just(json!([])),
+                Just(json!({}))
+            ]
+        }
+
+        /// A saved config with every field present, missing or of the wrong kind.
+        fn saved() -> impl Strategy<Value = Value> {
+            let hidden = (ids(0), ids(1), ids(2), odd_value(), any::<bool>()).prop_map(
+                |(overview, system, ai, odd, broken)| {
+                    if broken {
+                        odd
+                    } else {
+                        json!({"overview": overview, "system": system, "ai": ai})
+                    }
+                },
+            );
+            let tools = prop::collection::vec(
+                prop::sample::select(vec![
+                    "claude", "codex", "opencode", "gemini", "copilot", "x", "",
+                ]),
+                0..5,
+            );
+            let interval = prop_oneof![
+                Just(json!(1000)),
+                Just(json!(2000.0)),
+                Just(json!(5000)),
+                Just(json!(3000)),
+                Just(json!("2000"))
+            ];
+            let scene = prop_oneof![
+                Just(json!("sandcastle")),
+                Just(json!("koi")),
+                Just(json!("")),
+                Just(json!("my-scene")),
+                Just(json!(7))
+            ];
+            (
+                hidden,
+                tools,
+                prop::option::of(any::<bool>()),
+                interval,
+                scene,
+                prop_oneof![Just(json!(true)), Just(json!(false)), Just(json!("no"))],
+                prop::collection::vec(any::<bool>(), 6),
+            )
+                .prop_map(
+                    |(hidden, tools, temps, interval, scene, animate, present)| {
+                        let mut config = Map::new();
+                        let fields = [
+                            ("hidden", hidden),
+                            ("untickedTools", json!(tools)),
+                            ("temps", json!(temps)),
+                            ("intervalMs", interval),
+                            ("wallpaper", json!({"scene": scene, "animate": animate})),
+                            ("extra", json!(1)),
+                        ];
+                        for ((key, value), present) in fields.into_iter().zip(present) {
+                            if present {
+                                config.insert(key.to_string(), value);
+                            }
+                        }
+                        Value::Object(config)
+                    },
+                )
+        }
+
+        proptest! {
+            #[test]
+            fn a_read_config_saves_and_reads_back_unchanged(saved in saved()) {
+                let read = parse_config(&saved.to_string(), default_config());
+                let written = serde_json::to_string_pretty(&read).unwrap() + "\n";
+                prop_assert_eq!(parse_config(&written, default_config()), read.clone());
+                for (tab, hidden) in [read.hidden.overview, read.hidden.system, read.hidden.ai].iter().enumerate() {
+                    let known = box_ids(tab);
+                    prop_assert!(hidden.iter().all(|id| known.contains(&id.as_str())));
+                }
+                prop_assert!(!read.wallpaper.scene.is_empty() && !RETIRED_SCENES.contains(&read.wallpaper.scene.as_str()));
+            }
+        }
+    }
 }
