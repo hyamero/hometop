@@ -323,7 +323,7 @@ fn system_poller(
     wants: Arc<AtomicBool>,
     tx: Sender<Event>,
 ) -> io::Result<Poller> {
-    let mut sampler = SystemSampler::new();
+    let mut sampler = SystemSampler::default();
     let mut lister = procs::ProcessLister::new();
     Poller::spawn(
         "system",

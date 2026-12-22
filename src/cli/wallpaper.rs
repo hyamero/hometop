@@ -374,7 +374,7 @@ fn installed(path: &Path, dir: &Path) -> bool {
 }
 
 pub fn preview(env: &Env, preview: &Preview, out: &mut dyn Write) -> Result<(), String> {
-    let mut builtins = Scenes::new();
+    let mut builtins = Scenes::default();
     let mut loaded;
     let scene: &mut dyn Scene = if is_builtin(&preview.target) {
         builtins

@@ -88,15 +88,9 @@ pub struct Scenes {
     customs: Vec<Box<dyn Scene>>,
 }
 
+/// Every reel, in the catalog's order.
 impl Default for Scenes {
     fn default() -> Self {
-        Scenes::new()
-    }
-}
-
-impl Scenes {
-    /// Every reel, in the catalog's order.
-    pub fn new() -> Scenes {
         let builtins = REELS
             .iter()
             .map(|reel| {
@@ -108,7 +102,9 @@ impl Scenes {
             .collect();
         Scenes::with_builtins(builtins)
     }
+}
 
+impl Scenes {
     fn with_builtins(builtins: Vec<Box<dyn Scene>>) -> Scenes {
         Scenes {
             builtins,
@@ -184,7 +180,7 @@ mod tests {
 
     #[test]
     fn registered_builtins_follow_the_catalog() {
-        let mut scenes = Scenes::new();
+        let mut scenes = Scenes::default();
         for info in builtin_scenes() {
             let scene = scenes.find(&info.id).expect("a built-in");
             assert_eq!(
@@ -197,7 +193,7 @@ mod tests {
 
     #[test]
     fn a_reel_shows_its_frames_in_sequence_and_keeps_its_ground_in_a_short_canvas() {
-        let mut scenes = Scenes::new();
+        let mut scenes = Scenes::default();
         let scene = scenes.find("kage").expect("kage");
         let frames = REELS[6].frames();
         let mut canvas = Canvas::new(reels::WIDTH, reels::HEIGHT);
@@ -222,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_reel_paints_its_own_width_in_any_window() {
-        let mut scenes = Scenes::new();
+        let mut scenes = Scenes::default();
         let scene = scenes.find("zip").expect("zip");
         for columns in [40, 87, 130, 200] {
             assert_eq!(scene.canvas_width(columns), reels::WIDTH);
@@ -237,7 +233,7 @@ mod tests {
 
     #[test]
     fn choices_list_the_builtins_then_customs_then_none() {
-        let mut scenes = Scenes::new();
+        let mut scenes = Scenes::default();
         scenes.set_custom(vec![flat("custom:lava", "Lava")]);
         let choices = scene_choices(&scenes.listed());
         let mut expected: Vec<String> = builtin_scenes().into_iter().map(|info| info.id).collect();
