@@ -137,7 +137,6 @@ fn with_token_spec(state: &State, style: ChartStyle, draw: impl FnOnce(&ChartSpe
                     summary_of(usage, &filter).tokens
                 })
                 .collect(),
-            legend: None,
         })
         .collect();
     let point_label = |index: usize| format_day(day_of(index));
