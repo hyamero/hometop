@@ -1254,7 +1254,11 @@ impl BoxViews for System<'_> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
+    use super::percent_cell;
     use crate::state::{State, fixture_state};
+    use crate::ui::text::width_of;
     use crate::view::testing::App;
 
     fn system_state() -> State {
@@ -1525,5 +1529,35 @@ mod tests {
             "{screen}"
         );
         assert!(screen.contains("WindowServer"));
+    }
+
+    #[test]
+    fn every_whole_percent_up_to_999_fills_four_columns_in_reading_order() {
+        let cells: Vec<String> = (0..=999)
+            .map(|whole| percent_cell(f64::from(whole)))
+            .collect();
+        for (whole, cell) in cells.iter().enumerate() {
+            assert_eq!(width_of(cell), 4, "{cell:?}");
+            assert_eq!(cell.trim_start(), format!("{whole}%"));
+        }
+        assert!(cells.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    proptest! {
+        #![proptest_config(crate::ui::arb::config(4096))]
+
+        #[test]
+        fn a_percent_cell_shows_the_nearest_whole_and_keeps_order(
+            low in -0.5..999.49_f64,
+            high in -0.5..999.49_f64,
+        ) {
+            let (low, high) = (low.min(high), low.max(high));
+            let shown = |value: f64| -> f64 {
+                percent_cell(value).trim().trim_end_matches('%').parse().expect("a number")
+            };
+            prop_assert!((shown(low) - low).abs() <= 0.5);
+            prop_assert!(shown(low) >= 0.0);
+            prop_assert!(percent_cell(low) <= percent_cell(high));
+        }
     }
 }
