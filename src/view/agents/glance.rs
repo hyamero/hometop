@@ -248,7 +248,7 @@ fn draw_limit(
         if index > 0 {
             cursor += WINDOW_GAP + leftover;
         }
-        let label = pad_end(&window.label, WINDOW_LABEL as usize, " ");
+        let label = pad_end(&printable(&window.label), WINDOW_LABEL as usize, " ");
         cursor = text(out.buf, cursor, y, &label, &look.muted, clip);
         let cells = Rect::new(cursor as u16, line.y, meter_width as u16, 1);
         let share = if has_reset(window, now) {
@@ -420,6 +420,21 @@ mod tests {
             "{}",
             lines[bottom - 1]
         );
+    }
+
+    #[test]
+    fn a_window_label_from_a_probe_draws_without_its_control_characters() {
+        let mut state = fixture_state();
+        let claude = state
+            .limits
+            .get_mut(&ToolId::Claude)
+            .expect("claude limits");
+        let windows = &mut claude.value.as_mut().expect("windows").windows;
+        windows[0].label = "5h\u{202e}\u{2028}".to_string();
+        let app = overview(state, 120, 40);
+        let line = line_with(&app.screen(), "│ ● Claude ").to_string();
+        assert!(line.contains("5h "), "{line}");
+        assert!(!line.contains(['\u{202e}', '\u{2028}']), "{line:?}");
     }
 
     #[test]
