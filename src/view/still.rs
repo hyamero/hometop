@@ -33,6 +33,11 @@ impl Still {
 
     /// On a timer tick, copies the last full frame back into `buf` and returns its wallpaper's rect;
     /// `None` when this draw must be a full one. Either way the tick is used up.
+    #[cfg(test)]
+    pub fn kept_wallpaper(&self) -> Option<Rect> {
+        self.wallpaper
+    }
+
     pub fn restore(&mut self, buf: &mut Buffer) -> Option<Rect> {
         let tick = std::mem::take(&mut self.tick);
         let wallpaper = self.wallpaper.filter(|_| tick)?;

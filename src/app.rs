@@ -1279,4 +1279,107 @@ mod tests {
             "closing the menu starts it again"
         );
     }
+
+    #[derive(Clone, Debug)]
+    enum Beat {
+        Key(char),
+        Arrow(KeyCode),
+        Move(u16, u16),
+        Click(u16, u16),
+        Resize(u16, u16),
+        Data,
+        Tick,
+        Draw,
+    }
+
+    fn beat() -> impl proptest::strategy::Strategy<Value = Beat> {
+        use proptest::prelude::*;
+        prop_oneof![
+            prop::sample::select("12345m?ocsartxq".chars().collect::<Vec<char>>())
+                .prop_map(Beat::Key),
+            prop::sample::select(vec![KeyCode::Esc, KeyCode::Up, KeyCode::Down, KeyCode::Tab])
+                .prop_map(Beat::Arrow),
+            (0..200_u16, 0..60_u16).prop_map(|(x, y)| Beat::Move(x, y)),
+            (0..200_u16, 0..60_u16).prop_map(|(x, y)| Beat::Click(x, y)),
+            (60..200_u16, 16..60_u16).prop_map(|(x, y)| Beat::Resize(x, y)),
+            Just(Beat::Data),
+            Just(Beat::Tick),
+            Just(Beat::Tick),
+            Just(Beat::Draw),
+            Just(Beat::Draw),
+        ]
+    }
+
+    /// The frame a full draw of the same state gives, and the wallpaper it keeps, if any.
+    fn full_frame(dashboard: &mut Dashboard) -> (Buffer, Option<Rect>) {
+        let mut buf = Buffer::empty(dashboard.buf.area);
+        let mut state = dashboard.state.clone();
+        dashboard.ui.invalidate_still();
+        dashboard.ui.draw(&mut buf, &mut state, dashboard.pointer);
+        (buf, dashboard.ui.kept_wallpaper())
+    }
+
+    proptest::proptest! {
+        #![proptest_config(crate::ui::arb::config(64))]
+
+        #[test]
+        fn a_tick_frame_matches_a_full_draw_outside_the_wallpaper(
+            beats in proptest::collection::vec(beat(), 1..30),
+        ) {
+            let now = Instant::now();
+            let mut dashboard = Dashboard::new(crate::demo::state(fixture_state().now, None), 200, 50, now);
+            dashboard.draw();
+            for beat in beats {
+                match beat {
+                    Beat::Key('q') | Beat::Key('x') => {}
+                    Beat::Key(letter) => {
+                        dashboard.input(&key(KeyCode::Char(letter), KeyModifiers::NONE), now);
+                    }
+                    Beat::Arrow(code) => {
+                        dashboard.input(&key(code, KeyModifiers::NONE), now);
+                    }
+                    Beat::Move(x, y) => {
+                        dashboard.input(&mouse(MouseEventKind::Moved, x, y), now);
+                    }
+                    Beat::Click(x, y) => {
+                        let down = MouseEventKind::Down(MouseButton::Left);
+                        dashboard.input(&mouse(down, x, y), now);
+                    }
+                    Beat::Resize(columns, rows) => {
+                        dashboard.input(&Input::Resize(columns, rows), now);
+                    }
+                    Beat::Data => {
+                        dashboard.state.proc_reverse = !dashboard.state.proc_reverse;
+                        dashboard.changed();
+                    }
+                    Beat::Tick => {
+                        dashboard.ui.request_wallpaper_frame();
+                        dashboard.dirty = true;
+                    }
+                    Beat::Draw => {
+                        let kept = dashboard.ui.kept_wallpaper();
+                        dashboard.draw();
+                        let (full, wallpaper) = full_frame(&mut dashboard);
+                        let (Some(kept), Some(wallpaper)) = (kept, wallpaper) else {
+                            continue;
+                        };
+                        let area = dashboard.buf.area;
+                        for y in area.top()..area.bottom() {
+                            for x in area.left()..area.right() {
+                                let moving = [kept, wallpaper].iter().any(|rect| rect.contains((x, y).into()));
+                                proptest::prop_assert!(
+                                    moving || dashboard.buf[(x, y)] == full[(x, y)],
+                                    "stale cell at {},{}:\n{}\n{}",
+                                    x,
+                                    y,
+                                    Screen::from_buffer(&dashboard.buf).text[usize::from(y)],
+                                    Screen::from_buffer(&full).text[usize::from(y)]
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

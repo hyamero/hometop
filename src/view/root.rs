@@ -81,6 +81,11 @@ impl Ui {
         self.still.invalidate();
     }
 
+    #[cfg(test)]
+    pub fn kept_wallpaper(&self) -> Option<Rect> {
+        self.still.kept_wallpaper()
+    }
+
     /// Swaps in the wallpaper scripts (`wallpaper::custom::Library::scan`) and lists them in the
     /// scene choices, which also invalidates the kept frame.
     pub fn set_custom_scenes(&mut self, state: &mut State, scenes: Vec<Box<dyn Scene>>) {
