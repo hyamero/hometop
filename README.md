@@ -21,7 +21,8 @@ binary; no GPU, power or memory-pressure readings there yet) and Windows
 
 On Windows hometop doesn't show:
 
-- temperatures, fans, GPU, load, memory pressure or swap rate
+- temperatures, fans, load, memory pressure or swap rate
+- the GPU's clock, power or core count (its load shows: the busiest GPU's)
 - ctrl+z (suspend) or `Enter` jumping to an agent's pane or tab
 - Codex sessions that were resumed (`codex resume`) or started before yesterday;
   two Codex sessions in one folder may swap details
