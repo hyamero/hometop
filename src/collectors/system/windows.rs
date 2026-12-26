@@ -1,4 +1,5 @@
-//! Windows machine stats; load, pressure, temperatures, fans and GPU are absent by design.
+//! Windows machine stats; load, pressure, temperatures, fans and the GPU's clock, power and cores
+//! are absent by design.
 
 use super::windows_parse::{self, Drive, DriveKind, IfRow, PerfInfo, PerfRow};
 use super::{CpuTicks, Disks, GpuReading, Swap};
@@ -7,7 +8,7 @@ use crate::state::{Battery, Memory, Pressure};
 use windows_sys::Wdk::System::SystemInformation::{
     NtQuerySystemInformation, SystemProcessorPerformanceInformation,
 };
-use windows_sys::Win32::Foundation::{FILETIME, NO_ERROR};
+use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, NO_ERROR};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2,
 };
@@ -17,6 +18,11 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode,
+};
+use windows_sys::Win32::System::Performance::{
+    PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE,
+    PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery,
+    PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
@@ -265,11 +271,114 @@ pub fn read_uptime() -> f64 {
     (unsafe { GetTickCount64() } / 1000) as f64
 }
 
+/// The `GPU Engine` performance counters Task Manager reads, which need no admin rights. They are
+/// rates over the time between two collections, so the first reading after opening is empty.
+struct GpuCounters {
+    query: PDH_HQUERY,
+    counter: PDH_HCOUNTER,
+}
+
+// SAFETY: PDH handles may be used from any thread, and these only through `&mut self`.
+unsafe impl Send for GpuCounters {}
+
+impl GpuCounters {
+    fn open() -> Option<Self> {
+        let mut query = std::ptr::null_mut();
+        // SAFETY: a null data source means live data, and `query` receives the handle.
+        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != ERROR_SUCCESS {
+            return None;
+        }
+        let mut counters = Self {
+            query,
+            counter: std::ptr::null_mut(),
+        };
+        let path = wide(r"\GPU Engine(*)\Utilization Percentage");
+        // SAFETY: the query is open and the path is NUL-terminated.
+        let added =
+            unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counters.counter) };
+        if added != ERROR_SUCCESS {
+            return None;
+        }
+        // SAFETY: the query is open.
+        unsafe { PdhCollectQueryData(query) };
+        Some(counters)
+    }
+
+    /// Each engine instance's name and utilization since the last collection.
+    fn instances(&mut self) -> Option<Vec<(String, f64)>> {
+        // SAFETY: the query is open.
+        if unsafe { PdhCollectQueryData(self.query) } != ERROR_SUCCESS {
+            return None;
+        }
+        let (mut bytes, mut count) = (0u32, 0u32);
+        // SAFETY: a null buffer with a zero size asks for the size needed.
+        let sized = unsafe {
+            PdhGetFormattedCounterArrayW(
+                self.counter,
+                PDH_FMT_DOUBLE,
+                &mut bytes,
+                &mut count,
+                std::ptr::null_mut(),
+            )
+        };
+        match sized {
+            ERROR_SUCCESS => return Some(Vec::new()),
+            PDH_MORE_DATA => {}
+            _ => return None,
+        }
+        let item_bytes = size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+        let mut items =
+            vec![PDH_FMT_COUNTERVALUE_ITEM_W::default(); (bytes as usize).div_ceil(item_bytes)];
+        // SAFETY: `items` holds at least `bytes` bytes, as the sizing call asked for.
+        let filled = unsafe {
+            PdhGetFormattedCounterArrayW(
+                self.counter,
+                PDH_FMT_DOUBLE,
+                &mut bytes,
+                &mut count,
+                items.as_mut_ptr(),
+            )
+        };
+        if filled != ERROR_SUCCESS {
+            return None;
+        }
+        let fresh = [PDH_CSTATUS_VALID_DATA, PDH_CSTATUS_NEW_DATA];
+        Some(
+            items
+                .iter()
+                .take(count as usize)
+                .filter(|item| fresh.contains(&item.FmtValue.CStatus))
+                // SAFETY: PDH points each name at a NUL-terminated string inside `items`, and a
+                // PDH_FMT_DOUBLE request fills the double.
+                .map(|item| unsafe { (wide_at(item.szName), item.FmtValue.Anonymous.doubleValue) })
+                .collect(),
+        )
+    }
+}
+
+impl Drop for GpuCounters {
+    fn drop(&mut self) {
+        // SAFETY: the query is open and closing it also frees its counter.
+        unsafe { PdhCloseQuery(self.query) };
+    }
+}
+
+/// # Safety
+/// `text` points at a NUL-terminated UTF-16 string.
+unsafe fn wide_at(text: *const u16) -> String {
+    // SAFETY: the string ends at its NUL, as the caller promises.
+    unsafe {
+        let units = (0..).take_while(|&at| *text.add(at) != 0).count();
+        String::from_utf16_lossy(std::slice::from_raw_parts(text, units))
+    }
+}
+
 pub struct MemoryReading(Option<PerfInfo>);
 
 pub struct Readers {
     disk_io: DiskIoReader,
     cpu_name: Option<String>,
+    gpu: Option<GpuCounters>,
 }
 
 impl Readers {
@@ -277,6 +386,7 @@ impl Readers {
         Self {
             disk_io: DiskIoReader::default(),
             cpu_name: read_cpu_name(),
+            gpu: GpuCounters::open(),
         }
     }
 
@@ -292,7 +402,7 @@ impl Readers {
     }
 
     pub fn gpu_usage(&mut self) -> Option<f64> {
-        None
+        windows_parse::gpu_load(&self.gpu.as_mut()?.instances()?)
     }
 
     pub fn gpu_reading(&mut self, _at: f64) -> GpuReading {
@@ -357,6 +467,15 @@ mod tests {
         eprintln!("{inbound} {outbound}");
         assert!(inbound.is_finite() && inbound >= 0.0);
         assert!(outbound.is_finite() && outbound >= 0.0);
+    }
+
+    #[test]
+    fn gpu_load_is_absent_or_a_percentage() {
+        let mut readers = Readers::new();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let load = readers.gpu_usage();
+        eprintln!("{load:?}");
+        assert!(load.is_none_or(|load| (0.0..=100.0).contains(&load)));
     }
 
     #[test]

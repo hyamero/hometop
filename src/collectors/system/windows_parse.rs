@@ -1,6 +1,8 @@
 //! What the Windows readers make of the numbers Win32 gives, kept apart from the calls so the
 //! Unix test runs check it too.
 
+use std::collections::HashMap;
+
 use super::{CpuTicks, Disks, Swap, net_totals};
 use crate::state::{Battery, Memory, Volume};
 
@@ -131,6 +133,28 @@ pub fn pick_drives(drives: &[Drive], system: &str) -> Disks {
         main: system_drives.into_iter().find_map(volume),
         user: others.into_iter().filter_map(volume).collect(),
     }
+}
+
+/// `GPU Engine` counter instances, named like
+/// `pid_1234_luid_0x00000000_0x0000D1A2_phys_0_eng_3_engtype_3D`, with their utilization. Each
+/// instance is one process's share of one engine, so the load is the busiest engine summed over its
+/// processes, across every adapter: Task Manager's figure for the busiest GPU.
+pub fn gpu_load(instances: &[(String, f64)]) -> Option<f64> {
+    let mut engines: HashMap<&str, f64> = HashMap::new();
+    for (name, percent) in instances {
+        if let Some((_, engine)) = name.split_once("_luid_") {
+            let share = if percent.is_finite() {
+                percent.max(0.0)
+            } else {
+                0.0
+            };
+            *engines.entry(engine).or_default() += share;
+        }
+    }
+    engines
+        .into_values()
+        .reduce(f64::max)
+        .map(|busiest| busiest.min(100.0))
 }
 
 /// `SYSTEM_POWER_STATUS` flag bit for a charging battery.
@@ -375,6 +399,50 @@ mod tests {
         });
     }
 
+    fn engine(pid: u32, luid: &str, eng: u32, kind: &str, percent: f64) -> (String, f64) {
+        (
+            format!("pid_{pid}_luid_{luid}_phys_0_eng_{eng}_engtype_{kind}"),
+            percent,
+        )
+    }
+
+    #[test]
+    fn gpu_load_is_the_busiest_engine_summed_over_its_processes() {
+        let radeon = "0x00000000_0x0000D1A2";
+        let geforce = "0x00000000_0x0000E3F4";
+        let engines = [
+            engine(10, radeon, 0, "3D", 12.0),
+            engine(11, radeon, 0, "3D", 9.0),
+            engine(10, radeon, 3, "VideoDecode", 15.0),
+            engine(12, geforce, 0, "3D", 18.0),
+            engine(12, geforce, 1, "Copy", 4.0),
+        ];
+        assert_eq!(gpu_load(&engines), Some(21.0));
+    }
+
+    #[test]
+    fn gpu_load_is_none_without_engines_and_zero_when_they_idle() {
+        assert_eq!(gpu_load(&[]), None);
+        assert_eq!(gpu_load(&[("_Total".to_string(), 50.0)]), None);
+        let idle = [engine(4, "0x00000000_0x0000D1A2", 0, "3D", 0.0)];
+        assert_eq!(gpu_load(&idle), Some(0.0));
+    }
+
+    #[test]
+    fn gpu_load_stays_within_a_percentage() {
+        let luid = "0x00000000_0x0000D1A2";
+        let over = [
+            engine(1, luid, 0, "3D", 70.0),
+            engine(2, luid, 0, "3D", 45.0),
+        ];
+        assert_eq!(gpu_load(&over), Some(100.0));
+        let odd = [
+            engine(1, luid, 0, "3D", -3.0),
+            engine(2, luid, 1, "3D", f64::NAN),
+        ];
+        assert_eq!(gpu_load(&odd), Some(0.0));
+    }
+
     mod props {
         use super::*;
         use proptest::prelude::*;
@@ -457,6 +525,28 @@ mod tests {
                 prop_assert_eq!(disks.user.iter().map(|volume| &volume.mount).collect::<Vec<_>>(), user);
                 for volume in disks.main.iter().chain(&disks.user) {
                     prop_assert!(volume.used <= volume.size);
+                }
+            }
+
+            #[test]
+            fn gpu_load_is_a_percentage_no_lower_than_any_one_share(
+                shares in prop::collection::vec((0u8..3, 0u8..4, any::<f64>()), 0..12),
+            ) {
+                let instances: Vec<(String, f64)> = shares
+                    .iter()
+                    .enumerate()
+                    .map(|(pid, (luid, eng, percent))| {
+                        (format!("pid_{pid}_luid_0x0_0x{luid}_phys_0_eng_{eng}_engtype_3D"), *percent)
+                    })
+                    .collect();
+                let load = gpu_load(&instances);
+                prop_assert_eq!(load.is_some(), !instances.is_empty());
+                let load = load.unwrap_or(0.0);
+                prop_assert!((0.0..=100.0).contains(&load), "{}", load);
+                for (_, _, percent) in &shares {
+                    if percent.is_finite() {
+                        prop_assert!(load >= percent.clamp(0.0, 100.0));
+                    }
                 }
             }
         }
