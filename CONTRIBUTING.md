@@ -18,8 +18,11 @@ shape before you spend time on it.
 You need [Rust](https://rustup.rs) 1.95 or newer. Docker is optional, for the
 Linux build.
 
+Fork the repository on GitHub, then clone your fork and open your pull request
+from a branch on it:
+
 ```sh
-git clone https://github.com/hyamero/hometop
+git clone https://github.com/<you>/hometop
 cd hometop
 cargo build --release && target/release/hometop          # your own data
 target/release/hometop --demo                            # made-up data
@@ -62,8 +65,10 @@ cargo test
 - Text people read in the app is plain, short and specific. Keep the README and
   `hometop --help` in step with the commands.
 
-Pull requests are squash-merged, so the PR title becomes the commit: write it
-as a Conventional Commit too, and say in the description what changed and why.
+Pull requests are rebase-merged, so each of your commits lands on `main` as it
+is. Make every commit a Conventional Commit that builds and passes the tests,
+and fold fix-ups into the commit they fix before asking for review. Say in the
+description what changed and why.
 
 ## Working with a coding agent
 
