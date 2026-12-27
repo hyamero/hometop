@@ -81,6 +81,13 @@ pub enum Pressure {
     Critical,
 }
 
+/// One GPU's name and load.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GpuLoad {
+    pub name: String,
+    pub load: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemSample {
@@ -114,6 +121,9 @@ pub struct SystemSample {
     pub gpu_mhz: Option<f64>,
     #[serde(default)]
     pub gpu_watts: Option<f64>,
+    /// Each GPU by name, where the machine names them; `gpu` is the busiest one's load.
+    #[serde(default)]
+    pub gpus: Vec<GpuLoad>,
     /// Bytes a second read from and written to the volumes' disks.
     #[serde(default)]
     pub disk_read: Option<f64>,

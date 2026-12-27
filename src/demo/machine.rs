@@ -99,6 +99,7 @@ pub fn system(origin: f64, k: i64) -> SystemSample {
         gpu_cores: Some(20),
         gpu_mhz: Some((390.0 + 13.0 * gpu).round()),
         gpu_watts: Some(round1(1.5 + gpu / 6.0)),
+        gpus: Vec::new(),
         disk_read: Some(disk_io * 0.7),
         disk_write: Some(disk_io * 0.3),
         net_received: 48.3e9 + t * 1.6 * MB,

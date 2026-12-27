@@ -1,7 +1,7 @@
 //! macOS machine stats, read from the kernel instead of
 //! `vm_stat`, `sysctl`, `netstat`, `df`, `pmset` and `ioreg`, with each command's arithmetic kept.
 
-use super::{CpuTicks, Disks, GpuReading, Swap, net_totals};
+use super::{CpuTicks, Disks, GpuReading, GpuUsage, Swap, net_totals};
 use crate::collectors::disk_io::{DiskIoReader, DiskRates};
 use crate::collectors::gpu::{GpuReader, gpu_cores};
 use crate::collectors::smc::Smc;
@@ -670,7 +670,14 @@ impl Readers {
     }
 
     /// The first accelerator's "Device Utilization %", as `ioreg`'s output gave it first.
-    pub fn gpu_usage(&mut self) -> Option<f64> {
+    pub fn gpu_usage(&mut self) -> GpuUsage {
+        GpuUsage {
+            busiest: self.gpu_load(),
+            each: Vec::new(),
+        }
+    }
+
+    fn gpu_load(&mut self) -> Option<f64> {
         let gpus = self.gpus.as_mut()?;
         gpus.refresh(true);
         gpus.iter().find_map(|gpu| gpu.usage()).map(f64::from)

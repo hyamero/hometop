@@ -5,7 +5,7 @@ use std::mem::MaybeUninit;
 use std::path::Path;
 
 use super::linux_parse;
-use super::{CpuTicks, Disks, GpuReading, Swap};
+use super::{CpuTicks, Disks, GpuReading, GpuUsage, Swap};
 use crate::collectors::disk_io::{DiskIoReader, DiskRates};
 use crate::collectors::temps::hwmon;
 use crate::state::{Battery, Memory, Pressure, Volume};
@@ -129,8 +129,8 @@ impl Readers {
         (reading.memory, rate)
     }
 
-    pub fn gpu_usage(&mut self) -> Option<f64> {
-        None
+    pub fn gpu_usage(&mut self) -> GpuUsage {
+        GpuUsage::default()
     }
 
     pub fn gpu_reading(&mut self, _at: f64) -> GpuReading {

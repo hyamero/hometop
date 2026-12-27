@@ -2,7 +2,7 @@
 //! readers (`system/macos.rs`, `system/linux.rs`) for each figure.
 
 use crate::core::num::js_max;
-use crate::state::{Battery, Memory, SystemSample, Volume};
+use crate::state::{Battery, GpuLoad, Memory, SystemSample, Volume};
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -126,6 +126,13 @@ fn now_ms() -> f64 {
         .map_or(0.0, |elapsed| elapsed.as_millis() as f64)
 }
 
+/// The busiest GPU's load, and each GPU's where the platform names them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GpuUsage {
+    pub busiest: Option<f64>,
+    pub each: Vec<GpuLoad>,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GpuReading {
     pub mhz: Option<f64>,
@@ -194,7 +201,7 @@ impl SystemSampler {
     pub fn sample(&mut self) -> SystemSample {
         let memory = self.readers.read_memory();
         let (inbound, outbound) = platform::read_net_totals();
-        let gpu = self.readers.gpu_usage();
+        let gpus = self.readers.gpu_usage();
         let pressure = platform::read_pressure();
         let slow = self.slow_sources();
         let at = now_ms();
@@ -244,7 +251,7 @@ impl SystemSampler {
             net_in,
             net_out,
             battery: slow.battery,
-            gpu,
+            gpu: gpus.busiest,
             pressure,
             uptime: platform::read_uptime(),
             cpu_name: self.readers.cpu_name(),
@@ -254,6 +261,7 @@ impl SystemSampler {
             gpu_cores: self.readers.gpu_cores(),
             gpu_mhz: gpu_reading.mhz,
             gpu_watts: gpu_reading.watts,
+            gpus: gpus.each,
             disk_read: disk_rates.as_ref().map(|rates| rates.read),
             disk_write: disk_rates.as_ref().map(|rates| rates.write),
             net_received: inbound,
