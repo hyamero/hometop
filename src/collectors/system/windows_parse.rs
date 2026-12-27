@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use super::{CpuTicks, Disks, Swap, net_totals};
-use crate::state::{Battery, Memory, Volume};
+use super::{CpuTicks, Disks, GpuUsage, Swap, net_totals};
+use crate::state::{Battery, GpuLoad, Memory, Volume};
 
 /// One logical processor's times in 100 ns units, as `SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION`
 /// reports them.
@@ -135,26 +135,75 @@ pub fn pick_drives(drives: &[Drive], system: &str) -> Disks {
     }
 }
 
+/// A display adapter Windows names, with the LUID its `GPU Engine` counter instances carry.
+pub struct Adapter {
+    pub luid: u64,
+    pub name: String,
+}
+
 /// `GPU Engine` counter instances, named like
 /// `pid_1234_luid_0x00000000_0x0000D1A2_phys_0_eng_3_engtype_3D`, with their utilization. Each
-/// instance is one process's share of one engine, so the load is the busiest engine summed over its
-/// processes, across every adapter: Task Manager's figure for the busiest GPU.
-pub fn gpu_load(instances: &[(String, f64)]) -> Option<f64> {
-    let mut engines: HashMap<&str, f64> = HashMap::new();
+/// instance is one process's share of one engine, so a GPU's load is its busiest engine summed over
+/// that engine's processes: Task Manager's figure. The machine's load is its busiest GPU's, and each
+/// named adapter that has engines gets its own load, in the order given.
+pub fn gpu_usage(instances: &[(String, f64)], adapters: &[Adapter]) -> GpuUsage {
+    let mut engines: HashMap<&str, (u64, f64)> = HashMap::new();
     for (name, percent) in instances {
-        if let Some((_, engine)) = name.split_once("_luid_") {
-            let share = if percent.is_finite() {
-                percent.max(0.0)
-            } else {
-                0.0
-            };
-            *engines.entry(engine).or_default() += share;
-        }
+        let Some((_, engine)) = name.split_once("_luid_") else {
+            continue;
+        };
+        let Some(luid) = engine_luid(engine) else {
+            continue;
+        };
+        let share = if percent.is_finite() {
+            percent.max(0.0)
+        } else {
+            0.0
+        };
+        engines.entry(engine).or_insert((luid, 0.0)).1 += share;
     }
-    engines
-        .into_values()
-        .reduce(f64::max)
-        .map(|busiest| busiest.min(100.0))
+    let mut loads: HashMap<u64, f64> = HashMap::new();
+    for (luid, load) in engines.into_values() {
+        let busiest = loads.entry(luid).or_default();
+        *busiest = busiest.max(load.min(100.0));
+    }
+    GpuUsage {
+        busiest: loads.values().copied().reduce(f64::max),
+        each: adapters
+            .iter()
+            .filter_map(|adapter| {
+                loads.get(&adapter.luid).map(|&load| GpuLoad {
+                    name: short_gpu_name(&adapter.name),
+                    load,
+                })
+            })
+            .collect(),
+    }
+}
+
+/// The LUID at the start of an instance name's `0x<high>_0x<low>_phys_...` tail.
+fn engine_luid(engine: &str) -> Option<u64> {
+    let mut parts = engine.split('_');
+    let mut half = || u32::from_str_radix(parts.next()?.strip_prefix("0x")?, 16).ok();
+    let (high, low) = (half()?, half()?);
+    Some(u64::from(high) << 32 | u64::from(low))
+}
+
+const GPU_NAME_NOISE: [&str; 4] = ["NVIDIA", "AMD", "Intel", "GeForce"];
+
+/// An adapter's name without trademark marks or the vendor words every model repeats, so
+/// "NVIDIA GeForce RTX 5060 Ti" reads "RTX 5060 Ti".
+pub fn short_gpu_name(name: &str) -> String {
+    let unmarked = ["(TM)", "(tm)", "(R)", "(r)", "™", "®"]
+        .iter()
+        .fold(name.to_string(), |text, mark| text.replace(mark, " "));
+    let words: Vec<&str> = unmarked.split_whitespace().collect();
+    let kept: Vec<&str> = words
+        .iter()
+        .copied()
+        .filter(|word| !GPU_NAME_NOISE.contains(word))
+        .collect();
+    if kept.is_empty() { words } else { kept }.join(" ")
 }
 
 /// `SYSTEM_POWER_STATUS` flag bit for a charging battery.
@@ -399,48 +448,111 @@ mod tests {
         });
     }
 
-    fn engine(pid: u32, luid: &str, eng: u32, kind: &str, percent: f64) -> (String, f64) {
+    const RADEON: u64 = 0xD1A2;
+    const GEFORCE: u64 = 0x1_0000_E3F4;
+
+    fn engine(pid: u32, luid: u64, eng: u32, kind: &str, percent: f64) -> (String, f64) {
+        let (high, low) = (luid >> 32, luid & 0xFFFF_FFFF);
         (
-            format!("pid_{pid}_luid_{luid}_phys_0_eng_{eng}_engtype_{kind}"),
+            format!("pid_{pid}_luid_0x{high:08X}_0x{low:08x}_phys_0_eng_{eng}_engtype_{kind}"),
             percent,
         )
     }
 
+    fn adapters() -> Vec<Adapter> {
+        vec![
+            Adapter {
+                luid: RADEON,
+                name: "AMD Radeon(TM) Graphics".to_string(),
+            },
+            Adapter {
+                luid: 0x77,
+                name: "Meta Virtual Monitor".to_string(),
+            },
+            Adapter {
+                luid: GEFORCE,
+                name: "NVIDIA GeForce RTX 5060 Ti".to_string(),
+            },
+        ]
+    }
+
+    fn gpu(name: &str, load: f64) -> GpuLoad {
+        GpuLoad {
+            name: name.to_string(),
+            load,
+        }
+    }
+
     #[test]
-    fn gpu_load_is_the_busiest_engine_summed_over_its_processes() {
-        let radeon = "0x00000000_0x0000D1A2";
-        let geforce = "0x00000000_0x0000E3F4";
+    fn each_gpu_is_its_busiest_engine_summed_over_its_processes() {
         let engines = [
-            engine(10, radeon, 0, "3D", 12.0),
-            engine(11, radeon, 0, "3D", 9.0),
-            engine(10, radeon, 3, "VideoDecode", 15.0),
-            engine(12, geforce, 0, "3D", 18.0),
-            engine(12, geforce, 1, "Copy", 4.0),
+            engine(10, RADEON, 0, "3D", 12.0),
+            engine(11, RADEON, 0, "3D", 9.0),
+            engine(10, RADEON, 3, "VideoDecode", 15.0),
+            engine(12, GEFORCE, 0, "3D", 18.0),
+            engine(12, GEFORCE, 1, "Copy", 4.0),
         ];
-        assert_eq!(gpu_load(&engines), Some(21.0));
+        let usage = gpu_usage(&engines, &adapters());
+        assert_eq!(usage.busiest, Some(21.0));
+        assert_eq!(
+            usage.each,
+            [gpu("Radeon Graphics", 21.0), gpu("RTX 5060 Ti", 18.0)]
+        );
     }
 
     #[test]
-    fn gpu_load_is_none_without_engines_and_zero_when_they_idle() {
-        assert_eq!(gpu_load(&[]), None);
-        assert_eq!(gpu_load(&[("_Total".to_string(), 50.0)]), None);
-        let idle = [engine(4, "0x00000000_0x0000D1A2", 0, "3D", 0.0)];
-        assert_eq!(gpu_load(&idle), Some(0.0));
+    fn an_adapter_windows_does_not_name_still_counts_toward_the_busiest() {
+        let engines = [
+            engine(1, RADEON, 0, "3D", 5.0),
+            engine(2, 0x99, 0, "3D", 40.0),
+        ];
+        let usage = gpu_usage(&engines, &adapters());
+        assert_eq!(usage.busiest, Some(40.0));
+        assert_eq!(usage.each, [gpu("Radeon Graphics", 5.0)]);
+        assert!(gpu_usage(&engines, &[]).each.is_empty());
     }
 
     #[test]
-    fn gpu_load_stays_within_a_percentage() {
-        let luid = "0x00000000_0x0000D1A2";
-        let over = [
-            engine(1, luid, 0, "3D", 70.0),
-            engine(2, luid, 0, "3D", 45.0),
-        ];
-        assert_eq!(gpu_load(&over), Some(100.0));
+    fn gpu_usage_is_none_without_engines_and_zero_when_they_idle() {
+        assert_eq!(gpu_usage(&[], &adapters()), GpuUsage::default());
         let odd = [
-            engine(1, luid, 0, "3D", -3.0),
-            engine(2, luid, 1, "3D", f64::NAN),
+            ("_Total".to_string(), 50.0),
+            ("pid_1_luid_zz_0x1_phys_0".to_string(), 50.0),
         ];
-        assert_eq!(gpu_load(&odd), Some(0.0));
+        assert_eq!(gpu_usage(&odd, &adapters()), GpuUsage::default());
+        let idle = [engine(4, RADEON, 0, "3D", 0.0)];
+        assert_eq!(gpu_usage(&idle, &[]).busiest, Some(0.0));
+    }
+
+    #[test]
+    fn gpu_usage_stays_within_a_percentage() {
+        let over = [
+            engine(1, RADEON, 0, "3D", 70.0),
+            engine(2, RADEON, 0, "3D", 45.0),
+        ];
+        assert_eq!(gpu_usage(&over, &[]).busiest, Some(100.0));
+        let odd = [
+            engine(1, RADEON, 0, "3D", -3.0),
+            engine(2, RADEON, 1, "3D", f64::NAN),
+        ];
+        assert_eq!(gpu_usage(&odd, &[]).busiest, Some(0.0));
+    }
+
+    #[test]
+    fn gpu_names_drop_trademarks_and_vendor_words() {
+        for (raw, short) in [
+            ("NVIDIA GeForce RTX 5060 Ti", "RTX 5060 Ti"),
+            ("AMD Radeon(TM) Graphics", "Radeon Graphics"),
+            ("Intel(R) Arc(TM) A770 Graphics", "Arc A770 Graphics"),
+            ("Intel(R) UHD Graphics 770", "UHD Graphics 770"),
+            ("NVIDIA", "NVIDIA"),
+            (
+                "  Microsoft   Basic Render Driver ",
+                "Microsoft Basic Render Driver",
+            ),
+        ] {
+            assert_eq!(short_gpu_name(raw), short, "{raw}");
+        }
     }
 
     mod props {
@@ -529,25 +641,28 @@ mod tests {
             }
 
             #[test]
-            fn gpu_load_is_a_percentage_no_lower_than_any_one_share(
-                shares in prop::collection::vec((0u8..3, 0u8..4, any::<f64>()), 0..12),
+            fn gpu_usage_is_a_percentage_no_lower_than_any_one_share(
+                shares in prop::collection::vec((0u64..3, 0u8..4, any::<f64>()), 0..12),
             ) {
                 let instances: Vec<(String, f64)> = shares
                     .iter()
                     .enumerate()
-                    .map(|(pid, (luid, eng, percent))| {
-                        (format!("pid_{pid}_luid_0x0_0x{luid}_phys_0_eng_{eng}_engtype_3D"), *percent)
-                    })
+                    .map(|(pid, (luid, eng, percent))| engine(pid as u32, *luid, u32::from(*eng), "3D", *percent))
                     .collect();
-                let load = gpu_load(&instances);
-                prop_assert_eq!(load.is_some(), !instances.is_empty());
-                let load = load.unwrap_or(0.0);
-                prop_assert!((0.0..=100.0).contains(&load), "{}", load);
+                let named: Vec<Adapter> = (0..3)
+                    .map(|luid| Adapter { luid, name: format!("GPU {luid}") })
+                    .collect();
+                let usage = gpu_usage(&instances, &named);
+                prop_assert_eq!(usage.busiest.is_some(), !instances.is_empty());
+                let busiest = usage.busiest.unwrap_or(0.0);
+                prop_assert!((0.0..=100.0).contains(&busiest), "{}", busiest);
                 for (_, _, percent) in &shares {
                     if percent.is_finite() {
-                        prop_assert!(load >= percent.clamp(0.0, 100.0));
+                        prop_assert!(busiest >= percent.clamp(0.0, 100.0));
                     }
                 }
+                prop_assert!(usage.each.iter().all(|gpu| gpu.load <= busiest));
+                prop_assert!(usage.each.iter().any(|gpu| gpu.load == busiest) || instances.is_empty());
             }
         }
     }

@@ -1,10 +1,15 @@
 //! Windows machine stats; load, pressure, temperatures, fans and the GPU's clock, power and cores
 //! are absent by design.
 
-use super::windows_parse::{self, Drive, DriveKind, IfRow, PerfInfo, PerfRow};
-use super::{CpuTicks, Disks, GpuReading, Swap};
+use super::windows_parse::{self, Adapter, Drive, DriveKind, IfRow, PerfInfo, PerfRow};
+use super::{CpuTicks, Disks, GpuReading, GpuUsage, Swap};
 use crate::collectors::disk_io::{DiskIoReader, DiskRates};
 use crate::state::{Battery, Memory, Pressure};
+use windows_sys::Wdk::Graphics::Direct3D::{
+    D3DKMT_ADAPTERINFO, D3DKMT_ADAPTERREGISTRYINFO, D3DKMT_CLOSEADAPTER, D3DKMT_ENUMADAPTERS2,
+    D3DKMT_QUERYADAPTERINFO, D3DKMTCloseAdapter, D3DKMTEnumAdapters2, D3DKMTQueryAdapterInfo,
+    KMTQAITYPE_ADAPTERREGISTRYINFO,
+};
 use windows_sys::Wdk::System::SystemInformation::{
     NtQuerySystemInformation, SystemProcessorPerformanceInformation,
 };
@@ -373,12 +378,68 @@ unsafe fn wide_at(text: *const u16) -> String {
     }
 }
 
+/// The display adapters and their names, from the kernel graphics interface that needs no admin
+/// rights or COM.
+fn read_adapters() -> Vec<Adapter> {
+    let mut list = D3DKMT_ENUMADAPTERS2::default();
+    // SAFETY: a null adapter pointer asks only for the count.
+    if unsafe { D3DKMTEnumAdapters2(&mut list) } < 0 {
+        return Vec::new();
+    }
+    let mut infos = vec![D3DKMT_ADAPTERINFO::default(); list.NumAdapters as usize];
+    list.pAdapters = infos.as_mut_ptr();
+    // SAFETY: `pAdapters` holds `NumAdapters` entries.
+    if unsafe { D3DKMTEnumAdapters2(&mut list) } < 0 {
+        return Vec::new();
+    }
+    infos.truncate(list.NumAdapters as usize);
+    infos
+        .iter()
+        .filter_map(|info| {
+            let name = adapter_name(info.hAdapter);
+            // SAFETY: the handle came from the enumeration above and is closed once.
+            unsafe {
+                D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER {
+                    hAdapter: info.hAdapter,
+                })
+            };
+            let luid = info.AdapterLuid;
+            Some(Adapter {
+                luid: u64::from(luid.HighPart as u32) << 32 | u64::from(luid.LowPart),
+                name: name?,
+            })
+        })
+        .collect()
+}
+
+fn adapter_name(adapter: u32) -> Option<String> {
+    let mut registry = D3DKMT_ADAPTERREGISTRYINFO::default();
+    let mut query = D3DKMT_QUERYADAPTERINFO {
+        hAdapter: adapter,
+        Type: KMTQAITYPE_ADAPTERREGISTRYINFO,
+        pPrivateDriverData: (&raw mut registry).cast(),
+        PrivateDriverDataSize: size_of::<D3DKMT_ADAPTERREGISTRYINFO>() as u32,
+    };
+    // SAFETY: the query points at a live registry-info struct of the size it states.
+    if unsafe { D3DKMTQueryAdapterInfo(&mut query) } < 0 {
+        return None;
+    }
+    let units = &registry.AdapterString;
+    let end = units
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(units.len());
+    let name = String::from_utf16_lossy(&units[..end]);
+    (!name.trim().is_empty()).then_some(name)
+}
+
 pub struct MemoryReading(Option<PerfInfo>);
 
 pub struct Readers {
     disk_io: DiskIoReader,
     cpu_name: Option<String>,
     gpu: Option<GpuCounters>,
+    adapters: Vec<Adapter>,
 }
 
 impl Readers {
@@ -387,6 +448,7 @@ impl Readers {
             disk_io: DiskIoReader::default(),
             cpu_name: read_cpu_name(),
             gpu: GpuCounters::open(),
+            adapters: read_adapters(),
         }
     }
 
@@ -401,8 +463,13 @@ impl Readers {
         (memory, 0.0)
     }
 
-    pub fn gpu_usage(&mut self) -> Option<f64> {
-        windows_parse::gpu_load(&self.gpu.as_mut()?.instances()?)
+    pub fn gpu_usage(&mut self) -> GpuUsage {
+        self.gpu
+            .as_mut()
+            .and_then(GpuCounters::instances)
+            .map_or_else(GpuUsage::default, |instances| {
+                windows_parse::gpu_usage(&instances, &self.adapters)
+            })
     }
 
     pub fn gpu_reading(&mut self, _at: f64) -> GpuReading {
@@ -470,12 +537,17 @@ mod tests {
     }
 
     #[test]
-    fn gpu_load_is_absent_or_a_percentage() {
+    fn gpu_load_is_absent_or_a_percentage_and_each_gpu_has_a_name() {
         let mut readers = Readers::new();
         std::thread::sleep(std::time::Duration::from_millis(200));
-        let load = readers.gpu_usage();
-        eprintln!("{load:?}");
-        assert!(load.is_none_or(|load| (0.0..=100.0).contains(&load)));
+        let usage = readers.gpu_usage();
+        eprintln!("{usage:?}");
+        assert!(
+            usage
+                .busiest
+                .is_none_or(|load| (0.0..=100.0).contains(&load))
+        );
+        assert!(usage.each.iter().all(|gpu| !gpu.name.is_empty()));
     }
 
     #[test]

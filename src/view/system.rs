@@ -9,7 +9,7 @@ use crate::core::num::{js_max, js_number_string, js_round, pad_start, to_fixed, 
 use crate::core::time::local;
 use crate::state::{Memory, Pressure, State, SystemSample, Volume};
 use crate::ui::draw::Ink;
-use crate::ui::text::{printable, text, truncate};
+use crate::ui::text::{printable, text, truncate, width_of};
 use crate::view::boxes::{BoxSize, BoxViews, Rows, Surface};
 use crate::view::braille::{braille_bits, braille_glyph};
 use crate::view::chart::{
@@ -465,6 +465,22 @@ fn gpu_clock(sample: &SystemSample) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
+const GPU_LABEL_WIDTH: i32 = 9;
+const PERCENT_WIDTH: i32 = 5;
+const LEAST_GPU_METER: i32 = 8;
+
+/// A meter row for each GPU by name where the platform names them, otherwise one for the load.
+fn gpu_rows(sample: &SystemSample, used: f64) -> Vec<(String, f64)> {
+    if sample.gpus.is_empty() {
+        return vec![("usage".to_string(), used)];
+    }
+    sample
+        .gpus
+        .iter()
+        .map(|gpu| (printable(&gpu.name).into_owned(), gpu.load))
+        .collect()
+}
+
 fn draw_gpu(
     out: &mut Surface,
     rect: Rect,
@@ -487,23 +503,39 @@ fn draw_gpu(
         bottom -= 1;
         text(out.buf, x, bottom, &clock, &look.faint, Some(inner));
     }
-    bottom -= 1;
     let width = i32::from(inner.width);
-    text(out.buf, x, bottom, "usage", &look.muted, Some(inner));
-    let bar_width = (width - 9 - 5).max(0);
-    meter(
-        out.buf,
-        Rect::new((x + 9) as u16, bottom as u16, bar_width as u16, 1),
-        used / 100.0,
-        PANEL,
-    );
-    put_right(
-        out.buf,
-        right(inner),
-        bottom,
-        &percent_cell(used),
-        &look.plain,
-    );
+    let rows = gpu_rows(sample, used);
+    let label_width = rows
+        .iter()
+        .map(|(name, _)| i32::from(width_of(name)) + 1)
+        .max()
+        .unwrap_or(0)
+        .clamp(
+            GPU_LABEL_WIDTH,
+            (width - PERCENT_WIDTH - LEAST_GPU_METER).max(GPU_LABEL_WIDTH),
+        );
+    let bar_width = (width - label_width - PERCENT_WIDTH).max(0);
+    for (name, load) in rows.iter().rev() {
+        if bottom <= top {
+            break;
+        }
+        bottom -= 1;
+        let name = truncate(name, label_width - 1);
+        text(out.buf, x, bottom, &name, &look.muted, Some(inner));
+        meter(
+            out.buf,
+            Rect::new((x + label_width) as u16, bottom as u16, bar_width as u16, 1),
+            load / 100.0,
+            PANEL,
+        );
+        put_right(
+            out.buf,
+            right(inner),
+            bottom,
+            &percent_cell(*load),
+            &look.plain,
+        );
+    }
     let chart_rows = bottom - top;
     if chart_rows >= 2 {
         let chart = Rect {
@@ -1255,7 +1287,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::percent_cell;
-    use crate::state::{State, fixture_state};
+    use crate::state::{GpuLoad, State, fixture_state};
     use crate::ui::text::width_of;
     use crate::view::testing::{App, followed_by};
 
@@ -1276,6 +1308,44 @@ mod tests {
             .unwrap_or_else(|| panic!("no line with {needle:?} in\n{screen}"))
     }
 
+    fn gpu(name: &str, load: f64) -> GpuLoad {
+        GpuLoad {
+            name: name.to_string(),
+            load,
+        }
+    }
+
+    fn with_gpus(gpus: Vec<GpuLoad>) -> State {
+        let mut state = system_state();
+        state.system.as_mut().expect("a sample").gpus = gpus;
+        state
+    }
+
+    #[test]
+    fn each_named_gpu_gets_its_own_meter_in_place_of_usage() {
+        let gpus = vec![gpu("Radeon Graphics", 0.0), gpu("RTX 5060 Ti", 21.0)];
+        let screen = App::open(with_gpus(gpus), 120, 40).text();
+        let radeon = line_with(&screen, "Radeon Graphics");
+        assert!(radeon.contains("■") && radeon.contains(" 0%"), "{radeon}");
+        let rtx = line_with(&screen, "RTX 5060 Ti");
+        assert!(rtx.contains(" 21%"), "{rtx}");
+        let row = |name: &str| screen.lines().position(|line| line.contains(name));
+        assert_eq!(row("RTX 5060 Ti"), row("Radeon Graphics").map(|at| at + 1));
+        assert!(!screen.contains(" usage "), "{screen}");
+        assert!(system_tab(120, 40).text().contains(" usage "));
+    }
+
+    #[test]
+    fn a_long_gpu_name_is_cut_short_of_its_meter() {
+        let long = "Radeon Pro W7900 Dual Slot Workstation Edition";
+        let screen = App::open(with_gpus(vec![gpu(long, 50.0)]), 120, 40).text();
+        let row = line_with(&screen, "Radeon Pro");
+        assert!(
+            !row.contains(long) && row.contains("■") && row.contains(" 50%"),
+            "{row}"
+        );
+    }
+
     #[test]
     fn names_the_machine_and_other_programs_give_draw_without_control_characters() {
         let mut state = system_state();
@@ -1287,6 +1357,7 @@ mod tests {
         proc.name = "evil\u{202e}".to_string();
         proc.command = "evil \u{2067}--flag".to_string();
         proc.user = "root\u{200f}".to_string();
+        state.system.as_mut().expect("a sample").gpus = vec![gpu("gpu\u{202e}", 3.0)];
         for tab in ["o", "s"] {
             let mut app = App::open(state.clone(), 200, 50);
             app.press(tab);
