@@ -1,9 +1,17 @@
 name: CI
 
+# README.md and docs/ stay out of the list: the tests read them.
 on:
   pull_request:
+    paths-ignore: &unbuilt
+      - ".github/assets/**"
+      - "scripts/social-preview.html"
+      - "CODE_OF_CONDUCT.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
   push:
     branches: [main]
+    paths-ignore: *unbuilt
   workflow_dispatch:
 
 permissions:
