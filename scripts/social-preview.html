@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- GitHub's social preview (1280x640), uploaded by hand in the repo's Settings > General.
+     Render from the repo root with any headless Chromium:
+       msedge --headless --hide-scrollbars --window-size=1280,640 \
+         --screenshot=.github/assets/social-preview.png scripts/social-preview.html -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #000; }
+  body {
+    position: relative;
+    font-family: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+    color: #d4d4d4;
+    background:
+      radial-gradient(900px 500px at 85% 110%, #0d1a33 0%, transparent 70%),
+      #000;
+  }
+  .text { position: absolute; left: 64px; top: 88px; width: 360px; }
+  .logo { width: 340px; display: block; margin-left: -5px; }
+  .tagline { margin: 40px 0 0; font-size: 25px; line-height: 1.45; color: #f2f2f2; }
+  .tagline span { color: #6cbf84; }
+  .install {
+    margin-top: 48px; display: inline-block; padding: 12px 18px;
+    border: 1px solid #2a2f36; border-radius: 8px; background: #0b0d10;
+    font-size: 22px; color: #f2f2f2;
+  }
+  .install::before { content: "$ "; color: #5c5c5c; }
+  .platforms { margin-top: 20px; font-size: 16px; color: #7a7a7a; }
+  .shot {
+    position: absolute; left: 456px; top: 72px; width: 900px;
+    border: 1px solid #2a2f36; border-radius: 12px; overflow: hidden;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.8), 0 0 0 6px rgba(122, 162, 247, 0.06);
+  }
+  .shot img { display: block; width: 100%; }
+</style>
+</head>
+<body>
+  <div class="text">
+    <img class="logo" src="../.github/assets/logo-dark.svg" alt="hometop">
+    <p class="tagline">A home dashboard for your terminal: your machine, your <span>coding agents</span>, their plan limits and your GitHub grid.</p>
+    <div class="install">npx hometop</div>
+    <div class="platforms">macOS · Linux · Windows</div>
+  </div>
+  <div class="shot"><img src="../.github/assets/overview.png" alt=""></div>
+</body>
+</html>
