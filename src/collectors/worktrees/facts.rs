@@ -486,12 +486,10 @@ mod tests {
         let (main, path) = with_worktree("facts-fsmonitor");
         let marker = main.parent().unwrap().join("ran");
         let script = main.parent().unwrap().join("monitor.sh");
-        fs::write(
+        crate::core::write_executable(
             &script,
-            format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
-        )
-        .unwrap();
-        make_executable(&script);
+            &format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        );
         git(&main, &["config", "core.fsmonitor", &config_value(&script)]);
         fs::write(path.join("readme"), "touched\n").unwrap();
         facts(&isolated_env(), &only_worktree(&main));
@@ -502,16 +500,6 @@ mod tests {
             "git without the guards never ran the fsmonitor"
         );
     }
-
-    #[cfg(unix)]
-    fn make_executable(script: &Path) {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    /// Git for Windows runs a hook or filter script by its `#!` line.
-    #[cfg(windows)]
-    fn make_executable(_script: &Path) {}
 
     #[cfg(unix)]
     fn config_value(script: &Path) -> String {
@@ -527,12 +515,10 @@ mod tests {
     fn evil_filter(main: &Path, path: &Path) -> PathBuf {
         let marker = main.parent().unwrap().join("filtered");
         let script = main.parent().unwrap().join("filter.sh");
-        fs::write(
+        crate::core::write_executable(
             &script,
-            format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display()),
-        )
-        .unwrap();
-        make_executable(&script);
+            &format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display()),
+        );
         fs::write(path.join(".gitattributes"), "* filter=evil\n").unwrap();
         git(path, &["add", ".gitattributes"]);
         git(path, &["commit", "-q", "-m", "attributes"]);
@@ -578,12 +564,10 @@ mod tests {
         commit(&path, "w", "work");
         let marker = main.parent().unwrap().join("fetched");
         let script = main.parent().unwrap().join("ssh.sh");
-        fs::write(
+        crate::core::write_executable(
             &script,
-            format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
-        )
-        .unwrap();
-        make_executable(&script);
+            &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+        );
         for (key, value) in [
             ("core.repositoryformatversion", "1"),
             ("extensions.partialClone", "origin"),

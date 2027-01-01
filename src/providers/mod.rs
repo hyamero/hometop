@@ -130,16 +130,13 @@ fn non_empty(text: Option<&str>) -> Option<&str> {
 pub(crate) mod fake {
     use crate::core::paths::{Env, env_from};
     use std::collections::HashMap;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     /// An executable `name` running `script` under `/bin/sh`, alone on the returned environment's `PATH`.
     pub fn tool(name: &str, script: &str) -> (Env, PathBuf) {
         let dir = crate::core::test_dir(&format!("fake-{name}"));
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\nhere=${{0%/*}}\n{script}\n"))
-            .expect("write tool");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        crate::core::write_executable(&path, &format!("#!/bin/sh\nhere=${{0%/*}}\n{script}\n"));
         let search = dir.display().to_string();
         let env = env_from(
             dir.join("home"),
