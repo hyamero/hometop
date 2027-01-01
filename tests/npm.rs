@@ -14,7 +14,11 @@ fn run(command: &mut Command) -> String {
 
 fn npm(dir: &Path, cache: &Path) -> Command {
     let mut command = Command::new(if cfg!(windows) { "npm.cmd" } else { "npm" });
-    command.current_dir(dir).env("npm_config_cache", cache);
+    command
+        .current_dir(dir)
+        .env("npm_config_cache", cache)
+        .env("npm_config_offline", "true")
+        .env("npm_config_update_notifier", "false");
     command
 }
 
