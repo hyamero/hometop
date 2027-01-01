@@ -31,8 +31,9 @@ fixtures (plain `HOMETOP_BLESS=1 TZ=UTC cargo test` also re-records the views'
 expected frames); review the diff before committing. The same variable repacks the wallpaper reels from
 `tests/fixtures/reels`: `HOMETOP_BLESS=1 TZ=UTC cargo test --lib wallpaper::reels`.
 
-GitHub Actions can't run right now (out of minutes), so a green local run is the
-check: run the three commands above before every commit.
+Run the three commands above before every commit. CI (`.github/workflows/ci.yml`)
+runs them on macOS, Linux (musl, in `scripts/linux.sh`) and Windows for every
+pull request.
 
 ## Conventions
 
