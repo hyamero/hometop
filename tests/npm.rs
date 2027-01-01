@@ -310,11 +310,29 @@ fn a_release_stops_on_a_staged_package_of_another_version() {
     );
 }
 
+/// Writes from a child `sh`, so no test thread forking meanwhile inherits the write handle and makes
+/// running the script fail with ETXTBSY.
+#[cfg(unix)]
+fn write_executable(path: &Path, script: &str) {
+    use std::io::Write;
+    let mut sh = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn sh");
+    sh.stdin
+        .take()
+        .expect("sh stdin")
+        .write_all(script.as_bytes())
+        .expect("write script");
+    assert!(sh.wait().expect("wait for sh").success(), "write {path:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn the_launcher_passes_term_hup_and_int_on_to_hometop() {
     use std::io::{BufRead, BufReader};
-    use std::os::unix::fs::PermissionsExt;
     use std::process::Stdio;
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -339,9 +357,7 @@ fn the_launcher_passes_term_hup_and_int_on_to_hometop() {
             .join(format!("node_modules/@hyamero/hometop-{platform}"));
         fs::create_dir_all(package.join("bin")).unwrap();
         fs::write(package.join("package.json"), "{\"version\":\"0.0.0\"}").unwrap();
-        let binary = package.join("bin/hometop");
-        fs::write(&binary, &stand_in).unwrap();
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        write_executable(&package.join("bin/hometop"), &stand_in);
     }
 
     for (name, signal) in [

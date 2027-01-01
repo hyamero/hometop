@@ -138,6 +138,32 @@ pub(crate) fn test_dir(tag: &str) -> std::path::PathBuf {
     dir
 }
 
+/// Writes an executable script from a child `sh`, so the open write handle never sits in this
+/// process: a test thread forking meanwhile would inherit it and make running the script fail with
+/// ETXTBSY until that child execs.
+#[cfg(all(test, unix))]
+pub(crate) fn write_executable(path: &std::path::Path, script: &str) {
+    use std::io::Write;
+    let mut sh = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn sh");
+    sh.stdin
+        .take()
+        .expect("sh stdin")
+        .write_all(script.as_bytes())
+        .expect("write script");
+    assert!(sh.wait().expect("wait for sh").success(), "write {path:?}");
+}
+
+/// Git for Windows runs a script by its `#!` line, so no mode is needed.
+#[cfg(all(test, windows))]
+pub(crate) fn write_executable(path: &std::path::Path, script: &str) {
+    std::fs::write(path, script).expect("write script");
+}
+
 /// The names of the `.tmp` files a save left in `dir`.
 #[cfg(test)]
 pub(crate) fn leftover_temporaries(dir: &std::path::Path) -> Vec<String> {

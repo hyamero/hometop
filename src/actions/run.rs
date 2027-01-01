@@ -484,12 +484,9 @@ mod tests {
 
     #[cfg(unix)]
     fn path_with(programs: &[&str]) -> String {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::core::test_dir("clipboard-path");
         for program in programs {
-            let file = dir.join(program);
-            fs::write(&file, "#!/bin/sh\n").unwrap();
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            crate::core::write_executable(&dir.join(program), "#!/bin/sh\n");
         }
         dir.display().to_string()
     }
@@ -579,11 +576,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_failing_clipboard_program_leaves_the_terminals_copy() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::core::test_dir("clipboard-failing");
-        let xclip = dir.join("xclip");
-        fs::write(&xclip, "#!/bin/sh\nexit 1\n").unwrap();
-        fs::set_permissions(&xclip, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::core::write_executable(&dir.join("xclip"), "#!/bin/sh\nexit 1\n");
         let path = dir.display().to_string();
         let desktop = vars(&[("PATH", &path), ("DISPLAY", ":0")]);
         assert_eq!(
