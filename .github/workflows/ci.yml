@@ -21,18 +21,36 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# CI's release builds check that the binaries link and run; publish.yml builds the shipped ones with
+# the full LTO of Cargo.toml's profile.
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+
 jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: |
+          rustup toolchain install 1.95 --profile minimal --component rustfmt
+          rustup default 1.95
+
+      - run: cargo fmt --check
+
   test:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
       - run: |
-          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy \
+          rustup toolchain install 1.95 --profile minimal --component clippy \
             --target aarch64-apple-darwin,x86_64-apple-darwin
           rustup default 1.95
 
@@ -44,13 +62,10 @@ jobs:
       # Every target's crates, so the notices test's `cargo tree --offline` can read the x86_64 ones.
       - run: cargo fetch
 
-      - run: cargo fmt --check
-
       - run: cargo clippy --all-targets -- -D warnings
 
       - run: cargo test
 
-      # One cargo for both targets runs their single-threaded LTO steps side by side.
       - run: cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin
 
       - run: >
@@ -79,11 +94,26 @@ jobs:
             arch: aarch64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - run: >
-          scripts/linux.sh --arch ${{ matrix.arch }} sh -c
-          'cargo fetch && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+      # Only main saves, so pull requests start from main's cache and don't crowd it out.
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/cargo-home
+            target/linux-${{ matrix.arch }}
+          key: linux-${{ matrix.arch }}-1.95-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-${{ matrix.arch }}-1.95-
+
+      - env:
+          LINUX_CARGO_HOME: ${{ runner.temp }}/cargo-home
+        run: >
+          mkdir -p "$LINUX_CARGO_HOME" &&
+          scripts/linux.sh --arch ${{ matrix.arch }}
+          env CARGO_INCREMENTAL="$CARGO_INCREMENTAL" CARGO_PROFILE_RELEASE_LTO="$CARGO_PROFILE_RELEASE_LTO"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS="$CARGO_PROFILE_RELEASE_CODEGEN_UNITS"
+          sh -c 'cargo fetch && cargo clippy --all-targets -- -D warnings
           && cargo test && cargo build --release'
 
       - name: Check the binary is static and runs
@@ -93,6 +123,14 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
           file "$BINARY" | grep -E "statically linked|static-pie linked"
           test "$("$BINARY" --version)" = "$version"
+
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/cargo-home
+            target/linux-${{ matrix.arch }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   windows:
     strategy:
@@ -111,14 +149,14 @@ jobs:
       # The goldens and fixtures are LF; checkout must not convert them.
       - run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Git Bash would rewrite /s as a path.
       - run: tzutil /s "UTC"
         shell: pwsh
 
       - run: |
-          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
+          rustup toolchain install 1.95 --profile minimal --component clippy
           rustup default 1.95
 
       # Only main saves, so pull requests start from main's cache and don't crowd it out.
@@ -128,8 +166,6 @@ jobs:
 
       # Every target's crates, so the notices test's `cargo tree --offline` can read the macOS ones.
       - run: cargo fetch
-
-      - run: cargo fmt --check
 
       - run: cargo clippy --all-targets -- -D warnings
 
@@ -152,9 +188,3 @@ jobs:
             echo "hometop.exe depends on the VC runtime"
             exit 1
           fi
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hometop-windows-${{ matrix.arch }}
-          path: target/release/hometop.exe
-          if-no-files-found: error

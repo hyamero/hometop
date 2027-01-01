@@ -1,7 +1,8 @@
 #!/bin/sh
 # Usage: linux.sh [--arch aarch64|x86_64] [--tty] <command>...
 # Runs <command> in rust:1.95-alpine with the repo at /src, so Linux builds are static musl
-# binaries. Each arch keeps its own target dir (target/linux-<arch>) and cargo home volume.
+# binaries. Each arch keeps its own target dir (target/linux-<arch>) and cargo home volume;
+# LINUX_CARGO_HOME names a host directory to use as the cargo home instead, so CI can cache it.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -32,7 +33,7 @@ fi
 # su-exec sets HOME from the passwd entry, which the host uid lacks, so it is set again after.
 exec docker run --rm $tty --platform "$platform" \
   -v "$root":/src -w /src \
-  -v "hometop-cargo-home-$arch":/cargo-home \
+  -v "${LINUX_CARGO_HOME:-hometop-cargo-home-$arch}":/cargo-home \
   -e CARGO_HOME=/cargo-home -e CARGO_TARGET_DIR="/src/target/linux-$arch" \
   -e HOME=/tmp -e TZ=UTC -e TERM="${TERM:-xterm-256color}" \
   -e HOST_USER="$(id -u):$(id -g)" \
